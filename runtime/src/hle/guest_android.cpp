@@ -1498,6 +1498,23 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
     // buffer geometry of its own and the platform composes the result scaled up.
     // Answering 0 without doing it left the engine believing it had resized its
     // framebuffer while the surface kept its laid-out size.
+    // SDL 2 asks for the window's pixel format before it creates its EGL
+    // surface (SuperTuxKart, Luanti); missing, it read 0 back, which no
+    // AHARDWAREBUFFER_FORMAT names.
+    registry.Add("ANativeWindow_getFormat", [](HleCall& call) {
+        using Query = int (*)(void*);
+        static const Query get_format = [] {
+            void* library = ::dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+            return library != nullptr ? reinterpret_cast<Query>(::dlsym(library, "ANativeWindow_getFormat"))
+                                      : nullptr;
+        }();
+        void* window = LookupHostHandle(call.Arg(0));
+        if (window == nullptr || get_format == nullptr) {
+            call.Return(static_cast<std::uint32_t>(-22));  // -EINVAL, as the platform answers
+            return;
+        }
+        call.Return(static_cast<std::uint32_t>(get_format(window)));
+    });
     registry.Add("ANativeWindow_setBuffersGeometry", [](HleCall& call) {
         void* window = LookupHostHandle(call.Arg(0));
         const WindowFunctions& functions = Windows();
