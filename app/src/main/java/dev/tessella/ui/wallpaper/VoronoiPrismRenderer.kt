@@ -101,7 +101,7 @@ internal class VoronoiPrismRenderer : WallpaperRenderer() {
                 Shader.TileMode.CLAMP,
             )
         }
-        edge = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.25f), 0.5f, 1.6f)
+        edge = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.35f), 0.5f, 1.8f)
         dispersion = linePaint(c.secondary, 0.4f, 1.4f)
 
         beamWidth = diagonal * 0.17f
@@ -109,9 +109,9 @@ internal class VoronoiPrismRenderer : WallpaperRenderer() {
             0f, -beamWidth, 0f, beamWidth,
             intArrayOf(
                 0,
-                argbAlpha(ColorMath.WHITE, 0.035f * gain),
-                argbAlpha(c.primary, 0.10f * gain),
-                argbAlpha(ColorMath.WHITE, 0.035f * gain),
+                argbAlpha(ColorMath.WHITE, 0.05f * gain),
+                argbAlpha(c.primary, 0.16f * gain),
+                argbAlpha(ColorMath.WHITE, 0.05f * gain),
                 0,
             ),
             floatArrayOf(0f, 0.35f, 0.5f, 0.65f, 1f),
@@ -123,7 +123,8 @@ internal class VoronoiPrismRenderer : WallpaperRenderer() {
         val angle = 0.55f + 0.05f * sin(0.05f * t)
         val nx = cos(angle)
         val ny = sin(angle)
-        val position = sin(0.11f * t) * diagonal * 0.42f
+        // Fase escolhida para o quadro parado (t = 14 s) ter o feixe perto do centro.
+        val position = sin(0.11f * (t - 14f) + 0.35f) * diagonal * 0.42f
         val width2 = beamWidth * beamWidth
         val g = gain
         val disp = 2.2f * unit + 1f
@@ -135,9 +136,9 @@ internal class VoronoiPrismRenderer : WallpaperRenderer() {
             val light = exp(-(d * d) / width2)
             val shimmer = 0.5f + 0.5f * sin(0.35f * t + phase[k])
             fill.shader = shaders[k]
-            fill.alpha = (255f * (0.10f + 0.42f * light + 0.08f * shimmer) * g).toInt().coerceIn(0, 255)
+            fill.alpha = (255f * (0.05f + 0.55f * light + 0.07f * shimmer) * g).toInt().coerceIn(0, 255)
             canvas.drawPath(paths[k], fill)
-            edge.alpha = (255f * (0.14f + 0.62f * light) * g).toInt().coerceIn(0, 255)
+            edge.alpha = (255f * (0.26f + 0.66f * light) * g).toInt().coerceIn(0, 255)
             canvas.drawPath(paths[k], edge)
             if (light > 0.35f) {
                 dispersion.alpha = (255f * 0.55f * light * g).toInt().coerceIn(0, 255)

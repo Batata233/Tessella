@@ -49,7 +49,7 @@ internal class SynthHorizonRenderer : WallpaperRenderer() {
         focal = h * 0.9f
         sunR = min(w, h) * 0.21f
         sunX = w * 0.5f
-        sunY = horizon - sunR * 0.32f
+        sunY = horizon - sunR * 0.62f
 
         val skyMid = ColorMath.lerp(c.top, c.secondary, 0.22f)
         val skyLow = ColorMath.lerp(ColorMath.lerp(c.secondary, c.primary, 0.55f), c.top, 0.45f)
@@ -127,10 +127,10 @@ internal class SynthHorizonRenderer : WallpaperRenderer() {
         // Faixas do sol: recortes com o próprio gradiente do céu, descendo devagar.
         val spacing = sunR * 0.17f
         val offset = (t * sunR * 0.035f) % spacing
-        var y = sunY - sunR * 0.05f + offset
+        var y = sunY - sunR * 0.22f + offset
         var i = 0
         while (y < sunY + sunR) {
-            val thick = sunR * 0.012f * (1f + i * 0.9f)
+            val thick = sunR * 0.014f * (1f + i * 1.1f)
             canvas.drawRect(sunX - sunR - 2f, y, sunX + sunR + 2f, y + thick, sky)
             y += spacing
             i++

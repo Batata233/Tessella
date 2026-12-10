@@ -47,12 +47,12 @@ internal class TessellaLatticeRenderer : WallpaperRenderer() {
     override fun onPrepare() {
         focal = max(w, h) * 0.62f
         horizon = h * if (w >= h) 0.40f else 0.46f
-        zFar = 16f
+        zFar = 10f
         // A primeira fileira fica logo abaixo da borda inferior da tela, e o
         // passo garante que ela nunca chegue perto do plano da câmera.
         val zBottom = focal / (h - horizon)
         zNear = max(0.6f, zBottom * 0.95f)
-        dz = min(0.5f, (zNear - 0.15f) / 2f).coerceAtLeast(0.2f)
+        dz = min(0.26f, (zNear - 0.15f) / 2f).coerceAtLeast(0.12f)
         dx = dz / 0.8660254f
         rows = ceil((zFar - zNear) / dz).toInt() + 1
         val xEdge = (w * 0.5f / focal) * zFar * 1.05f
@@ -72,10 +72,10 @@ internal class TessellaLatticeRenderer : WallpaperRenderer() {
         floorPaints = Array(bands) { k ->
             val near = 1f - k / (bands - 1f)
             val color = ColorMath.lerp(c.secondary, c.primary, near)
-            linePaint(color, (0.08f + 0.55f * near.pow(1.4f)) * gain, 0.9f + 1.3f * near)
+            linePaint(color, (0.10f + 0.58f * near.pow(1.3f)) * gain, 0.8f + 1.1f * near)
         }
-        ceilingPaint = linePaint(ColorMath.lerp(c.secondary, c.primary, 0.3f), 0.13f * gain, 0.9f)
-        nodePaint = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.35f), 0.85f * gain, 4.2f)
+        ceilingPaint = linePaint(ColorMath.lerp(c.secondary, c.primary, 0.3f), 0.24f * gain, 0.9f)
+        nodePaint = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.45f), 0.9f * gain, 5.5f)
 
         horizonGlow.shader = RadialGradient(
             w * 0.5f, horizon, w * 0.6f,
@@ -115,7 +115,7 @@ internal class TessellaLatticeRenderer : WallpaperRenderer() {
                 val zz = max(z, 0.05f)
                 sx[idx] = cxs + focal * x / zz
                 sy[idx] = horizon + focal * (1f - hgt) / zz
-                cyl[idx] = horizon - focal * 2.3f / zz
+                cyl[idx] = horizon - focal * 1.5f / zz
                 depth[idx] = z
                 val isCrest = hgt > amp * 0.62f && z < crestLimit
                 if (isCrest && nodeCount + 2 <= nodes.size) {
@@ -136,7 +136,8 @@ internal class TessellaLatticeRenderer : WallpaperRenderer() {
                 if (i + 1 < cols) {
                     val b = a + 1
                     batch.add(sx[a], sy[a], sx[b], sy[b])
-                    if ((j % 3) == 0) ceilingBatch.add(sx[a], cyl[a], sx[b], cyl[b])
+                    // Teto: só as vigas transversais, uma fileira sim, outra não.
+                    if ((j % 2) == 0) ceilingBatch.add(sx[a], cyl[a], sx[b], cyl[b])
                 }
                 if (j + 1 < rows) {
                     // Vizinhos na fileira seguinte (deslocada meia célula).
@@ -149,7 +150,6 @@ internal class TessellaLatticeRenderer : WallpaperRenderer() {
                     if (right in 0 until cols) {
                         val b = (j + 1) * cols + right
                         batch.add(sx[a], sy[a], sx[b], sy[b])
-                        if ((i % 2) == 0) ceilingBatch.add(sx[a], cyl[a], sx[b], cyl[b])
                     }
                 }
             }
@@ -206,8 +206,8 @@ internal class HyperbolicGridRenderer : WallpaperRenderer() {
             val near = 1f - k / (bands - 1f)
             linePaint(c.secondary, (0.18f + 0.45f * near) * gain, 1.1f + 1.1f * near)
         }
-        floorNearPaint = linePaint(ColorMath.lerp(c.primary, c.secondary, 0.5f), 0.16f * gain, 1f)
-        floorFarPaint = linePaint(ColorMath.lerp(c.primary, c.secondary, 0.5f), 0.07f * gain, 0.8f)
+        floorNearPaint = linePaint(ColorMath.lerp(c.primary, c.secondary, 0.5f), 0.24f * gain, 1f)
+        floorFarPaint = linePaint(ColorMath.lerp(c.primary, c.secondary, 0.5f), 0.11f * gain, 0.8f)
         framePaint = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.45f), 0.75f * gain, 2.6f)
         nodePaint = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.6f), 0.95f * gain, 7f)
         glow.shader = RadialGradient(

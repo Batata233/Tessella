@@ -105,7 +105,7 @@ internal class OrbitalMonolithRenderer : WallpaperRenderer() {
         solidFront = LineBatch(totalEdges)
         solidBackPaint = linePaint(c.secondary, 0.35f * gain, 1.3f)
         solidFrontPaint = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.3f), 0.85f * gain, 1.8f)
-        faceEdge = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.2f), 0.7f * gain, 1.6f)
+        faceEdge = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.35f), 0.9f * gain, 1.8f)
 
         val random = Random(2001)
         stars = FloatArray(220) { if (it % 2 == 0) random.nextFloat() * w else random.nextFloat() * h }
@@ -217,10 +217,11 @@ internal class OrbitalMonolithRenderer : WallpaperRenderer() {
     }
 
     private fun drawMonolith(canvas: Canvas, t: Float) {
-        val hw = 0.45f
-        val hh = 1.0f
-        val hd = 0.1f
-        val yaw = 0.07f * t
+        val hw = 0.62f
+        val hh = 1.4f
+        val hd = 0.14f
+        // Deslocada para o quadro parado (t = 14 s) mostrar a face larga, levemente de lado.
+        val yaw = 0.07f * t - 1.17f
         val cyaw = cos(yaw)
         val syaw = sin(yaw)
         for (i in 0 until 8) {
@@ -256,7 +257,7 @@ internal class OrbitalMonolithRenderer : WallpaperRenderer() {
             val rx = nx * ct + nz * st
             val rz = -nx * st + nz * ct
             val shade = (-0.5f * rx + 0.62f * ny - 0.6f * rz).coerceIn(0f, 1f)
-            faceFill.color = ColorMath.lerp(dark, lit, 0.15f + 0.55f * shade)
+            faceFill.color = ColorMath.lerp(dark, lit, 0.08f + 0.42f * shade)
             facePath.rewind()
             facePath.moveTo(boxX[a], boxY[a])
             facePath.lineTo(boxX[b], boxY[b])
