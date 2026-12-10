@@ -14,6 +14,9 @@ local.properties
 /docs/*
 # F-Droid metadata draft belongs to the repository.
 !/docs/fdroiddata-dev.armbat.yml
+# Tessella: documentação e exemplos versionados.
+!/docs/*.md
+!/docs/examples/
 
 
 # Guest bionic sysroot source artifacts (see runtime/sysroot)

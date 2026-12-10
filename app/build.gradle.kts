@@ -109,7 +109,13 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 ligado com regras conservadoras: veja app/proguard-rules.pro.
+            // Sem shrinkResources: o container lê recursos por nome em runtime.
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.findByName("release")
         }
         // A debug build installs beside the release one instead of replacing it:
