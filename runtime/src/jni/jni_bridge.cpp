@@ -779,6 +779,93 @@ struct JniBridge::Impl {
     std::mutex alias_mutex;
     std::vector<ElementsAlias> aliases;
 
+    // Tessella: a critical array's block outlives its release until the native
+    // method returns. On ART GetPrimitiveArrayCritical answers with the array's
+    // own pinned storage, so a store after ReleasePrimitiveArrayCritical still
+    // lands in the array -- and native code relies on it: OpenTTD's
+    // XZInputStream.nativeRead releases its int[] of offsets and only then
+    // writes the consumed counts through the old pointer. With the copy freed
+    // at release, Java never saw the input advance, fed the stream header to
+    // the decoder a second time and got LZMA_DATA_ERROR. The block is written
+    // into the array again, and freed, when the call that took it returns.
+    struct LateCritical {
+        jobject array = nullptr;
+        std::uint32_t block = 0;
+        jsize length = 0;
+        std::uint64_t bytes = 0;
+        void (*write)(JNIEnv*, jobject, jsize, const void*) = nullptr;
+        int depth = 0;
+    };
+    // A native main loop (SDL runs the whole game inside one call) never
+    // returns; a few blocks are enough for the store that follows a release.
+    static constexpr std::size_t kLateCriticalCount = 8;
+    static thread_local std::vector<LateCritical> late_critical;
+    static thread_local int native_depth;
+
+    template <typename T>
+    static void WriteElements(JNIEnv* env, jobject array, jsize length, const void* source) {
+        HostSetArrayRegion<T>(env, static_cast<jarray>(array), 0, length, static_cast<const T*>(source));
+    }
+
+    void SettleLateCritical(const LateCritical& late) {
+        JNIEnv* env = HostEnv();
+        if (late.array != nullptr && late.length > 0 && arena.IsMapped(late.block, late.bytes)) {
+            late.write(env, late.array, late.length, arena.Ptr(late.block));
+        }
+        if (late.array != nullptr) {
+            env->DeleteGlobalRef(late.array);
+        }
+        imports.ReleaseData(late.block);
+    }
+
+    // Settles every block taken at `depth` or deeper on this thread.
+    void FlushLateCritical(int depth) {
+        while (!late_critical.empty() && late_critical.back().depth >= depth) {
+            const LateCritical late = late_critical.back();
+            late_critical.pop_back();
+            SettleLateCritical(late);
+        }
+    }
+
+    template <typename T>
+    void ReleaseCritical(HleCall& call) {
+        const std::uint32_t mode = call.Arg(3);
+        if (mode != 0) {
+            // JNI_COMMIT keeps the block anyway; JNI_ABORT discards it.
+            ReleaseArrayElements<T>(call);
+            return;
+        }
+        JNIEnv* env = HostEnv();
+        jarray array = static_cast<jarray>(Resolve(call.Arg(1)));
+        const std::uint32_t block = call.Arg(2);
+        if (block == 0) {
+            return;
+        }
+        jsize length = 0;
+        if (array != nullptr) {
+            length = env->GetArrayLength(array);
+            const std::uint64_t bytes = static_cast<std::uint64_t>(length) * sizeof(T);
+            if (length > 0 && arena.IsMapped(block, bytes)) {
+                HostSetArrayRegion<T>(env, array, 0, length, reinterpret_cast<const T*>(arena.Ptr(block)));
+                MarkMirrorClean(call.Arg(1));
+            }
+        }
+        UntrackAlias(block);
+        jobject global = array != nullptr ? env->NewGlobalRef(array) : nullptr;
+        if (global == nullptr) {
+            imports.ReleaseData(block);
+            return;
+        }
+        if (late_critical.size() >= kLateCriticalCount) {
+            const LateCritical oldest = late_critical.front();
+            late_critical.erase(late_critical.begin());
+            SettleLateCritical(oldest);
+        }
+        late_critical.push_back(LateCritical{global, block, length,
+                                             static_cast<std::uint64_t>(length) * sizeof(T),
+                                             &WriteElements<T>, native_depth});
+    }
+
     // Guest references. Index 0 is null, so a handle is 1-based. A slot whose
     // object is null is free and can be reused; a global entry belongs to the
     // guest until it calls DeleteGlobalRef.
@@ -2927,14 +3014,14 @@ struct JniBridge::Impl {
         });
         add(JNI_IDX(ReleasePrimitiveArrayCritical), [this](HleCall& call) {
             switch (ArrayKindOf(HostEnv(), Resolve(call.Arg(1)))) {
-                case ArrayKind::kBoolean: ReleaseArrayElements<jboolean>(call); return;
-                case ArrayKind::kByte: ReleaseArrayElements<jbyte>(call); return;
-                case ArrayKind::kChar: ReleaseArrayElements<jchar>(call); return;
-                case ArrayKind::kShort: ReleaseArrayElements<jshort>(call); return;
-                case ArrayKind::kInt: ReleaseArrayElements<jint>(call); return;
-                case ArrayKind::kLong: ReleaseArrayElements<jlong>(call); return;
-                case ArrayKind::kFloat: ReleaseArrayElements<jfloat>(call); return;
-                case ArrayKind::kDouble: ReleaseArrayElements<jdouble>(call); return;
+                case ArrayKind::kBoolean: ReleaseCritical<jboolean>(call); return;
+                case ArrayKind::kByte: ReleaseCritical<jbyte>(call); return;
+                case ArrayKind::kChar: ReleaseCritical<jchar>(call); return;
+                case ArrayKind::kShort: ReleaseCritical<jshort>(call); return;
+                case ArrayKind::kInt: ReleaseCritical<jint>(call); return;
+                case ArrayKind::kLong: ReleaseCritical<jlong>(call); return;
+                case ArrayKind::kFloat: ReleaseCritical<jfloat>(call); return;
+                case ArrayKind::kDouble: ReleaseCritical<jdouble>(call); return;
                 case ArrayKind::kNone: return;
             }
         });
@@ -4984,6 +5071,9 @@ struct JniBridge::Impl {
 
 JniBridge::Impl* JniBridge::Impl::current = nullptr;
 
+thread_local std::vector<JniBridge::Impl::LateCritical> JniBridge::Impl::late_critical;
+thread_local int JniBridge::Impl::native_depth = 0;
+
 std::uint64_t JniBridge::Impl::ArmBatNativeDispatch(std::uint64_t* frame,
                                                     std::uint64_t* stack_args, std::uint32_t id) {
     Impl* bridge = current;
@@ -5242,6 +5332,7 @@ std::uint64_t JniBridge::Impl::Dispatch(std::uint64_t* frame, std::uint64_t* sta
     // there and cannot be handed to anybody else.
     std::uint32_t r0 = 0;
     std::uint32_t r1 = 0;
+    const int depth = ++native_depth;
     A32Machine* const current = CurrentGuestMachine();
     if (current != nullptr) {
         if (current->Executing()) {
@@ -5265,6 +5356,10 @@ std::uint64_t JniBridge::Impl::Dispatch(std::uint64_t* frame, std::uint64_t* sta
         r0 = 0;
         r1 = 0;
     }
+
+    // Critical blocks released during the call: their late stores go to Java now.
+    FlushLateCritical(depth);
+    --native_depth;
 
     // Java reads an array argument as soon as this method returns, so what the
     // guest wrote into its copy has to be in Java's own object by then.

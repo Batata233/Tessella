@@ -89,6 +89,11 @@ public:
     // entries were consumed by the previous launch, so they are put back.
     void RearmOnLoad();
 
+    // A library whose opening waits for the archive's own System.loadLibrary
+    // (see the deferral in the startup link). Answers its path and forgets it,
+    // or an empty string when `name` names no deferred library.
+    std::string TakeDeferredLibrary(const std::string& name);
+
     // A Java_* entry point of a library the guest's own linker loaded. On the
     // bionic path the HLE loader's module list stays empty, so the JNI bridge
     // reads the entry points from here instead.

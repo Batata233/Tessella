@@ -250,12 +250,33 @@ Java_dev_armbat_GuestNatives_libraryLoaded(JNIEnv* env, jobject /*self*/, jstrin
         return -1;
     }
     const std::string name = StringOf(env, library);
+    // A library the launch left closed (TakeDeferredLibrary) is opened now, the
+    // moment the platform would open it; its entry points are bound below.
+    const std::string deferred = container->TakeDeferredLibrary(name);
+    if (!deferred.empty()) {
+        std::string reason;
+        if (container->LoadGuestLibrary(deferred, &reason) != armbat::GuestContainer::LoadResult::Loaded) {
+            ARMBAT_LOG_WARN("Armbat", "deferred load of %s failed: %s", deferred.c_str(), reason.c_str());
+            jclass error = env->FindClass("java/lang/UnsatisfiedLinkError");
+            if (error != nullptr) {
+                env->ThrowNew(error, (deferred + ": " + reason).c_str());
+                env->DeleteLocalRef(error);
+            }
+            return 0;
+        }
+        ARMBAT_LOG_INFO("Armbat", "deferred load: %s", deferred.c_str());
+    }
     // The launch bound every library's Java_* entry points, so of two that
     // export one name the later one has it; ART looks it up only from the
     // libraries loaded this way.
     LogLines(container->Jni().BindSharedExports(env, name));
     std::uint32_t version = 0;
-    if (!container->CallOnLoad(name, &version)) {
+    const bool had_entry = container->CallOnLoad(deferred.empty() ? name : deferred, &version);
+    if (!deferred.empty() && g_bound_loader != nullptr && (!had_entry || version != 0)) {
+        LogLines(container->Jni().RegisterExports(env, g_bound_loader));
+        container->Jni().DropGuestException("after a deferred archive library");
+    }
+    if (!had_entry) {
         return -1;
     }
     ARMBAT_LOG_INFO("Armbat", "JNI_OnLoad: %s=0x%08x", name.c_str(), version);

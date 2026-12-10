@@ -1686,6 +1686,9 @@ struct GuestContainer::Impl {
         std::uint32_t on_load = 0;
     };
     std::vector<LoadedLibrary> loaded_libraries;
+    // Archive libraries left closed at startup; opened by TakeDeferredLibrary's
+    // caller when the Java side loads them. Guarded by exports_mutex.
+    std::vector<std::string> deferred_libraries;
     // Where /data/data/<package> lands on the host. Created once, before the
     // guest can write anything. Set from the shell when the guest's tree lives
     // on the shared storage, otherwise derived from the cache directory.
@@ -2270,6 +2273,23 @@ GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& p
 #endif
 }
 
+std::string GuestContainer::TakeDeferredLibrary(const std::string& name) {
+    // System.loadLibrary("application") reaches here as "application"; a
+    // System.load or a direct name may carry the file name instead.
+    const std::string file = name.find(".so") == std::string::npos ? "lib" + name + ".so" : name;
+    const std::lock_guard lock(impl_->exports_mutex);
+    for (auto it = impl_->deferred_libraries.begin(); it != impl_->deferred_libraries.end(); ++it) {
+        const std::size_t slash = it->find_last_of('/');
+        const std::string own = slash == std::string::npos ? *it : it->substr(slash + 1);
+        if (own == file || *it == name) {
+            std::string path = *it;
+            impl_->deferred_libraries.erase(it);
+            return path;
+        }
+    }
+    return {};
+}
+
 void GuestContainer::RearmOnLoad() {
 #if ARMBAT_GUEST_RUNTIME_BIONIC
     impl_->on_load.clear();
@@ -2489,6 +2509,45 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
         visit(index);
     }
 
+    // Tessella: libraries whose static initializers need what the archive's
+    // Java side prepares before it loads them. The SDL port family
+    // (libsdl_main + libapplication, OpenTTD among them) unpacks its data --
+    // OpenTTD's ICU tables -- and only then calls System.loadLibrary; opened
+    // here, at startup, libapplication's constructors ran first, met a null ICU
+    // break iterator and the process died before the Java side had started.
+    // Those libraries, and every library that names one of them in DT_NEEDED,
+    // stay closed until the archive loads them (libraryLoaded), as on a device.
+    std::vector<char> deferred(extracted.size(), 0);
+    {
+        const auto sdl_main = by_name.find("libsdl_main.so");
+        const auto application = by_name.find("libapplication.so");
+        if (sdl_main != by_name.end() && application != by_name.end()) {
+            deferred[application->second] = 1;
+        }
+        for (bool grew = true; grew;) {
+            grew = false;
+            for (std::size_t index = 0; index < extracted.size(); ++index) {
+                if (deferred[index]) continue;
+                for (std::size_t dependency : dependencies[index]) {
+                    if (deferred[dependency]) {
+                        deferred[index] = 1;
+                        grew = true;
+                        break;
+                    }
+                }
+            }
+        }
+        const std::lock_guard lock(impl_->exports_mutex);
+        impl_->deferred_libraries.clear();
+        for (std::size_t index = 0; index < extracted.size(); ++index) {
+            if (!deferred[index]) continue;
+            impl_->deferred_libraries.push_back(impl_->app_lib_dir + "/" + extracted[index].file);
+            ARMBAT_LOG_INFO("Tessella", "startup: %s aberta só no System.loadLibrary do jogo",
+                            extracted[index].file.c_str());
+            report += "  " + extracted[index].file + "  deferred to System.loadLibrary\n";
+        }
+    }
+
     std::vector<char> opened(extracted.size(), 0);
     std::vector<char> reported(extracted.size(), 0);
     // Two passes: the first honours the dependency order, the second retries
@@ -2497,7 +2556,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
     for (int pass = 0; pass < 2; ++pass) {
         bool changed = false;
         for (std::size_t index : order) {
-            if (opened[index] || reported[index]) {
+            if (opened[index] || reported[index] || deferred[index]) {
                 continue;
             }
             bool ready = true;
