@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!--
+        As Activities que hospedam jogos sobrescrevem dispatchKeyEvent para entregar
+        o BACK e os botões do gamepad crus ao jogo (o jogo decide o que o BACK faz).
+        O OnBackInvokedCallback não serve: ele consome o gesto antes do jogo vê-lo.
+        O RestrictedApi aqui é falso positivo: é um override de Activity.dispatchKeyEvent,
+        não uma chamada à API restrita do androidx.
+    -->
+    <issue id="GestureBackNavigation">
+        <ignore path="src/main/java/dev/armbat/GuestActivity.kt" />
+        <ignore path="src/main/java/dev/armbat/MainActivity.kt" />
+    </issue>
+    <issue id="RestrictedApi">
+        <ignore path="src/main/java/dev/armbat/GuestActivity.kt" />
+        <ignore path="src/main/java/dev/armbat/MainActivity.kt" />
+    </issue>
+</lint>

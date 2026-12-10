@@ -163,13 +163,24 @@ object ModManager {
      * Confere a camada lendo de volta, pelo AssetManager do jogo, um arquivo do último
      * mod ligado (o que tem precedência) e comparando com o arquivo do mod.
      */
+    private fun readUpTo(input: java.io.InputStream, limit: Int): ByteArray {
+        val buffer = ByteArray(limit)
+        var total = 0
+        while (total < limit) {
+            val count = input.read(buffer, total, limit - total)
+            if (count < 0) break
+            total += count
+        }
+        return buffer.copyOf(total)
+    }
+
     private fun verifyOverlay(context: Context, resources: Resources, packageName: String) {
         val last = list(context, packageName).lastOrNull { it.enabled && File(it.folder, "assets").isDirectory } ?: return
         val root = File(last.folder, "assets")
         val sample = root.walkTopDown().firstOrNull { it.isFile } ?: return
         val relative = sample.relativeTo(root).invariantSeparatorsPath
-        val expected = sample.inputStream().use { it.readNBytes(256) }
-        val seen = runCatching { resources.assets.open(relative).use { it.readNBytes(256) } }
+        val expected = sample.inputStream().use { readUpTo(it, 256) }
+        val seen = runCatching { resources.assets.open(relative).use { readUpTo(it, 256) } }
         val ok = seen.getOrNull()?.contentEquals(expected) == true
         ArmbatLog.i(
             TAG,

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,7 +43,7 @@ import dev.tessella.ui.wallpaper.Wallpaper
 @Composable
 fun ThemePlaygroundScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    remember(context) { ThemeStore.init(context.applicationContext) }
+    LaunchedEffect(context) { ThemeStore.init(context.applicationContext) }
     val settings by ThemeStore.settings.collectAsState()
     ThemePlaygroundScreen(settings, onChange = { next -> ThemeStore.update { next } }, modifier = modifier)
 }
