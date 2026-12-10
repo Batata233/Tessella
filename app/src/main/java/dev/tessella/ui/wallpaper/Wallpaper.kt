@@ -16,11 +16,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -112,44 +110,75 @@ internal class WallpaperClock {
 
 /**
  * Se o sistema permite movimento: escala de animação diferente de zero e
- * economia de bateria desligada. Acompanha as mudanças enquanto está na tela.
+ * economia de bateria desligada. Acompanha as mudanças enquanto há algum
+ * papel de parede na tela; um único receptor serve a todos (a galeria tem
+ * dez miniaturas).
  */
 @Composable
 fun rememberSystemMotionAllowed(): Boolean {
     val context = LocalContext.current.applicationContext
-    var allowed by remember(context) { mutableStateOf(systemMotionAllowed(context)) }
     DisposableEffect(context) {
-        val refresh = { allowed = systemMotionAllowed(context) }
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context?, intent: Intent?) = refresh()
-        }
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) = refresh()
-        }
-        ContextCompat.registerReceiver(
-            context, receiver,
-            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        context.contentResolver.registerContentObserver(
-            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer,
-        )
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-            context.contentResolver.unregisterContentObserver(observer)
-        }
+        SystemMotion.acquire(context)
+        onDispose { SystemMotion.release(context) }
     }
-    return allowed
+    return SystemMotion.allowed.value
 }
 
-private fun systemMotionAllowed(context: Context): Boolean {
-    val scale = try {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-    } catch (_: Exception) {
-        1f
+/** Observa escala de animação e economia de bateria; só na thread principal. */
+private object SystemMotion {
+    val allowed = mutableStateOf(true)
+    private var users = 0
+    private var receiver: BroadcastReceiver? = null
+    private var observer: ContentObserver? = null
+
+    fun acquire(context: Context) {
+        users++
+        if (users > 1) return
+        allowed.value = query(context)
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                allowed.value = query(context)
+            }
+        }
+        val o = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                allowed.value = query(context)
+            }
+        }
+        try {
+            ContextCompat.registerReceiver(
+                context, r,
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            receiver = r
+            context.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, o,
+            )
+            observer = o
+        } catch (_: Exception) {
+            // Sem observação o valor lido agora continua valendo.
+        }
     }
-    val powerSave = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
-    return scale > 0f && !powerSave
+
+    fun release(context: Context) {
+        users = (users - 1).coerceAtLeast(0)
+        if (users > 0) return
+        receiver?.let { runCatching { context.unregisterReceiver(it) } }
+        observer?.let { runCatching { context.contentResolver.unregisterContentObserver(it) } }
+        receiver = null
+        observer = null
+    }
+
+    private fun query(context: Context): Boolean {
+        val scale = try {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        } catch (_: Exception) {
+            1f
+        }
+        val powerSave = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+        return scale > 0f && !powerSave
+    }
 }
 
 /** Nome próprio do papel de parede (igual em todos os idiomas). */

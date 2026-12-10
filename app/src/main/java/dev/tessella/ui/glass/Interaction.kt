@@ -11,10 +11,21 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 
 /**
+ * Executa [action] ao soltar o botão A do controle. Consome também o
+ * KeyDown, para o sistema não gerar o DPAD_CENTER de fallback (que dispararia
+ * um segundo clique). Deve vir antes do modificador focável na cadeia.
+ */
+fun Modifier.onGamepadA(enabled: Boolean = true, action: () -> Unit): Modifier =
+    onKeyEvent { event ->
+        if (!enabled || event.key != Key.ButtonA) return@onKeyEvent false
+        if (event.type == KeyEventType.KeyUp) action()
+        true
+    }
+
+/**
  * Clique que funciona igual com toque, D-pad (centro/Enter) e botão A do
- * controle. O A é tratado aqui e consumido no KeyDown, para o sistema não
- * gerar o DPAD_CENTER de fallback e clicar duas vezes. Sem ripple: o estado
- * visual é responsabilidade do [GlassPanel] (anel de foco, seleção).
+ * controle. Sem ripple: o estado visual é responsabilidade de quem desenha
+ * (anel de foco, seleção), como no [GlassPanel].
  */
 fun Modifier.tessellaClickable(
     interactionSource: MutableInteractionSource,
@@ -22,11 +33,7 @@ fun Modifier.tessellaClickable(
     role: Role = Role.Button,
     onClick: () -> Unit,
 ): Modifier = this
-    .onKeyEvent { event ->
-        if (!enabled || event.key != Key.ButtonA) return@onKeyEvent false
-        if (event.type == KeyEventType.KeyUp) onClick()
-        true
-    }
+    .onGamepadA(enabled, onClick)
     .clickable(
         interactionSource = interactionSource,
         indication = null,
