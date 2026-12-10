@@ -1669,6 +1669,7 @@ class GuestLauncher(private val host: Activity) {
             GuestScreen.anisotropy(host, prepared.packageName),
         )
         GuestCheats.applySaved(prepared.packageName)
+        GuestDevice.apply(host, prepared.packageName)
         // The archive's own network switch. The guest's sockets are answered by
         // the container, so the choice has to be in place before the kernel is
         // built, not when the first request arrives.

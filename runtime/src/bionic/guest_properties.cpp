@@ -1,3 +1,6 @@
+#include <mutex>
+#include <utility>
+#include <vector>
 #include "armbat/guest_properties.h"
 
 #include <cstddef>
@@ -112,8 +115,27 @@ bool IdentityNamespace(const std::string& name) {
 
 }  // namespace
 
+namespace {
+std::mutex g_override_mutex;
+std::vector<std::pair<std::string, std::string>> g_overrides;
+}  // namespace
+
+void SetGuestPropertyOverrides(std::vector<std::pair<std::string, std::string>> overrides) {
+    const std::lock_guard lock(g_override_mutex);
+    g_overrides = std::move(overrides);
+}
+
 bool ResolveGuestProperty(const std::string& name, std::string* value) {
     value->clear();
+    {
+        const std::lock_guard lock(g_override_mutex);
+        for (const auto& [key, answer] : g_overrides) {
+            if (name == key) {
+                value->assign(answer);
+                return true;
+            }
+        }
+    }
     for (const GuestPropertyEntry& entry : kGuestProperties) {
         if (name == entry.name) {
             value->assign(entry.value);

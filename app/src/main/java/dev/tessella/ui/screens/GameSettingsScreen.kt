@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.armbat.ApkInfo
+import dev.armbat.GuestDevice
 import dev.armbat.GuestScreen
 import dev.armbat.R
 import dev.armbat.Silence
@@ -61,6 +62,8 @@ fun GameSettingsScreen(
     onMsaa: (Int) -> Unit,
     anisotropy: Int,
     onAnisotropy: (Int) -> Unit,
+    device: GuestDevice.Profile?,
+    onDevice: (GuestDevice.Profile?) -> Unit,
     networkEnabled: Boolean,
     onNetwork: (Boolean) -> Unit,
     frameworkShown: Boolean,
@@ -77,6 +80,7 @@ fun GameSettingsScreen(
     var aspectOpen by remember { mutableStateOf(false) }
     var msaaOpen by remember { mutableStateOf(false) }
     var anisoOpen by remember { mutableStateOf(false) }
+    var deviceOpen by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
     InitialFocus(firstFocus, app.path)
 
@@ -148,6 +152,11 @@ fun GameSettingsScreen(
                             ),
                         )
                         NavRow(
+                            title = stringResource(R.string.device_title),
+                            summary = deviceLabel(device ?: GuestDevice.Profile.REAL),
+                            onClick = { deviceOpen = true },
+                        )
+                        NavRow(
                             title = stringResource(R.string.silence),
                             summary = stringResource(
                                 when (silenceState) {
@@ -183,6 +192,18 @@ fun GameSettingsScreen(
                 onResolution(it)
             },
             onDismiss = { resolutionOpen = false },
+        )
+    }
+    if (deviceOpen) {
+        ChoiceDialog(
+            title = stringResource(R.string.device_title),
+            options = GuestDevice.Profile.entries.map<GuestDevice.Profile, Pair<GuestDevice.Profile?, String>> { it to deviceLabel(it) },
+            selected = device ?: GuestDevice.Profile.REAL,
+            onPick = {
+                deviceOpen = false
+                onDevice(it?.takeIf { p -> p != GuestDevice.Profile.REAL })
+            },
+            onDismiss = { deviceOpen = false },
         )
     }
     if (msaaOpen) {
@@ -309,3 +330,12 @@ fun aspectLabel(aspect: GuestScreen.Aspect): String = stringResource(
 @Composable
 private fun samplesLabel(value: Int, format: Int): String =
     if (value <= 0) stringResource(R.string.graphics_game_default) else stringResource(format, value)
+
+/** Nome de um perfil de aparelho. */
+@Composable
+private fun deviceLabel(profile: GuestDevice.Profile): String =
+    if (profile == GuestDevice.Profile.REAL) {
+        stringResource(R.string.device_real)
+    } else {
+        stringResource(R.string.device_named, profile.model)
+    }

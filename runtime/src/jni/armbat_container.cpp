@@ -5,6 +5,7 @@
 #include <android/native_activity.h>
 #include <android/native_window_jni.h>
 
+#include "armbat/guest_properties.h"
 #include "armbat/tessella_cheats.h"
 #include "armbat/tessella_tweaks.h"
 #include "armbat/log.h"
@@ -1465,4 +1466,20 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_dev_armbat_GuestCheats_nativeResolve(JNIEnv* env, jclass, jstring text) {
     std::uint32_t address = 0;
     return armbat::tessella::cheats::Resolve(StringOf(env, text), &address) ? static_cast<jlong>(address) : -1;
+}
+
+// Tessella: aparelho informado ao jogo (GuestDevice). Pares chave/valor
+// achatados: [k0, v0, k1, v1, ...]; vazio volta ao perfil do container.
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_deviceProperties(JNIEnv* env, jclass, jobjectArray pairs) {
+    std::vector<std::pair<std::string, std::string>> list;
+    const jsize count = pairs != nullptr ? env->GetArrayLength(pairs) : 0;
+    for (jsize i = 0; i + 1 < count; i += 2) {
+        auto key = static_cast<jstring>(env->GetObjectArrayElement(pairs, i));
+        auto value = static_cast<jstring>(env->GetObjectArrayElement(pairs, i + 1));
+        list.emplace_back(StringOf(env, key), StringOf(env, value));
+        env->DeleteLocalRef(key);
+        env->DeleteLocalRef(value);
+    }
+    armbat::SetGuestPropertyOverrides(std::move(list));
 }

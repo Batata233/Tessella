@@ -230,4 +230,7 @@
     <string name="aniso_value">%1$dx</string>
     <string name="graphics_game_default">Predeterminado del juego</string>
     <string name="graphics_next_launch">Las opciones gráficas se aplican en el próximo inicio.</string>
+    <string name="device_title">Dispositivo informado al juego</string>
+    <string name="device_real">Este dispositivo</string>
+    <string name="device_named">%1$s (Samsung)</string>
 </resources>

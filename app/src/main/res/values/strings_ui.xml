@@ -227,4 +227,7 @@
     <string name="aniso_value">%1$dx</string>
     <string name="graphics_game_default">Game default</string>
     <string name="graphics_next_launch">Graphics options apply on the next launch.</string>
+    <string name="device_title">Device reported to the game</string>
+    <string name="device_real">This device</string>
+    <string name="device_named">%1$s (Samsung)</string>
 </resources>

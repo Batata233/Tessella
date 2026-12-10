@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
         applyUpdatesExtra(intent)
         applyWallpaperExtra(intent)
         applyModeExtra(intent)
+        applyNetworkExtra(intent)
         applyShowUpdateExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
         // Only on a fresh start: after a recreation the view intent is still
@@ -244,6 +245,19 @@ class MainActivity : ComponentActivity() {
         ArmbatLog.i("Tessella", "modo de $target definido por intent: $mode")
     }
 
+    /**
+     * Só depuração: `--es network on|off` junto com `--es launch` grava a
+     * opção "Rede" do jogo antes de abri-lo (testes pelo adb).
+     */
+    private fun applyNetworkExtra(request: Intent?) {
+        if (BuildConfig.BUILD_TYPE != "debug") return
+        val target = request?.getStringExtra(EXTRA_LAUNCH) ?: return
+        val network = request.getStringExtra(EXTRA_NETWORK) ?: return
+        request.removeExtra(EXTRA_NETWORK)
+        GuestNetwork.setEnabled(this, target, network == "on")
+        ArmbatLog.i("Tessella", "rede de $target definida por intent: $network")
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -257,6 +271,7 @@ class MainActivity : ComponentActivity() {
         // way a start from adb is. The extra is taken off the intent after each
         // request, so a recreation does not start the same archive twice.
         applyModeExtra(intent)
+        applyNetworkExtra(intent)
         // Tessella (só depuração): abre o editor de controles sobre o jogo em
         // execução, o mesmo que segurar SELECT+START no gamepad.
         if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(EXTRA_CONTROLS_EDITOR, false)) {
@@ -1523,6 +1538,7 @@ class MainActivity : ComponentActivity() {
         /** Tessella (só depuração): abre o editor de controles do jogo em execução. */
         const val EXTRA_CONTROLS_EDITOR = "controls_editor"
         const val EXTRA_CHEATS = "cheats"
+        const val EXTRA_NETWORK = "network"
 
         /** Tessella (só depuração): URL de API de releases alternativa, ou "default". */
         const val EXTRA_UPDATES_API = "updates_api"

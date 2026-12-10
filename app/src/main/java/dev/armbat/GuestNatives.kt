@@ -282,6 +282,13 @@ internal object GuestNatives {
      */
     external fun graphicsTweaks(fpsUnlock: Boolean, msaa: Int, anisotropy: Int)
 
+    /**
+     * System properties that take precedence over the container's device
+     * profile, as flattened key/value pairs (see GuestDevice). Empty restores
+     * the profile. Set before the guest starts.
+     */
+    external fun deviceProperties(pairs: Array<String>)
+
     private val directReleases = ReferenceQueue<ByteBuffer>()
     private val directBlocks = HashMap<PhantomReference<ByteBuffer>, Long>()
 

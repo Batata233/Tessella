@@ -141,6 +141,7 @@ internal fun GameSettingsRoute(
     var fpsUnlocked by remember(pkg) { mutableStateOf(GuestScreen.fpsUnlocked(context, pkg)) }
     var msaa by remember(pkg) { mutableStateOf(GuestScreen.msaa(context, pkg)) }
     var anisotropy by remember(pkg) { mutableStateOf(GuestScreen.anisotropy(context, pkg)) }
+    var device by remember(pkg) { mutableStateOf(GuestDevice.override(context, pkg)) }
     var networkEnabled by remember(pkg) { mutableStateOf(GuestNetwork.enabled(context, pkg)) }
     var frameworkShown by remember(pkg) { mutableStateOf(GuestServicesFramework.shown(context, pkg)) }
     val silenceState = remember(pkg) { Silence.state(pkg) }
@@ -180,6 +181,11 @@ internal fun GameSettingsRoute(
         onAnisotropy = {
             anisotropy = it
             GuestScreen.setAnisotropy(context, pkg, it)
+        },
+        device = device,
+        onDevice = {
+            device = it
+            GuestDevice.setOverride(context, pkg, it)
         },
         networkEnabled = networkEnabled,
         onNetwork = {

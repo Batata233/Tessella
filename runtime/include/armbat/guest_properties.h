@@ -1,6 +1,8 @@
 #pragma once
 
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace armbat {
 
@@ -18,5 +20,10 @@ namespace armbat {
 // device that never shipped, which is exactly what a repackaged application
 // looks like to an integrity check.
 bool ResolveGuestProperty(const std::string& name, std::string* value);
+
+// Tessella: answers that take precedence over the profile above, for the
+// device a game is told it runs on (GuestDevice on the Java side). Set before
+// the guest starts; an empty list restores the profile.
+void SetGuestPropertyOverrides(std::vector<std::pair<std::string, std::string>> overrides);
 
 }  // namespace armbat
