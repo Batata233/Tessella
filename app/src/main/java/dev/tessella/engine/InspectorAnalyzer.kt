@@ -36,6 +36,18 @@ object InspectorAnalyzer : TessellaSession.StaticAnalyzer {
         return inspect(context, apk, packageName, mode, cacheDir)
     }
 
+    /** Resumo de um mapeamento, para a página do jogo. */
+    data class MapSummary(
+        val engine: String,
+        val libraries: Int,
+        val functions: Int,
+        val codeEntries: Int,
+        val assets: Int,
+        val millis: Long,
+        val warnings: Int,
+        val output: File,
+    )
+
     /** Roda o inspector agora (também usado pelo botão "Mapear jogo"). */
     fun inspect(
         context: Context,
@@ -43,7 +55,40 @@ object InspectorAnalyzer : TessellaSession.StaticAnalyzer {
         packageName: String,
         mode: ExecutionMode,
         cacheDir: File = TessellaSession.cacheDir(packageName),
-    ): List<TessellaSession.LibraryEntries> {
+    ): List<TessellaSession.LibraryEntries> = run(context, apk, packageName, mode, cacheDir).second
+
+    /**
+     * "Mapear jogo": gera o tessella_map.json (e o índice estático) e devolve o
+     * resumo. Lento (segundos): chamar fora da thread principal.
+     */
+    fun map(
+        context: Context,
+        apk: File,
+        packageName: String,
+        mode: ExecutionMode,
+        cacheDir: File = TessellaSession.cacheDir(packageName),
+    ): MapSummary {
+        val start = System.nanoTime()
+        val (result, _) = run(context, apk, packageName, mode, cacheDir)
+        return MapSummary(
+            engine = result.engine,
+            libraries = result.libraryCount,
+            functions = result.libraries.sumOf { it.functions },
+            codeEntries = result.totalCodeEntries,
+            assets = result.assetEntries,
+            millis = (System.nanoTime() - start) / 1_000_000,
+            warnings = result.warnings.size,
+            output = result.output,
+        )
+    }
+
+    private fun run(
+        context: Context,
+        apk: File,
+        packageName: String,
+        mode: ExecutionMode,
+        cacheDir: File,
+    ): Pair<GameInspector.Result, List<TessellaSession.LibraryEntries>> {
         cacheDir.mkdirs()
         @Suppress("DEPRECATION")
         val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
@@ -70,7 +115,7 @@ object InspectorAnalyzer : TessellaSession.StaticAnalyzer {
                 "${result.assetEntries} assets, motor=${result.engine}, tempos=${result.timingsMs}",
         )
         result.warnings.take(10).forEach { ArmbatLog.w(TAG, "inspector: $it") }
-        return libraries
+        return result to libraries
     }
 
     private fun readIndex(file: File, apk: File): List<TessellaSession.LibraryEntries>? = runCatching {

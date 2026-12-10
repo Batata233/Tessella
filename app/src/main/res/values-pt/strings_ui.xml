@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Interface do Tessella (biblioteca, página do jogo, configurações, assistente): português; mesmo texto do pt-BR. -->
+<resources>
+    <!-- Geral -->
+    <string name="ui_back">Voltar</string>
+    <string name="ui_close">Fechar</string>
+    <string name="ui_dismiss">Dispensar</string>
+    <string name="ui_refresh">Atualizar</string>
+    <string name="ui_options">Opções</string>
+    <string name="ui_play">Jogar</string>
+    <string name="ui_ellipsis">…</string>
+    <plurals name="ui_more_items">
+        <item quantity="one">+%d a mais</item>
+        <item quantity="many">+%d a mais</item>
+        <item quantity="other">+%d a mais</item>
+    </plurals>
+    <string name="ui_seconds">%1$s s</string>
+    <string name="ui_resolution_size">%1$d × %2$d</string>
+    <string name="ui_refresh_hz">%1$d Hz</string>
+    <string name="ui_abi_count">%1$s · %2$d</string>
+    <string name="ui_data_target_for">%1$s · %2$s</string>
+
+    <!-- Botões do controle (dicas) -->
+    <string name="ui_button_a">A</string>
+    <string name="ui_button_x">X</string>
+    <string name="ui_button_y">Y</string>
+    <string name="ui_button_lr">LR</string>
+    <string name="ui_hint_section">Trocar seção</string>
+    <string name="ui_hint_language">Trocar idioma</string>
+    <string name="ui_hint_step">Trocar passo</string>
+
+    <!-- Idiomas (cada um no próprio idioma) -->
+    <string name="ui_lang_en">English</string>
+    <string name="ui_lang_pt">Português</string>
+    <string name="ui_lang_pt_br">Português (Brasil)</string>
+    <string name="ui_lang_es">Español</string>
+
+    <!-- Biblioteca -->
+    <plurals name="ui_game_count">
+        <item quantity="one">%d jogo</item>
+        <item quantity="many">%d jogos</item>
+        <item quantity="other">%d jogos</item>
+    </plurals>
+    <string name="ui_add_apk">Adicionar jogo</string>
+    <string name="ui_add_data">Adicionar dados</string>
+    <string name="ui_importing">Importando…</string>
+    <string name="ui_library_empty_title">Sua biblioteca está vazia</string>
+    <string name="ui_library_empty_body">Adicione um jogo ARM 32-bit (APK) para começar. Arquivos de expansão (OBB) e pacotes de dados (ZIP) entram por “Adicionar dados”.</string>
+    <string name="ui_search_empty">Nenhum jogo encontrado</string>
+    <string name="ui_search_clear">Limpar busca</string>
+    <string name="ui_storage_grant">Permitir acesso</string>
+    <string name="ui_game_page">Página do jogo</string>
+    <string name="ui_game_settings">Ajustes do jogo</string>
+    <string name="ui_game_settings_desc">Resolução, taxa de atualização, rede e mais</string>
+    <string name="ui_update_version">Versão %1$s</string>
+    <string name="ui_update_view">Ver</string>
+
+    <!-- Modos de execução -->
+    <string name="ui_mode_short_jit">JIT</string>
+    <string name="ui_mode_short_static">Estático</string>
+    <string name="ui_mode_short_hybrid">Híbrido</string>
+    <string name="ui_mode_jit">JIT dinâmico</string>
+    <string name="ui_mode_static">Recompilação estática</string>
+    <string name="ui_mode_hybrid">Híbrido</string>
+    <string name="ui_mode_jit_desc">Traduz o código na primeira vez que ele roda. O mais compatível.</string>
+    <string name="ui_mode_static_desc">Mapeia o jogo e traduz o código antes de rodar; o que escapar cai no JIT.</string>
+    <string name="ui_mode_hybrid_desc">Traduz antes o que rodou em sessões anteriores e aprende um pouco mais a cada vez.</string>
+    <string name="ui_mode_global">Usar o padrão</string>
+    <string name="ui_mode_global_desc">Segue o ajuste de todos os jogos: %1$s</string>
+
+    <!-- Página do jogo -->
+    <string name="ui_section_game">Jogo</string>
+    <string name="ui_section_mode">Modo de execução</string>
+    <string name="ui_section_map">Mapear jogo</string>
+    <string name="ui_section_mods">Mods</string>
+    <string name="ui_section_session">Última sessão</string>
+    <string name="ui_section_details">Detalhes</string>
+    <string name="ui_map_desc">Analisa as bibliotecas e os assets do jogo para achar o código antes da hora. Os modos estático e híbrido usam o mapa.</string>
+    <string name="ui_map_action">Mapear jogo</string>
+    <string name="ui_map_again">Mapear de novo</string>
+    <string name="ui_map_running">Mapeando… em jogos grandes isso pode demorar.</string>
+    <string name="ui_map_last">Último mapa: %1$s</string>
+    <string name="ui_map_never">Ainda não mapeado.</string>
+    <string name="ui_map_failed">O mapeamento falhou: %1$s</string>
+    <string name="ui_map_engine">Motor</string>
+    <string name="ui_map_engine_unknown">Não identificado</string>
+    <string name="ui_map_libraries">Bibliotecas</string>
+    <string name="ui_map_functions">Funções</string>
+    <string name="ui_map_entries">Entradas de código</string>
+    <string name="ui_map_assets">Assets</string>
+    <string name="ui_map_time">Tempo</string>
+    <plurals name="ui_map_warnings">
+        <item quantity="one">%d aviso no log</item>
+        <item quantity="many">%d avisos no log</item>
+        <item quantity="other">%d avisos no log</item>
+    </plurals>
+    <string name="ui_mods_empty">Nenhum mod instalado para este jogo.</string>
+    <string name="ui_mods_order">Ordem de carga: o último mod vence quando dois mudam o mesmo arquivo.</string>
+    <string name="ui_mods_folder">Pasta: %1$s</string>
+    <string name="ui_move_up">Subir</string>
+    <string name="ui_move_down">Descer</string>
+    <string name="ui_session_recorded">Gravada em %1$s</string>
+    <string name="ui_session_mode">Modo</string>
+    <string name="ui_session_precompiled">Blocos traduzidos antes</string>
+    <string name="ui_session_fallback">Blocos no JIT</string>
+    <string name="ui_session_coverage">Cobertura</string>
+    <string name="ui_session_precompile_time">Tempo de tradução</string>
+    <string name="ui_session_overlay">Arquivos de mods</string>
+    <string name="ui_session_redirects">Redirecionamentos</string>
+    <string name="ui_session_patches">Patches aplicados</string>
+    <string name="ui_sdk">SDK</string>
+    <string name="ui_sdk_value">mín. %1$d · alvo %2$d</string>
+    <string name="ui_gl_api">OpenGL ES</string>
+
+    <!-- Controles -->
+    <string name="ui_controls">Controles</string>
+    <string name="ui_controls_game_desc">Mapeamento de botões deste jogo</string>
+    <string name="ui_controls_desc">Mapeie os botões do controle para todos os jogos, ou por jogo na página dele.</string>
+    <string name="ui_controls_configure">Configurar controles</string>
+    <string name="ui_controls_global_desc">Teste do controle e como funciona o mapeamento</string>
+    <string name="ui_controls_all_games">Todos os jogos</string>
+    <string name="ui_controls_mapping">Mapeamento de botões</string>
+    <string name="ui_controls_pending">O mapeamento é por jogo: abra a página do jogo e escolha Controles para remapear botões, transformar botões em toques e editar os controles na tela. Com o jogo rodando, segure SELECT + START por 1 segundo para abrir o editor por cima dele.</string>
+    <string name="ui_ctest_title">Teste de controle</string>
+    <string name="ui_ctest_focus">Selecione este painel e aperte qualquer botão. START sai do teste.</string>
+    <string name="ui_ctest_active">Testando: todo botão fica aqui. Aperte START para sair.</string>
+    <string name="ui_ctest_left_stick">Analógico esquerdo</string>
+    <string name="ui_ctest_right_stick">Analógico direito</string>
+    <string name="ui_ctest_left_trigger">Gatilho esquerdo</string>
+    <string name="ui_ctest_right_trigger">Gatilho direito</string>
+    <string name="ui_ctest_last">Último botão: %1$s</string>
+    <string name="ui_ctest_device">Aparelho: %1$s</string>
+    <string name="ui_ctest_no_device">nenhuma entrada de controle ainda</string>
+
+    <!-- Configurações -->
+    <string name="ui_settings_appearance">Aparência</string>
+    <string name="ui_settings_engine">Motor</string>
+    <string name="ui_settings_advanced">Avançado</string>
+    <string name="ui_engine_lead">Como o Tessella transforma código ARM 32-bit em código 64-bit, por padrão para todos os jogos.</string>
+    <string name="ui_engine_note">Cada jogo pode escolher outro modo na própria página.</string>
+    <string name="ui_language_note">A tela recarrega para aplicar o idioma.</string>
+    <string name="ui_display_note">Um jogo pode ter resolução e taxa próprias nos ajustes dele.</string>
+    <string name="ui_setup_again">Refazer a configuração inicial</string>
+    <string name="ui_setup_again_desc">Idioma, aparência, motor, armazenamento e controle</string>
+    <string name="ui_about_version">Versão %1$s</string>
+    <string name="ui_about_description">Roda jogos Android ARM 32-bit em aparelhos 64-bit, com tradução dinâmica e antecipada.</string>
+    <string name="ui_about_repo">Tessella no GitHub</string>
+    <string name="ui_about_upstream">armbat (o projeto original)</string>
+    <string name="ui_about_credits">Créditos</string>
+    <string name="ui_about_credits_body">O Tessella é um fork do armbat, de dima-xd, sob a licença Apache-2.0. Tradução ARM pelo Dynarmic (0BSD). Avisos completos no arquivo NOTICE do repositório.</string>
+
+    <!-- Assistente -->
+    <string name="ui_ob_step">Passo %1$d de %2$d</string>
+    <string name="ui_ob_back">Voltar</string>
+    <string name="ui_ob_next">Avançar</string>
+    <string name="ui_ob_skip">Pular</string>
+    <string name="ui_ob_start">Começar a jogar</string>
+    <string name="ui_ob_language_title">Boas-vindas ao Tessella</string>
+    <string name="ui_ob_language_body">Escolha o idioma. Ele vale na hora.</string>
+    <string name="ui_ob_look_title">Deixe do seu jeito</string>
+    <string name="ui_ob_look_body">Escolha um estilo, as cores e um papel de parede. O app inteiro muda enquanto você escolhe.</string>
+    <string name="ui_ob_engine_title">Modo de execução padrão</string>
+    <string name="ui_ob_engine_body">Como os jogos rodam, a não ser que você escolha outro modo na página do jogo. O JIT dinâmico é o começo seguro.</string>
+    <string name="ui_ob_storage_title">Armazenamento</string>
+    <string name="ui_ob_storage_body">Jogos, dados e mods ficam na pasta Tessella do armazenamento compartilhado, que precisa de “Acesso a todos os arquivos”.</string>
+    <string name="ui_ob_storage_granted">Acesso permitido</string>
+    <string name="ui_ob_storage_missing">Acesso ainda não permitido</string>
+    <string name="ui_ob_storage_folders">Pastas do Tessella</string>
+    <string name="ui_ob_controller_title">Teste do controle</string>
+    <string name="ui_ob_controller_body">Aperte os botões e mexa os analógicos para ver a resposta.</string>
+    <string name="ui_ob_done_title">Tudo pronto</string>
+    <string name="ui_ob_done_body">Tudo aqui pode ser mudado depois nas Configurações.</string>
+    <string name="ui_ob_done_hint">Adicione o primeiro jogo na biblioteca, pelo botão +.</string>
+    <!-- Rótulos em caixa normal (as chaves antigas do Holo eram em maiúsculas) -->
+    <string name="ui_added">Adicionado</string>
+    <string name="ui_cancel">Cancelar</string>
+    <string name="ui_add">Adicionar</string>
+    <string name="ui_delete">Excluir</string>
+    <string name="ui_file">Arquivo</string>
+    <string name="ui_launching">Iniciando…</string>
+    <string name="ui_libraries">Bibliotecas</string>
+    <string name="ui_none">Nenhuma</string>
+    <string name="ui_section_app">Este app</string>
+    <string name="ui_settings_display">Tela</string>
+    <string name="ui_reset">Restaurar</string>
+    <string name="ui_save">Salvar</string>
+    <string name="ui_update_later">Depois</string>
+    <string name="ui_update_now">Atualizar</string>
+    <string name="ui_wordmark">Tessella</string>
+</resources>
