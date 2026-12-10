@@ -187,6 +187,7 @@ class MainActivity : ComponentActivity() {
         }
         Updates.loadOverride(this)
         applyUpdatesExtra(intent)
+        applyWallpaperExtra(intent)
         applyModeExtra(intent)
         applyShowUpdateExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
@@ -211,6 +212,19 @@ class MainActivity : ComponentActivity() {
      * static_recomp_full|hybrid_auto|default>` junto de `--es launch <pacote>`,
      * gravando o modo do jogo antes do início (automação da validação via adb).
      */
+    /**
+     * Gancho de desenvolvimento: `--es wallpaper <NOME>` troca o papel de
+     * parede (medição de desempenho de cada um via adb). Só no build debug.
+     */
+    private fun applyWallpaperExtra(request: Intent?) {
+        if (BuildConfig.BUILD_TYPE != "debug") return
+        val name = request?.getStringExtra(EXTRA_WALLPAPER) ?: return
+        request.removeExtra(EXTRA_WALLPAPER)
+        val id = dev.tessella.ui.wallpaper.WallpaperId.fromName(name)
+        dev.tessella.ui.theme.ThemeStore.update { it.copy(wallpaper = id) }
+        ArmbatLog.i("Tessella", "papel de parede por intent: $id")
+    }
+
     private fun applyUpdatesExtra(request: Intent?) {
         val api = request?.getStringExtra(EXTRA_UPDATES_API) ?: return
         request.removeExtra(EXTRA_UPDATES_API)
@@ -237,6 +251,7 @@ class MainActivity : ComponentActivity() {
             closeGuest()
             return
         }
+        applyWallpaperExtra(intent)
         // A shortcut on the phone's home screen starts this activity again while
         // it already exists; the archive it names is handed to the shell the same
         // way a start from adb is. The extra is taken off the intent after each
@@ -1498,6 +1513,7 @@ class MainActivity : ComponentActivity() {
 
         /** Tessella (só depuração): URL de API de releases alternativa, ou "default". */
         const val EXTRA_UPDATES_API = "updates_api"
+        const val EXTRA_WALLPAPER = "wallpaper"
 
         /**
          * How much room an expansion file or an archive needs on top of its own

@@ -110,8 +110,8 @@ internal class OrbitalMonolithRenderer : WallpaperRenderer() {
         val random = Random(2001)
         stars = FloatArray(220) { if (it % 2 == 0) random.nextFloat() * w else random.nextFloat() * h }
         brightStars = FloatArray(24) { if (it % 2 == 0) random.nextFloat() * w else random.nextFloat() * h }
-        starPaint = linePaint(ColorMath.lerp(c.secondary, ColorMath.WHITE, 0.6f), 0.35f, 1.6f)
-        brightStarPaint = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.7f), 0.7f, 3f)
+        starPaint = pointPaint(ColorMath.lerp(c.secondary, ColorMath.WHITE, 0.6f), 0.35f, 1.6f)
+        brightStarPaint = pointPaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.7f), 0.7f, 3f)
         halo.shader = RadialGradient(
             camera.cx, camera.cy, min(w, h) * 0.55f,
             intArrayOf(argbAlpha(c.secondary, 0.22f * gain), argbAlpha(c.primary, 0.07f * gain), 0),

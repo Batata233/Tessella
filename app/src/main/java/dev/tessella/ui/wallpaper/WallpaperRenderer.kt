@@ -92,6 +92,7 @@ internal abstract class WallpaperRenderer {
     }
 
     fun draw(canvas: Canvas, time: Float) {
+        LineBatch.viewport(w, h, max(8f, stroke(8f)))
         canvas.drawRect(0f, 0f, w, h, background)
         onDraw(canvas, time)
         canvas.drawRect(0f, 0f, w, h, vignette)
@@ -110,14 +111,24 @@ internal abstract class WallpaperRenderer {
 
     protected fun argbAlpha(color: Int, alpha: Float): Int = ColorMath.withAlpha(color, alpha)
 
+    /**
+     * Pincel de traço. Ponta reta de propósito: com 1–2 px a ponta redonda não
+     * se vê, mas na GPU uma linha de ponta redonda vira um caminho genérico
+     * tesselado na CPU, um por segmento, enquanto a de ponta reta é um
+     * retângulo. Para pontos (drawPoints), use [pointPaint].
+     */
     protected fun linePaint(color: Int, alpha: Float, widthMilli: Float): Paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
+            strokeCap = Paint.Cap.BUTT
             strokeJoin = Paint.Join.ROUND
             strokeWidth = stroke(widthMilli)
             this.color = ColorMath.withAlpha(color, alpha)
         }
+
+    /** Pincel de pontos redondos (drawPoints desenha cada um como um círculo). */
+    protected fun pointPaint(color: Int, alpha: Float, widthMilli: Float): Paint =
+        linePaint(color, alpha, widthMilli).apply { strokeCap = Paint.Cap.ROUND }
 
     protected fun fillPaint(color: Int, alpha: Float = 1f): Paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -138,6 +149,13 @@ internal class LineBatch(capacitySegments: Int) {
 
     fun add(x0: Float, y0: Float, x1: Float, y1: Float) {
         if (size + 4 > points.size) return
+        // A segment wholly beyond one edge of the drawing never reaches a
+        // pixel, but anti-aliased strokes still cost the render thread their
+        // geometry. The perspective meshes are sized for the horizon, so
+        // near the camera most of their segments are off screen.
+        if ((x0 < minX && x1 < minX) || (x0 > maxX && x1 > maxX) ||
+            (y0 < minY && y1 < minY) || (y0 > maxY && y1 > maxY)
+        ) return
         points[size] = x0
         points[size + 1] = y0
         points[size + 2] = x1
@@ -148,6 +166,23 @@ internal class LineBatch(capacitySegments: Int) {
     fun flush(canvas: Canvas, paint: Paint) {
         if (size > 0) canvas.drawLines(points, 0, size, paint)
         size = 0
+    }
+
+    companion object {
+        // The area being drawn, with a margin for stroke width. Wallpapers
+        // draw on the main thread one at a time, so the renderer sets it
+        // before each frame (a thumbnail and the full screen differ in size).
+        private var minX = -Float.MAX_VALUE
+        private var minY = -Float.MAX_VALUE
+        private var maxX = Float.MAX_VALUE
+        private var maxY = Float.MAX_VALUE
+
+        fun viewport(width: Float, height: Float, margin: Float) {
+            minX = -margin
+            minY = -margin
+            maxX = width + margin
+            maxY = height + margin
+        }
     }
 }
 

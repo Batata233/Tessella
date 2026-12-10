@@ -80,6 +80,12 @@ fun Wallpaper(
 /** O instante usado como quadro parado: uma pose equilibrada de cada cena. */
 private const val STILL_FRAME_SECONDS = 14f
 
+/**
+ * Intervalo mínimo entre dois quadros do papel de parede: 30 Hz, com folga
+ * para o vsync de 60 Hz não cair a 20 (16,6 ms × 2 = 33,3 ms > 30 ms).
+ */
+private const val MIN_TICK_NANOS = 30_000_000L
+
 /** Volta do relógio: evita perda de precisão do Float em sessões longas. */
 private const val CLOCK_WRAP_SECONDS = 7200.0
 
@@ -93,14 +99,23 @@ internal class WallpaperClock {
     private var startNanos = Long.MIN_VALUE
     private var resumeAt = 0.0
 
+    private var lastTickNanos = Long.MIN_VALUE
+
+    // The scenes move slowly: 30 updates a second look the same as 60 and
+    // halve the render thread's work. A frame without a new time draws
+    // nothing, since the time is the only state the drawing reads.
     private val onFrame: (Long) -> Unit = { nanos ->
         if (startNanos == Long.MIN_VALUE) startNanos = nanos - (resumeAt * 1e9).toLong()
-        val seconds = ((nanos - startNanos) / 1e9) % CLOCK_WRAP_SECONDS
-        time.floatValue = seconds.toFloat()
+        if (lastTickNanos == Long.MIN_VALUE || nanos - lastTickNanos >= MIN_TICK_NANOS) {
+            lastTickNanos = nanos
+            val seconds = ((nanos - startNanos) / 1e9) % CLOCK_WRAP_SECONDS
+            time.floatValue = seconds.toFloat()
+        }
     }
 
     suspend fun run() {
         startNanos = Long.MIN_VALUE
+        lastTickNanos = Long.MIN_VALUE
         resumeAt = time.floatValue.toDouble()
         while (kotlin.coroutines.coroutineContext.isActive) {
             withFrameNanos(onFrame)

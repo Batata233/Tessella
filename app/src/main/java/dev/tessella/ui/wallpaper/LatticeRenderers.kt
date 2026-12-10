@@ -75,7 +75,7 @@ internal class TessellaLatticeRenderer : WallpaperRenderer() {
             linePaint(color, (0.10f + 0.58f * near.pow(1.3f)) * gain, 0.8f + 1.1f * near)
         }
         ceilingPaint = linePaint(ColorMath.lerp(c.secondary, c.primary, 0.3f), 0.24f * gain, 0.9f)
-        nodePaint = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.45f), 0.9f * gain, 5.5f)
+        nodePaint = pointPaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.45f), 0.9f * gain, 5.5f)
 
         horizonGlow.shader = RadialGradient(
             w * 0.5f, horizon, w * 0.6f,
@@ -209,7 +209,7 @@ internal class HyperbolicGridRenderer : WallpaperRenderer() {
         floorNearPaint = linePaint(ColorMath.lerp(c.primary, c.secondary, 0.5f), 0.24f * gain, 1f)
         floorFarPaint = linePaint(ColorMath.lerp(c.primary, c.secondary, 0.5f), 0.11f * gain, 0.8f)
         framePaint = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.45f), 0.75f * gain, 2.6f)
-        nodePaint = linePaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.6f), 0.95f * gain, 7f)
+        nodePaint = pointPaint(ColorMath.lerp(c.primary, ColorMath.WHITE, 0.6f), 0.95f * gain, 7f)
         glow.shader = RadialGradient(
             camera.cx, camera.cy + min(w, h) * 0.18f, max(w, h) * 0.5f,
             intArrayOf(argbAlpha(c.primary, 0.20f * gain), argbAlpha(c.secondary, 0.06f), 0),

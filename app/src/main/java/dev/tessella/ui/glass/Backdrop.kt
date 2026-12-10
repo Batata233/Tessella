@@ -13,6 +13,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -59,6 +60,12 @@ fun BackdropHost(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val layer = rememberGraphicsLayer()
+    // Offscreen: the backdrop is rasterized once per frame into a texture,
+    // and every panel that draws this layer samples that texture. Without it,
+    // each panel replayed the wallpaper's whole display list (hundreds of
+    // anti-aliased paths) before blurring, so an animated wallpaper cost its
+    // scene once per panel per frame.
+    layer.compositingStrategy = CompositingStrategy.Offscreen
     val state = remember(layer) { BackdropState(layer) }
     Box(modifier) {
         Box(
