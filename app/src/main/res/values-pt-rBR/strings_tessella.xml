@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_channel_name">Atualizações do app</string>
+    <string name="update_notification_title">Tessella %1$s disponível</string>
+    <string name="update_notification_text">Abra para ver o que mudou e instalar.</string>
+</resources>

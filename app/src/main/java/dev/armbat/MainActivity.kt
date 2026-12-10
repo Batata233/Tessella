@@ -148,6 +148,8 @@ class MainActivity : ComponentActivity() {
                 request.action = null
             }
         }
+        Updates.loadOverride(this)
+        applyUpdatesExtra(intent)
         applyModeExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
         // Only on a fresh start: after a recreation the view intent is still
@@ -164,6 +166,13 @@ class MainActivity : ComponentActivity() {
      * static_recomp_full|hybrid_auto|default>` junto de `--es launch <pacote>`,
      * gravando o modo do jogo antes do início (automação da validação via adb).
      */
+    private fun applyUpdatesExtra(request: Intent?) {
+        val api = request?.getStringExtra(EXTRA_UPDATES_API) ?: return
+        request.removeExtra(EXTRA_UPDATES_API)
+        Updates.setApiOverride(this, api.takeIf { it != "default" })
+        ArmbatLog.i("Tessella", "API de atualização (depuração): $api")
+    }
+
     private fun applyModeExtra(request: Intent?) {
         val target = request?.getStringExtra(EXTRA_LAUNCH) ?: return
         val mode = request.getStringExtra(EXTRA_MODE) ?: return
@@ -481,6 +490,10 @@ class MainActivity : ComponentActivity() {
             }
             updateStatus = result
             val found = (result as? Updates.Status.Available)?.update ?: return
+            if (!manual && Updates.shouldAnnounce(found)) {
+                // Tessella: além do cartão dentro do app, uma notificação do sistema.
+                dev.tessella.update.UpdateNotifier.notify(context, found)
+            }
             if (manual || Updates.shouldAnnounce(found)) {
                 updateOffer = found
             }
@@ -1198,6 +1211,9 @@ class MainActivity : ComponentActivity() {
 
         /** Tessella: modo de execução pedido junto do gancho de desenvolvimento. */
         const val EXTRA_MODE = "mode"
+
+        /** Tessella (só depuração): URL de API de releases alternativa, ou "default". */
+        const val EXTRA_UPDATES_API = "updates_api"
 
         /**
          * How much room an expansion file or an archive needs on top of its own

@@ -34,12 +34,36 @@ object Updates {
     const val RELEASE = "release"
     const val NIGHTLY = "nightly"
 
-    private const val REPO = "dima-xd/armbat"
-    private const val API = "https://api.github.com/repos/$REPO/releases"
+    // Tessella: releases do próprio fork. Um build de depuração pode apontar para
+    // outro servidor compatível com a API do GitHub (validação local do fluxo).
+    private const val REPO = "dfdx047/Tessella"
+    private const val DEFAULT_API = "https://api.github.com/repos/$REPO/releases"
+    private const val KEY_API = "api"
+
+    @Volatile
+    private var apiOverride: String? = null
+    private val API: String get() = apiOverride ?: DEFAULT_API
+
+    /** Lê a URL de API alternativa (só builds de depuração a aceitam). */
+    fun loadOverride(context: Context) {
+        if (!BuildConfig.DEBUG) return
+        apiOverride = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_API, null)
+    }
+
+    fun setApiOverride(context: Context, url: String?) {
+        if (!BuildConfig.DEBUG) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+            if (url.isNullOrBlank()) remove(KEY_API) else putString(KEY_API, url)
+        }.apply()
+        apiOverride = url?.takeIf { it.isNotBlank() }
+        cached = null
+        cachedAt = 0L
+        dismissed = null
+    }
     private const val NIGHTLY_TAG = "nightly"
     private const val TIMEOUT_MS = 15_000
 
-    private const val PREFS = "armbat.updates"
+    private const val PREFS = "tessella.updates"
     private const val KEY_CHANNEL = "channel"
 
     /** How long an answer is reused before GitHub is asked again. */
@@ -82,7 +106,8 @@ object Updates {
      * from either would only end in a signature error, so it is not made.
      */
     val enabled: Boolean
-        get() = BuildConfig.APPLICATION_ID == "dev.armbat" && !BuildConfig.FDROID_BUILD
+        get() = !BuildConfig.FDROID_BUILD &&
+            (BuildConfig.APPLICATION_ID == "dev.dfd.tessella" || apiOverride != null)
 
     data class Update(
         /** The version to show: a release's tag, or a nightly's commit. */
@@ -92,6 +117,8 @@ object Updates {
         val size: Long,
         /** `sha256:...` when the API reports the asset hash. */
         val digest: String?,
+        /** Corpo da release (markdown, possivelmente com seções por idioma). */
+        val notes: String = "",
     )
 
     sealed interface Status {
@@ -270,6 +297,7 @@ object Updates {
                 url = asset.url,
                 size = asset.size,
                 digest = asset.digest,
+                notes = release.notes,
             ),
         )
     }
@@ -295,6 +323,7 @@ object Updates {
                 url = asset.url,
                 size = asset.size,
                 digest = asset.digest,
+                notes = release.notes,
             ),
         )
     }
@@ -350,7 +379,7 @@ object Updates {
             readTimeout = TIMEOUT_MS
             instanceFollowRedirects = true
             // GitHub answers a request without a user agent with 403.
-            setRequestProperty("User-Agent", "Armbat/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("User-Agent", "Tessella/${BuildConfig.VERSION_NAME}")
             if (api) {
                 setRequestProperty("Accept", "application/vnd.github+json")
             }
