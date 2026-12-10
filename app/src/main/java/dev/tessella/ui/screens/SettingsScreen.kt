@@ -74,7 +74,7 @@ private fun sectionTitle(section: SettingsSection): String = stringResource(
         SettingsSection.APPEARANCE -> R.string.ui_settings_appearance
         SettingsSection.ENGINE -> R.string.ui_settings_engine
         SettingsSection.LANGUAGE -> R.string.language
-        SettingsSection.DISPLAY -> R.string.section_display
+        SettingsSection.DISPLAY -> R.string.ui_settings_display
         SettingsSection.CONTROLS -> R.string.ui_controls
         SettingsSection.UPDATES -> R.string.updates
         SettingsSection.ADVANCED -> R.string.ui_settings_advanced

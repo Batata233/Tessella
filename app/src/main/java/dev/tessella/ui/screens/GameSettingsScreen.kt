@@ -82,7 +82,7 @@ fun GameSettingsScreen(
                         .padding(tokens.spacing.xs),
                     verticalArrangement = Arrangement.spacedBy(tokens.spacing.m),
                 ) {
-                    SectionPanel(stringResource(R.string.section_display), glyph = Glyph.Display) {
+                    SectionPanel(stringResource(R.string.ui_settings_display), glyph = Glyph.Display) {
                         NavRow(
                             title = stringResource(R.string.screen_size),
                             summary = resolution?.let { resolutionLabel(it) }
@@ -97,7 +97,7 @@ fun GameSettingsScreen(
                             onClick = { refreshOpen = true },
                         )
                     }
-                    SectionPanel(stringResource(R.string.section_app), glyph = Glyph.Sliders) {
+                    SectionPanel(stringResource(R.string.ui_section_app), glyph = Glyph.Sliders) {
                         TessellaSwitchRow(
                             checked = networkEnabled,
                             onCheckedChange = onNetwork,
@@ -193,8 +193,8 @@ fun SilenceEditorScreen(
         val pad = if (landscape) tokens.spacing.xl else tokens.spacing.l
         Column(Modifier.fillMaxSize().padding(horizontal = pad, vertical = tokens.spacing.s)) {
             TopBar(stringResource(R.string.silence), onBack, subtitle = title) {
-                GlyphButton(stringResource(R.string.silence_reset), Glyph.Refresh, { text = onReset() })
-                GlyphButton(stringResource(R.string.silence_save), Glyph.Check, { onSave(text) }, primary = true, focusRequester = saveFocus)
+                GlyphButton(stringResource(R.string.ui_reset), Glyph.Refresh, { text = onReset() })
+                GlyphButton(stringResource(R.string.ui_save), Glyph.Check, { onSave(text) }, primary = true, focusRequester = saveFocus)
             }
             SectionPanel(packageName, Modifier.weight(1f), glyph = Glyph.Sliders) {
                 Text(stringResource(R.string.silence_hint), style = tokens.type.bodySmall, color = tokens.textSecondary)

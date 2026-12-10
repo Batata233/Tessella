@@ -171,4 +171,20 @@
     <string name="ui_ob_done_title">Tudo pronto</string>
     <string name="ui_ob_done_body">Tudo aqui pode ser mudado depois nas Configurações.</string>
     <string name="ui_ob_done_hint">Adicione o primeiro jogo na biblioteca, pelo botão +.</string>
+    <!-- Rótulos em caixa normal (as chaves antigas do Holo eram em maiúsculas) -->
+    <string name="ui_added">Adicionado</string>
+    <string name="ui_cancel">Cancelar</string>
+    <string name="ui_add">Adicionar</string>
+    <string name="ui_delete">Excluir</string>
+    <string name="ui_file">Arquivo</string>
+    <string name="ui_launching">Iniciando…</string>
+    <string name="ui_libraries">Bibliotecas</string>
+    <string name="ui_none">Nenhuma</string>
+    <string name="ui_section_app">Este app</string>
+    <string name="ui_settings_display">Tela</string>
+    <string name="ui_reset">Restaurar</string>
+    <string name="ui_save">Salvar</string>
+    <string name="ui_update_later">Depois</string>
+    <string name="ui_update_now">Atualizar</string>
+    <string name="ui_wordmark">Tessella</string>
 </resources>

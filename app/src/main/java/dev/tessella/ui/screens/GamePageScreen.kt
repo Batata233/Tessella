@@ -108,7 +108,7 @@ fun GamePageScreen(
                         summary = stringResource(R.string.ui_controls_game_desc),
                         glyph = Glyph.Controller,
                     )
-                    NavRow(stringResource(R.string.delete), onDelete, glyph = Glyph.Trash, danger = true, showChevron = false)
+                    NavRow(stringResource(R.string.ui_delete), onDelete, glyph = Glyph.Trash, danger = true, showChevron = false)
                 }
             }
             val sections: @Composable ColumnScope.() -> Unit = {
@@ -192,7 +192,7 @@ private fun GameHero(
                 }
             }
             GlyphButton(
-                text = stringResource(if (launching) R.string.launching else R.string.ui_play),
+                text = stringResource(if (launching) R.string.ui_launching else R.string.ui_play),
                 glyph = Glyph.Play,
                 onClick = onPlay,
                 primary = true,
@@ -418,19 +418,19 @@ private fun SessionSection(session: SessionStats) {
 private fun DetailsSection(app: ApkInfo, glApi: String?) {
     val tokens = LocalTessella.current
     SectionPanel(stringResource(R.string.ui_section_details), glyph = Glyph.Info) {
-        InfoLine(stringResource(R.string.file), File(app.path).name, mono = true)
-        InfoLine(stringResource(R.string.added), dateLabel(app.modifiedMs))
+        InfoLine(stringResource(R.string.ui_file), File(app.path).name, mono = true)
+        InfoLine(stringResource(R.string.ui_added), dateLabel(app.modifiedMs))
         InfoLine(stringResource(R.string.ui_sdk), stringResource(R.string.ui_sdk_value, app.minSdk, app.targetSdk))
         InfoLine(stringResource(R.string.ui_gl_api), glApi ?: stringResource(R.string.ui_ellipsis))
         Spacer(Modifier.height(tokens.spacing.xs))
-        Text(stringResource(R.string.libraries), style = tokens.type.label, color = tokens.accentText)
+        Text(stringResource(R.string.ui_libraries), style = tokens.type.label, color = tokens.accentText)
         val libraries = buildList {
             app.armV7.forEach { add(it to "v7a") }
             app.armV6.forEach { add(it to "v6") }
             app.arm64.forEach { add(it to "arm64") }
         }
         if (libraries.isEmpty()) {
-            Text(stringResource(R.string.none), style = tokens.type.bodySmall, color = tokens.textSecondary)
+            Text(stringResource(R.string.ui_none), style = tokens.type.bodySmall, color = tokens.textSecondary)
         } else {
             for ((name, abi) in libraries.take(MAX_LIBRARIES)) {
                 Row(Modifier.fillMaxWidth()) {

@@ -168,4 +168,20 @@
     <string name="ui_ob_done_title">All set</string>
     <string name="ui_ob_done_body">Everything here can be changed later in Settings.</string>
     <string name="ui_ob_done_hint">Add your first game from the library with the + button.</string>
+    <!-- Rótulos em caixa normal (as chaves antigas do Holo eram em maiúsculas) -->
+    <string name="ui_added">Added</string>
+    <string name="ui_cancel">Cancel</string>
+    <string name="ui_add">Add</string>
+    <string name="ui_delete">Delete</string>
+    <string name="ui_file">File</string>
+    <string name="ui_launching">Launching…</string>
+    <string name="ui_libraries">Libraries</string>
+    <string name="ui_none">None</string>
+    <string name="ui_section_app">This app</string>
+    <string name="ui_settings_display">Display</string>
+    <string name="ui_reset">Reset</string>
+    <string name="ui_save">Save</string>
+    <string name="ui_update_later">Later</string>
+    <string name="ui_update_now">Update</string>
+    <string name="ui_wordmark">Tessella</string>
 </resources>

@@ -159,8 +159,8 @@ fun UpdateSheet(
             if (tabs.size > 1) {
                 KeyHint(stringResource(R.string.ui_button_lr), stringResource(R.string.ui_hint_language), Modifier.weight(1f))
             }
-            GlyphButton(stringResource(R.string.update_later), null, onLater, enabled = !busy)
-            GlyphButton(stringResource(R.string.update_now), Glyph.Update, onInstall, primary = true, enabled = !busy, focusRequester = installFocus)
+            GlyphButton(stringResource(R.string.ui_update_later), null, onLater, enabled = !busy)
+            GlyphButton(stringResource(R.string.ui_update_now), Glyph.Update, onInstall, primary = true, enabled = !busy, focusRequester = installFocus)
         }
     }
     LaunchedEffect(Unit) { installFocus.tryRequestFocus() }

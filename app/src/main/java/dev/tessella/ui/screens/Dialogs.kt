@@ -162,7 +162,7 @@ fun ConfirmDialog(
             Text(text, style = tokens.type.body, color = tokens.textSecondary)
         }
         DialogButtons {
-            GlyphButton(stringResource(R.string.cancel), null, onDismiss, focusRequester = focus)
+            GlyphButton(stringResource(R.string.ui_cancel), null, onDismiss, focusRequester = focus)
             GlyphButton(confirm, Glyph.Trash, onConfirm, danger = true)
         }
     }
@@ -202,7 +202,7 @@ fun <T> ChoiceDialog(
             }
         }
         DialogButtons {
-            GlyphButton(stringResource(R.string.cancel), null, onDismiss)
+            GlyphButton(stringResource(R.string.ui_cancel), null, onDismiss)
         }
     }
     LaunchedEffect(Unit) { focus.tryRequestFocus() }
@@ -290,7 +290,7 @@ fun DataDialog(
     )
     val targetLabel = targetOptions.first { it.first == target }.second
     val summary = if (needsApp) {
-        stringResource(R.string.ui_data_target_for, targetLabel, app?.label ?: stringResource(R.string.none))
+        stringResource(R.string.ui_data_target_for, targetLabel, app?.label ?: stringResource(R.string.ui_none))
     } else {
         targetLabel
     }
@@ -306,8 +306,8 @@ fun DataDialog(
         )
         if (!ready) ErrorNote(stringResource(R.string.data_unpack_need_app))
         DialogButtons {
-            GlyphButton(stringResource(R.string.cancel), null, onDismiss)
-            GlyphButton(stringResource(R.string.data_unpack), Glyph.Data, onUnpack, primary = true, enabled = ready)
+            GlyphButton(stringResource(R.string.ui_cancel), null, onDismiss)
+            GlyphButton(stringResource(R.string.ui_add), Glyph.Data, onUnpack, primary = true, enabled = ready)
         }
     }
     LaunchedEffect(Unit) { focus.tryRequestFocus() }
@@ -365,7 +365,7 @@ fun DataProgressDialog(name: String, percent: Int, onCancel: () -> Unit) {
             color = tokens.accentText,
         )
         DialogButtons {
-            GlyphButton(stringResource(R.string.cancel), Glyph.Close, onCancel, focusRequester = focus)
+            GlyphButton(stringResource(R.string.ui_cancel), Glyph.Close, onCancel, focusRequester = focus)
         }
     }
     LaunchedEffect(Unit) { focus.tryRequestFocus() }

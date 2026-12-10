@@ -278,7 +278,7 @@ private fun StepContent(
                         )
                     }
                     if (!storageReady) {
-                        GlyphButton(stringResource(R.string.ui_storage_grant), Glyph.Check, onRequestStorage, primary = true)
+                        GlyphButton(stringResource(R.string.ui_storage_grant), Glyph.Folder, onRequestStorage, primary = true)
                     }
                     Spacer(Modifier.height(tokens.spacing.xs))
                     Text(stringResource(R.string.ui_ob_storage_folders), style = tokens.type.label, color = tokens.accentText)

@@ -452,7 +452,7 @@ private fun GameCard(
             )
             Spacer(Modifier.height(tokens.spacing.s))
             if (launching) {
-                Pill(stringResource(R.string.launching), emphasized = true)
+                Pill(stringResource(R.string.ui_launching), emphasized = true)
             } else {
                 ModeBadge(mode)
             }
@@ -486,7 +486,7 @@ private fun HeroPanel(app: ApkInfo, mode: ExecutionMode, launching: Boolean, mod
             if (launching) {
                 Spacer(Modifier.height(tokens.spacing.xs))
                 Meter(null)
-                Text(stringResource(R.string.launching), style = tokens.type.bodySmall, color = tokens.accentText)
+                Text(stringResource(R.string.ui_launching), style = tokens.type.bodySmall, color = tokens.accentText)
             }
         }
     }

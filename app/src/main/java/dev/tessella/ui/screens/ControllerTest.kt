@@ -90,13 +90,33 @@ private val TEST_BUTTONS = listOf(
 )
 
 /** Nome curto de uma tecla, derivado da constante da plataforma (BUTTON_A → A). */
-fun keyShortName(code: Int): String =
-    KeyEvent.keyCodeToString(code)
+fun keyShortName(code: Int): String = when (code) {
+    // Símbolos dos botões (iguais em todo idioma); keyCodeToString pode
+    // devolver só o número em alguns aparelhos.
+    KeyEvent.KEYCODE_BUTTON_A -> "A"
+    KeyEvent.KEYCODE_BUTTON_B -> "B"
+    KeyEvent.KEYCODE_BUTTON_X -> "X"
+    KeyEvent.KEYCODE_BUTTON_Y -> "Y"
+    KeyEvent.KEYCODE_BUTTON_L1 -> "L1"
+    KeyEvent.KEYCODE_BUTTON_R1 -> "R1"
+    KeyEvent.KEYCODE_BUTTON_L2 -> "L2"
+    KeyEvent.KEYCODE_BUTTON_R2 -> "R2"
+    KeyEvent.KEYCODE_BUTTON_THUMBL -> "L3"
+    KeyEvent.KEYCODE_BUTTON_THUMBR -> "R3"
+    KeyEvent.KEYCODE_BUTTON_START -> "START"
+    KeyEvent.KEYCODE_BUTTON_SELECT -> "SELECT"
+    KeyEvent.KEYCODE_BUTTON_MODE -> "MODE"
+    KeyEvent.KEYCODE_DPAD_UP -> "↑"
+    KeyEvent.KEYCODE_DPAD_DOWN -> "↓"
+    KeyEvent.KEYCODE_DPAD_LEFT -> "←"
+    KeyEvent.KEYCODE_DPAD_RIGHT -> "→"
+    else -> KeyEvent.keyCodeToString(code)
         .removePrefix("KEYCODE_")
         .removePrefix("BUTTON_")
         .removePrefix("DPAD_")
         .replace("THUMBL", "L3")
         .replace("THUMBR", "R3")
+}
 
 /**
  * Teste de controle embutido: botões acendem ao pressionar, os dois

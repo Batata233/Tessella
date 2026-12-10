@@ -485,7 +485,7 @@ fun Wordmark(modifier: Modifier = Modifier, compact: Boolean = false) {
         TessellaMark(size = if (compact) 34.dp else 42.dp)
         Spacer(Modifier.width(tokens.spacing.xs))
         Text(
-            stringResource(R.string.app_name).uppercase(locale),
+            stringResource(R.string.ui_wordmark).uppercase(locale),
             style = tokens.type.title.copy(letterSpacing = 0.28.em, fontWeight = FontWeight.Light),
             color = tokens.textPrimary,
             maxLines = 1,

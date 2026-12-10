@@ -1329,7 +1329,7 @@ class MainActivity : ComponentActivity() {
                 ConfirmDialog(
                     title = context.getString(R.string.delete_confirm_title),
                     text = context.getString(R.string.delete_confirm_detail, app.label),
-                    confirm = context.getString(R.string.delete),
+                    confirm = context.getString(R.string.ui_delete),
                     onConfirm = {
                         deleteApp = null
                         scope.launch {
