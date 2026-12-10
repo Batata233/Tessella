@@ -828,8 +828,36 @@ class GuestLauncher(private val host: Activity) {
     }
 
     private fun guestWindowManager(screen: Display): WindowManagerImpl? = runCatching {
-        GuestWindowManager(host, screen).also { it.setDefaultToken(hostToken) }
-    }.getOrNull()
+        GuestWindowManager(host, measuredDisplay(screen)).also { it.setDefaultToken(hostToken) }
+    }.onFailure { ArmbatLog.w(TAG, "guest window manager failed: $it") }.getOrNull()
+
+    /**
+     * The virtual display as a guest measures it.
+     *
+     * From Android 12 on, Display.getRealSize() and getRealMetrics() answer
+     * with the maximum window bounds of the Resources the Display object was
+     * created with, not with the display's own size. The VirtualDisplay's
+     * Display carries the container's resources, so those calls reported the
+     * panel (1920x1080) for a 1280x720 virtual screen. Gameloft's wrapper
+     * sizes its canvas with getRealSize (through reflection), and every frame
+     * came out 1.5x too large with only its top-left corner visible. A display
+     * context of the virtual display has resources whose bounds are that
+     * display, so its Display answers every size call with the virtual size.
+     */
+    private fun measuredDisplay(screen: Display): Display {
+        val measured = runCatching { host.createDisplayContext(screen).display }
+            .onFailure { ArmbatLog.w(TAG, "guest display context failed: $it") }
+            .getOrNull() ?: return screen
+        if (!measuredLogged) {
+            measuredLogged = true
+            val before = android.graphics.Point().also { @Suppress("DEPRECATION") screen.getRealSize(it) }
+            val after = android.graphics.Point().also { @Suppress("DEPRECATION") measured.getRealSize(it) }
+            ArmbatLog.i(TAG, "guest display real size: ${before.x}x${before.y} -> ${after.x}x${after.y}")
+        }
+        return measured
+    }
+
+    private var measuredLogged = false
 
     /**
      * Hosts the guest's decor view at the virtual aspect ratio and maps touches
@@ -1757,6 +1785,7 @@ class GuestLauncher(private val host: Activity) {
             prepared.packageName,
             startGuest = { startGuestActivity(it, -1) },
         )
+        GuestDisplay.setVirtual(measuredDisplay(screen.display.display))
         // The archive's own libraries are mapped here and not on the thread that
         // read the dex: mapping runs their initializers, and native code that
         // records the thread it was loaded on records the main thread on a
@@ -2906,6 +2935,7 @@ class GuestLauncher(private val host: Activity) {
     }
 
     fun destroy() {
+        GuestDisplay.setVirtual(null)
         runCatching { input?.detach() }
         input = null
         stageRoot?.removeAllViews()

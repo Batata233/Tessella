@@ -31,6 +31,23 @@ object GuestDisplay {
         rotation = value and 3
     }
 
+    /** The virtual screen as the guest measures it; null outside a session. */
+    @Volatile
+    private var virtual: Display? = null
+
+    /** Publishes the guest's display (see GuestLauncher.measuredDisplay). */
+    fun setVirtual(display: Display?) {
+        virtual = display
+    }
+
+    /**
+     * Stands in for `WindowManager.getDefaultDisplay()` (see GuestDex): the
+     * virtual screen, whichever manager the guest asked.
+     */
+    @JvmStatic
+    fun getDefaultDisplay(manager: Any?): Display =
+        virtual ?: (manager as android.view.WindowManager).defaultDisplay
+
     /** Stands in for `Display.getRotation()`. */
     @JvmStatic
     fun getRotation(display: Display?): Int = rotation

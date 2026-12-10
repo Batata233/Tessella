@@ -83,7 +83,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 27
+    private const val CACHE_VERSION = 28
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -189,6 +189,9 @@ object GuestDex {
      * the rotation in 90 degree steps; see [GuestDisplay].
      */
     private val DISPLAY_ROTATION_CALLS = setOf("getRotation", "getOrientation")
+
+    /** Where a guest can name getDefaultDisplay(): the interface or the framework class. */
+    private val WINDOW_MANAGER_CLASSES = setOf("Landroid/view/WindowManager;", "Landroid/view/WindowManagerImpl;")
 
     /**
      * The questions whose answer tells an archive whether the phone is online.
@@ -452,6 +455,7 @@ object GuestDex {
                         connectivityQuery(instruction)?.let { return it }
                         tlsProtocols(instruction)?.let { return it }
                         displayRotation(instruction)?.let { return it }
+                        defaultDisplay(instruction)?.let { return it }
                         playServices(instruction)?.let { return it }
                         adNetwork(instruction)?.let { return it }
                         redirect(instruction)?.let { return it }
@@ -1156,6 +1160,42 @@ object GuestDex {
      * becomes static with the receiver as its first argument; the register list
      * already starts with it.
      */
+    /**
+     * Sends `WindowManager.getDefaultDisplay()` to [GuestDisplay].
+     *
+     * The guest has to measure the virtual screen, not the panel. The manager
+     * an Activity holds was a subclass of WindowManagerImpl that answered with
+     * the virtual display, but WindowManagerImpl is final on current releases
+     * (VerifyError), so the guest got the host's manager and read 1920x1080
+     * for a 1280x720 screen: Gameloft's wrapper then laid its canvas out 1.5x
+     * too large and showed the top-left of every frame. The helper answers
+     * with the virtual display (measured through a display context, see
+     * GuestLauncher.measuredDisplay); the manager is still the host's for
+     * every add, so dialogs keep reaching the visible window.
+     */
+    private fun defaultDisplay(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.name != "getDefaultDisplay" || reference.parameterTypes.isNotEmpty() ||
+            reference.returnType != DISPLAY_CLASS ||
+            reference.definingClass !in WINDOW_MANAGER_CLASSES
+        ) {
+            return null
+        }
+        if (instruction.opcode != Opcode.INVOKE_INTERFACE && instruction.opcode != Opcode.INVOKE_INTERFACE_RANGE &&
+            instruction.opcode != Opcode.INVOKE_VIRTUAL && instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE
+        ) {
+            return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_DISPLAY,
+            "getDefaultDisplay",
+            listOf("Ljava/lang/Object;"),
+            DISPLAY_CLASS,
+        )
+        return asStatic(instruction, target)
+    }
+
     private fun displayRotation(instruction: Instruction): Instruction? {
         val reference = (instruction as? ReferenceInstruction)?.reference
             as? MethodReference ?: return null
