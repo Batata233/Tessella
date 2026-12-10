@@ -101,7 +101,7 @@ data class JniInfo(
     val androidMain: Boolean,
     val exportCount: Int,
     val exports: List<JniExport>,
-    /** `JNI_OnLoad` presente e quase nenhum `Java_*`: provavelmente usa `RegisterNatives`. */
+    /** `JNI_OnLoad` presente e nenhum `Java_*`: provavelmente usa `RegisterNatives`. */
     val likelyRegisterNatives: Boolean,
 )
 

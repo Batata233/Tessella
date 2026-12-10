@@ -110,7 +110,7 @@ class EngineDetector {
             n == "libyoyo.so" -> add("gamemaker", "lib $name", 5)
             n == "libcorona.so" -> add("corona", "lib $name", 5)
             n == "liblove.so" -> add("love2d", "lib $name", 5)
-            n == "libsdl2.so" || n == "libsdl.so" -> add("sdl", "lib $name", 2)
+            n.startsWith("libsdl") -> add("sdl", "lib $name", 2)
         }
     }
 

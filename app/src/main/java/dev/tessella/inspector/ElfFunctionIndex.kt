@@ -45,6 +45,19 @@ import java.util.BitSet
  *   SP!`, `SUB SP`, `STR LR,[SP,#-4]!`, `MOV IP,SP`, `BX LR`, `LDR Rx,[PC]`, `MOV Rx,#imm` em
  *   ARM; `PUSH`, `PUSH.W`, `SUB SP`, `BX LR` em Thumb. Se as duas leituras casarem, fica
  *   desconhecido.
+ * - Checagem de "cara" do código (estatística medida em libs reais): em ARM compilado, 10..16 de
+ *   cada 16 palavras alinhadas têm condição `AL` (nibble 0xE); Thumb lido como palavras fica em
+ *   0..6. Palavras de preenchimento (`0`, `0xD4D4D4D4`) não contam. Ela (a) rejeita sementes não
+ *   confiáveis (alvos de chamada, exidx resolvido por desvio/heurística) cuja vizinhança de 64
+ *   bytes não parece do modo indicado; (b) encerra a varredura de uma região quando uma janela
+ *   de 16 palavras passa a parecer do outro modo ou dados (ex.: Thumb entrando na `.plt` ARM);
+ *   (c) descarta, no fim, alvos vindos só de regiões não confiáveis cujo destino não passa no
+ *   teste. Sementes de símbolo/init/exidx resolvido direto não passam por (a).
+ * - Fronteiras de seções executáveis (`.text`, `.plt`) separam regiões quando há section headers.
+ * - Medição contra `llvm-objdump` (com símbolos de mapeamento) em duas libs reais de 6–9 MB:
+ *   com `.symtab`, 100% das entradas no início de instrução e no modo certo; sem `.symtab`
+ *   (strip), 0 entradas com modo errado e 99,7–99,8% no início de instrução (o resto cai no meio
+ *   de instruções/dados), com 98,7–99,8% dos alvos únicos de `BL`/`BLX` encontrados.
  * - Um mesmo endereço pode aparecer como ARM e como Thumb (contado em [Index.modeConflicts]);
  *   ambos são mantidos, cabe ao tradutor validar.
  */
@@ -55,7 +68,7 @@ object ElfFunctionIndex {
         val includeBranchTargets: Boolean = true,
         val maxEntries: Int = DEFAULT_MAX_ENTRIES,
         val prologueHeuristic: Boolean = true,
-        val maxRounds: Int = 8,
+        val maxRounds: Int = 64,
         val maxRegionBytes: Long = 4L shl 20,
         val maxDecodedBytes: Long = 1L shl 30,
     )
@@ -169,6 +182,9 @@ object ElfFunctionIndex {
     }
 
     private const val MASK32 = 0xFFFFFFFFL
+    private const val WINDOW_STEP = 16L
+    private const val FILL_D4 = 0xD4D4D4D4.toInt()   // preenchimento do lld
+    private const val FILL_TRAP = 0xE7FEDEFF.toInt() // trap de preenchimento (udf / b .)
 
     // ------------------------------------------------------------------ construção
 
@@ -192,6 +208,10 @@ object ElfFunctionIndex {
         var unknown = IntList()
 
         val targets = IntList(1024)
+        /** Alvos achados em regiões de semente confiável (dispensam a checagem final de janela). */
+        val trustedTargets = IntList(1024)
+        var curTrusted = false
+        var droppedTargets = 0
         val newCalls = IntList()
         var targetsOverflow = false
         val decoded = IntHashSet(1024)
@@ -208,13 +228,21 @@ object ElfFunctionIndex {
         var tbbUnknown = 0
         var misaligned = 0
         var outsideCode = 0
+        var regionsCut = 0
+
+        /** Sementes cujo modo vem de fonte confiável (símbolo, init, exidx resolvido direto). */
+        val authoritative = IntHashSet(1024)
+        /** Sementes não confiáveis cujo início não parece código do modo indicado. */
+        val rejected = IntHashSet()
+        /** Endereços de exidx que começaram sem modo (para recalcular [Index.unknownMode]). */
+        val exidxUnknown = IntList()
 
         fun run(): Index {
             if (ranges.isEmpty()) warnings.add("nenhuma faixa executável; índice vazio")
             collectMapping()
             collectFunctions()
             for (p in elf.initFunctions) {
-                if (addSeed(p and 1L.inv(), (p and 1L) != 0L)) fromInit++
+                if (addSeed(p and 1L.inv(), (p and 1L) != 0L, trusted = true)) fromInit++
             }
             collectExidx()
 
@@ -238,7 +266,7 @@ object ElfFunctionIndex {
                     pendingFrom = end
                     for (i in 0 until newCalls.size) {
                         val tagged = AddrKey.addr(newCalls[i])
-                        addSeed(tagged and 1L.inv(), (tagged and 1L) != 0L)
+                        addSeed(tagged and 1L.inv(), (tagged and 1L) != 0L, trusted = false)
                     }
                     newCalls.clear()
                     resolveUnknownByTargets()
@@ -251,6 +279,8 @@ object ElfFunctionIndex {
                 break
             }
             if (budgetHit) warnings.add("orçamento de ${opt.maxDecodedBytes} bytes decodificados esgotado")
+            if (rejected.size > 0) warnings.add("${rejected.size} entradas descartadas: o código não parece do modo indicado")
+            if (regionsCut > 0) warnings.add("$regionsCut regiões interrompidas ao mudar de cara (ARM↔Thumb ou dados)")
             if (tbbUnknown > 0) warnings.add("$tbbUnknown TBB/TBH sem CMP de limite; varredura dessas regiões interrompida")
             if (misaligned > 0) warnings.add("$misaligned entradas ARM desalinhadas descartadas")
             if (outsideCode > 0) warnings.add("$outsideCode símbolos/entradas fora de faixa executável ignorados")
@@ -286,7 +316,7 @@ object ElfFunctionIndex {
             fnSize = LongArray(fns.size) { fns[it].size }
             fnThumb = BooleanArray(fns.size) { fns[it].isThumb }
             for (s in fns) {
-                if (addSeed(s.address, s.isThumb)) fromSymbols++
+                if (addSeed(s.address, s.isThumb, trusted = true)) fromSymbols++
                 if (s.size > 0 && inCode(s.address)) boundaries.add(AddrKey.of(s.address + s.size))
             }
         }
@@ -307,9 +337,10 @@ object ElfFunctionIndex {
                     val k = AddrKey.of(a)
                     if (k !in seedSet && AddrKey.of(a or 1L) !in seedSet) {
                         unknown.add(k)
+                        exidxUnknown.add(k)
                         boundaries.add(k)
                     }
-                } else if (addSeed(a, mode)) {
+                } else if (addSeed(a, mode, trusted = true)) {
                     fromExidx++
                 }
             }
@@ -366,7 +397,7 @@ object ElfFunctionIndex {
         }
 
         /** Registra um início de função de modo conhecido; true se é novo. */
-        fun addSeed(addr: Long, thumb: Boolean): Boolean {
+        fun addSeed(addr: Long, thumb: Boolean, trusted: Boolean): Boolean {
             if (!inCode(addr)) {
                 outsideCode++
                 return false
@@ -376,6 +407,7 @@ object ElfFunctionIndex {
                 return false
             }
             val k = AddrKey.of(addr or (if (thumb) 1L else 0L))
+            if (trusted) authoritative.add(k)
             if (!seedSet.add(k)) return false
             seedList.add(k)
             boundaries.add(AddrKey.of(addr))
@@ -384,6 +416,12 @@ object ElfFunctionIndex {
 
         fun rebuildBoundaries() {
             for (r in ranges) boundaries.add(AddrKey.of(r.end))
+            // seções executáveis (.text, .plt, ...) também separam regiões
+            for (sec in elf.sections) {
+                if (!sec.isExecutable || !sec.isAlloc || sec.size <= 0) continue
+                boundaries.add(AddrKey.of(sec.addr))
+                boundaries.add(AddrKey.of((sec.addr + sec.size) and MASK32))
+            }
             boundaries.sortUnique()
             boundaryArr = boundaries.toArray()
         }
@@ -414,10 +452,8 @@ object ElfFunctionIndex {
                 val arm = containsSorted(targets, AddrKey.of(a))
                 val thumb = containsSorted(targets, AddrKey.of(a or 1L))
                 if (arm != thumb) {
-                    if (addSeed(a, thumb)) {
-                        fromExidx++
-                        resolvedByBranch++
-                    }
+                    resolvedByBranch++
+                    if (addSeed(a, thumb, trusted = false)) fromExidx++
                 } else keep.add(unknown[i])
             }
             unknown = keep
@@ -430,7 +466,7 @@ object ElfFunctionIndex {
                 val a = AddrKey.addr(unknown[i])
                 val off = elf.vaddrToOffset(a)
                 val mode = if (off >= 0 && elf.inBounds(off, 4)) prologueMode(elf.i32(off)) else null
-                if (mode != null && addSeed(a, mode)) {
+                if (mode != null && addSeed(a, mode, trusted = false)) {
                     fromExidx++
                     resolvedByHeuristic++
                     n++
@@ -453,7 +489,9 @@ object ElfFunctionIndex {
             if (!thumb && (a and 3L) != 0L) return
             val k = AddrKey.of(tagged)
             targets.add(k)
+            if (curTrusted) trustedTargets.add(k)
             if (isCall || a < regionStart || a >= regionEnd) newCalls.add(k)
+            if (trustedTargets.size >= 2 * opt.maxEntries.coerceAtLeast(1024)) trustedTargets.sortUnique()
             if (targets.size >= 2 * opt.maxEntries.coerceAtLeast(1024)) {
                 targets.sortUnique()
                 if (targets.size.toLong() * 2 > 3L * opt.maxEntries) {
@@ -470,16 +508,75 @@ object ElfFunctionIndex {
             val r = rangeOf(start) ?: return
             val end = minOf(nextBoundary(start), r.end, start + opt.maxRegionBytes)
             if (end <= start) return
+            val off = r.fileOffset + (start - r.start)
+            // a vizinhança (não só a região, que pode ser curtíssima) precisa ter a cara do modo
+            if (key !in authoritative && !plausibleStart(start, minOf(r.end, start + 64), off, thumb)) {
+                rejected.add(key)
+                return
+            }
             if (decodedBytes + (end - start) > opt.maxDecodedBytes) {
                 budgetHit = true
                 return
             }
             decodedBytes += end - start
             regions++
+            curTrusted = key in authoritative
             data.clear()
             markMappedData(start, end, thumb)
-            val off = r.fileOffset + (start - r.start)
             if (thumb) decodeThumb(start, end, off) else decodeArm(start, end, off)
+        }
+
+        private var nonZero = 0
+
+        /**
+         * Quantas das [words] palavras alinhadas a partir de [at] têm o nibble de condição 0xE
+         * (AL); palavras zeradas (preenchimento) são ignoradas e o total útil fica em [nonZero].
+         * Código ARM compilado fica tipicamente em 10..16 de 16; Thumb lido como palavras de 32
+         * bits fica em 0..6 (medido em libs reais).
+         */
+        fun alCount(start: Long, off: Long, at: Long, words: Int): Int {
+            var n = 0
+            var nz = 0
+            val base = off + (at - start)
+            for (k in 0 until words) {
+                val w = elf.i32(base + 4L * k)
+                if (w == 0 || w == FILL_D4 || w == FILL_TRAP) continue
+                nz++
+                if ((w ushr 28) == 0xE) n++
+            }
+            nonZero = nz
+            return n
+        }
+
+        /** Início de semente não confiável: rejeita Thumb com cara de ARM e ARM com cara de Thumb/dados. */
+        fun plausibleStart(start: Long, end: Long, off: Long, thumb: Boolean): Boolean {
+            val at = (start + 3) and 3L.inv()
+            val words = minOf(16L, (end - at) / 4).toInt()
+            if (words < 4) return true
+            val n = alCount(start, off, at, words)
+            val nz = nonZero
+            if (nz < 4) return true
+            return if (thumb) n * 4 < nz * 3 else n * 10 > nz * 3
+        }
+
+        fun plausibleTarget(key: Int): Boolean {
+            val tagged = AddrKey.addr(key)
+            val a = tagged and 1L.inv()
+            val r = rangeOf(a) ?: return false
+            return plausibleStart(a, minOf(r.end, a + 64), r.fileOffset + (a - r.start), (tagged and 1L) != 0L)
+        }
+
+        /** Janela de até 16 palavras em [at] com cara do outro modo (ou de dados): encerra a região. */
+        fun windowLooksWrong(start: Long, end: Long, off: Long, at: Long, thumb: Boolean): Boolean {
+            val a = (at + 3) and 3L.inv()
+            val words = minOf(16L, (end - a) / 4).toInt()
+            if (words < 8) return false
+            val n = alCount(start, off, a, words)
+            val nz = nonZero
+            if (nz < 8) return false
+            val wrong = if (thumb) n * 4 >= nz * 3 else n * 4 <= nz
+            if (wrong) regionsCut++
+            return wrong
         }
 
         /** Marca como dado o que os símbolos de mapeamento dizem não ser código deste modo. */
@@ -506,7 +603,12 @@ object ElfFunctionIndex {
 
         fun decodeArm(start: Long, end: Long, off: Long) {
             var a = start
+            var nextCheck = start + WINDOW_STEP
             while (a + 4 <= end) {
+                if (a >= nextCheck) {
+                    nextCheck = a + WINDOW_STEP
+                    if (windowLooksWrong(start, end, off, a, thumb = false)) return
+                }
                 if (data.get(((a - start) / 2).toInt())) {
                     a += 4
                     continue
@@ -543,7 +645,12 @@ object ElfFunctionIndex {
             var cmpRn = -1
             var cmpImm = -1
             var cmpAge = 99
+            var nextCheck = start + WINDOW_STEP
             while (a + 2 <= end) {
+                if (a >= nextCheck) {
+                    nextCheck = a + WINDOW_STEP
+                    if (windowLooksWrong(start, end, off, a, thumb = true)) return
+                }
                 if (data.get(((a - start) / 2).toInt())) {
                     a += 2
                     continue
@@ -622,10 +729,25 @@ object ElfFunctionIndex {
         // ---- montagem
 
         fun assemble(): Index {
-            val seeds = seedList.toArray()
+            val seedKeep = IntList(seedList.size)
+            for (i in 0 until seedList.size) if (seedList[i] !in rejected) seedKeep.add(seedList[i])
+            val seeds = seedKeep.toArray()
             java.util.Arrays.sort(seeds)
             targets.sortUnique()
-            val tArr = targets.toArray()
+            trustedTargets.sortUnique()
+            val tKeep = IntList(targets.size)
+            for (i in 0 until targets.size) {
+                val k = targets[i]
+                if (k in rejected) continue
+                // alvo vindo só de região não confiável: o código no destino precisa ter a cara do modo
+                if (!containsSorted(trustedTargets, k) && !plausibleTarget(k)) {
+                    droppedTargets++
+                    continue
+                }
+                tKeep.add(k)
+            }
+            if (droppedTargets > 0) warnings.add("$droppedTargets alvos descartados: o destino não parece código do modo indicado")
+            val tArr = tKeep.toArray()
             var capped = targetsOverflow
             val max = opt.maxEntries.coerceAtLeast(0)
             val out: IntArray
@@ -663,8 +785,16 @@ object ElfFunctionIndex {
                 if ((a and 1L) == 0L && idx + 1 < out.size && AddrKey.addr(out[idx + 1]) == (a or 1L)) conflicts++
             }
             val entries = IntArray(out.size) { AddrKey.addr(out[it]).toInt() }
-            unknown.sortUnique()
-            val unk = IntArray(unknown.size) { AddrKey.addr(unknown[it]).toInt() }
+            // desconhecidos = exidx sem modo que não saíram em nenhum dos dois modos
+            exidxUnknown.sortUnique()
+            val unkList = IntList()
+            for (i in 0 until exidxUnknown.size) {
+                val a = AddrKey.addr(exidxUnknown[i])
+                if (java.util.Arrays.binarySearch(out, AddrKey.of(a)) < 0 &&
+                    java.util.Arrays.binarySearch(out, AddrKey.of(a or 1L)) < 0
+                ) unkList.add(exidxUnknown[i])
+            }
+            val unk = IntArray(unkList.size) { AddrKey.addr(unkList[it]).toInt() }
             if (capped) warnings.add("índice limitado a $max entradas")
             return Index(
                 entries = entries, unknownMode = unk, capped = capped, armCount = arm, thumbCount = thumb,

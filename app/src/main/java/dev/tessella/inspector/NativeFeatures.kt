@@ -74,7 +74,18 @@ object StringScanner {
     class Result(val info: StringsInfo, val markers: Set<String>)
 
     private val RESOLUTION = Regex("(?<![0-9])[0-9]{3,4}x[0-9]{3,4}(?![0-9])")
-    private val SHADER_MARKERS = listOf("gl_FragColor", "gl_Position", "precision ", "uniform ", "gl_FragData", "#version ")
+    private val SHADER_STRONG = listOf("gl_FragColor", "gl_Position", "gl_FragData", "gl_FragCoord", "#version ")
+    private val SHADER_WEAK = listOf("precision ", "uniform ", "attribute ", "varying ")
+    private val GLSL_TYPES = listOf("vec2", "vec3", "vec4", "mat3", "mat4", "sampler", "float", "highp", "mediump", "lowp")
+
+    /**
+     * Fonte de shader: marcador forte (`gl_Position`, `#version`...) ou um qualificador GLSL
+     * (`precision`/`uniform`...) junto de `;` e de um tipo GLSL — evita casar mensagens de erro
+     * como "allocating uniform buffers".
+     */
+    fun looksLikeShader(s: String): Boolean =
+        SHADER_STRONG.any { s.contains(it) } ||
+            (s.contains(';') && SHADER_WEAK.any { s.contains(it) } && GLSL_TYPES.any { s.contains(it) })
 
     fun scan(elf: Elf32File, limits: GameInspector.Limits, markers: List<String> = emptyList()): Result {
         val regions = ArrayList<Pair<Long, Long>>() // offset, size
@@ -154,7 +165,7 @@ object StringScanner {
     }
 
     private fun classify(s: String, paths: MutableList<String>, shaders: MutableList<String>, res: MutableList<String>, cap: Int) {
-        val isShader = SHADER_MARKERS.any { s.contains(it) }
+        val isShader = looksLikeShader(s)
         if (isShader) {
             if (shaders.size < cap) shaders.add(s)
         } else if (paths.size < cap && looksLikePath(s)) {
@@ -295,7 +306,7 @@ object LibraryAnalyzer {
             androidMain = "android_main" in definedNames,
             exportCount = javaExports.size,
             exports = decoded,
-            likelyRegisterNatives = jniOnLoad && javaExports.size <= 2,
+            likelyRegisterNatives = jniOnLoad && javaExports.isEmpty(),
         )
 
         // ---- funções patcháveis

@@ -231,7 +231,7 @@ class Elf32File private constructor(source: ByteBuffer, private val limits: Pars
     }
 
     /** Todos os símbolos (dinâmicos primeiro, depois `.symtab`). */
-    val allSymbols: List<Symbol> get() = dynamicSymbols + staticSymbols
+    val allSymbols: List<Symbol> by lazy { dynamicSymbols + staticSymbols }
 
     private fun warn(msg: String) {
         if (warningList.size < limits.maxWarnings) warningList.add(msg)
