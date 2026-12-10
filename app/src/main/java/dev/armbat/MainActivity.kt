@@ -16,28 +16,48 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import android.view.MotionEvent
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import dev.tessella.engine.EngineSettings
+import dev.tessella.ui.FirstRun
+import dev.tessella.ui.glass.BackdropHost
+import dev.tessella.ui.screens.BuiltInControllerTest
+import dev.tessella.ui.screens.ConfirmDialog
+import dev.tessella.ui.screens.ControlsHookScreen
+import dev.tessella.ui.screens.DataDialog
+import dev.tessella.ui.screens.DataProgressDialog
+import dev.tessella.ui.screens.GameMenuDialog
+import dev.tessella.ui.screens.GamepadProbe
+import dev.tessella.ui.screens.LibraryScreen
+import dev.tessella.ui.screens.MessageDialog
+import dev.tessella.ui.screens.OnboardingScreen
+import dev.tessella.ui.screens.SettingsScreen
+import dev.tessella.ui.screens.SettingsSection
+import dev.tessella.ui.screens.UpdateSheet
+import dev.tessella.ui.theme.TessellaTheme
+import dev.tessella.ui.theme.ThemeStore
+import dev.tessella.ui.wallpaper.Wallpaper
+import dev.tessella.update.UpdateNotifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -46,26 +66,33 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * The launcher: imported archives on a page grid, a dock, and the three soft
- * keys of the platform the reference comes from.
+ * The launcher: imported archives in the Tessella library.
  *
- * A tap starts an application, a long press opens its details, the dock holds
- * the container's own actions, and Settings carries the language choice.
+ * Tessella: a interface fica em dev.tessella.ui.screens (biblioteca, página do
+ * jogo, configurações, assistente), sobre um único fundo desfocável. Um toque
+ * (ou A) inicia o jogo; segurar, Y ou Menu abrem o menu do jogo; X abre a
+ * página do jogo. B do controle é o "voltar" fora dos jogos.
  */
 class MainActivity : ComponentActivity() {
 
     private data class Notice(val title: String, val text: String? = null)
 
+    /**
+     * As telas do Shell. Tessella: a página do jogo substitui os antigos
+     * "Detalhes"; "Sobre" e "Apps" viraram seção das Configurações e a própria
+     * biblioteca; o assistente e o gancho de controles são novos.
+     */
     private sealed interface Screen {
         data object Home : Screen
-        data class Details(val app: ApkInfo) : Screen
-        data class PackageSettings(val app: ApkInfo) : Screen
+        data class Game(val app: ApkInfo) : Screen
+        data class GameSettings(val app: ApkInfo, val back: Screen) : Screen
         data object Settings : Screen
-        // The editor belongs to whatever opened it: the info screen before this
-        // menu existed, the package's own settings now.
-        data class SilenceEdit(val app: ApkInfo, val back: Screen = Details(app)) : Screen
-        data object About : Screen
-        data object Apps : Screen
+        // O editor pertence a quem o abriu: os ajustes do jogo.
+        data class SilenceEdit(val app: ApkInfo, val back: Screen) : Screen
+        /** Gancho dos controles (pacote nulo = todos os jogos); ver ControlsHookScreen. */
+        data class Controls(val packageName: String?, val back: Screen) : Screen
+        /** Assistente; [firstRun] falso quando reaberto pelas Configurações. */
+        data class Onboarding(val firstRun: Boolean) : Screen
     }
 
     private lateinit var guest: GuestLauncher
@@ -101,6 +128,9 @@ class MainActivity : ComponentActivity() {
      */
     private var storageReady by mutableStateOf(false)
 
+    /** Tessella: a notificação de atualização pediu para mostrar a oferta. */
+    private var showUpdateRequest by mutableStateOf(false)
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
     }
@@ -135,9 +165,14 @@ class MainActivity : ComponentActivity() {
         )
         library = Library(this)
         storageReady = GuestStorage.isAvailable()
+        // Tessella: o tema (estilo, cores, papel de parede) é lido antes da
+        // primeira composição, para o primeiro quadro já sair com ele.
+        ThemeStore.init(this)
+        // Barras transparentes: o papel de parede vai até as bordas e cada tela
+        // aplica os insets (barras, recorte da câmera) por conta própria.
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         // A close request that reaches a process with no guest is the remains of
         // an earlier one: the shell simply comes up, and the archive the activity
@@ -151,6 +186,7 @@ class MainActivity : ComponentActivity() {
         Updates.loadOverride(this)
         applyUpdatesExtra(intent)
         applyModeExtra(intent)
+        applyShowUpdateExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
         // Only on a fresh start: after a recreation the view intent is still
         // attached, and importing the same archive twice is exactly what the
@@ -158,7 +194,14 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             pendingImport = viewArchive(intent)
         }
-        setContent { Shell() }
+        setContent { ShellRoot() }
+    }
+
+    /** Tessella: toque na notificação de atualização abre a oferta na biblioteca. */
+    private fun applyShowUpdateExtra(request: Intent?) {
+        if (request?.getBooleanExtra(UpdateNotifier.EXTRA_SHOW_UPDATE, false) != true) return
+        request.removeExtra(UpdateNotifier.EXTRA_SHOW_UPDATE)
+        showUpdateRequest = true
     }
 
     /**
@@ -197,6 +240,7 @@ class MainActivity : ComponentActivity() {
         // way a start from adb is. The extra is taken off the intent after each
         // request, so a recreation does not start the same archive twice.
         applyModeExtra(intent)
+        applyShowUpdateExtra(intent)
         intent.getStringExtra(EXTRA_LAUNCH)?.let { target ->
             intent.removeExtra(EXTRA_LAUNCH)
             launchRequest = target
@@ -291,6 +335,17 @@ class MainActivity : ComponentActivity() {
      * press into a second back.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Tessella: o teste de controle observa toda tecla (sem consumir).
+        GamepadProbe.dispatchKey(event)
+        // Tessella: na biblioteca, o B do controle é o "voltar" (o mesmo
+        // caminho do gesto). Com um jogo rodando a tecla é dele, e com o teste
+        // de controle focado ela é só mais um botão a testar.
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B && !guest.isRunning() && !GamepadProbe.capturing) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                onBackPressedDispatcher.onBackPressed()
+            }
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 backKeyDelivered = guest.pressBack()
@@ -303,6 +358,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Tessella: eixos do controle para o teste de controle (só observa). */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        GamepadProbe.dispatchMotion(event)
+        return super.dispatchGenericMotionEvent(event)
     }
 
     override fun onDestroy() {
@@ -378,7 +439,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun showLibrary() {
         intent?.removeExtra(EXTRA_LAUNCH)
-        setContent { Shell() }
+        setContent { ShellRoot() }
     }
 
     /**
@@ -414,20 +475,57 @@ class MainActivity : ComponentActivity() {
         showLibrary()
     }
 
+    /**
+     * Tessella: o tema e um único fundo desfocável para o Shell inteiro. Todo
+     * GlassPanel do Shell desfoca este mesmo papel de parede.
+     */
+    @Composable
+    private fun ShellRoot() {
+        val theme by ThemeStore.settings.collectAsState()
+        TessellaTheme(theme) {
+            BackdropHost(
+                Modifier.fillMaxSize(),
+                backdrop = { Wallpaper(theme.wallpaper, theme, Modifier.fillMaxSize()) },
+            ) {
+                Shell()
+            }
+        }
+    }
+
     @Composable
     private fun Shell() {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         var apps by remember { mutableStateOf<List<ApkInfo>>(emptyList()) }
-        var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+        // Primeira execução: o assistente antes de tudo. A tela e o passo
+        // sobrevivem à recriação que a troca de idioma provoca.
+        var firstRunDone by remember { mutableStateOf(FirstRun.isDone(context)) }
+        var screenKey by rememberSaveable { mutableStateOf("") }
+        var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE) }
+        var onboardingStep by rememberSaveable { mutableIntStateOf(0) }
+        var screen by remember {
+            mutableStateOf<Screen>(
+                when {
+                    !firstRunDone -> Screen.Onboarding(firstRun = true)
+                    screenKey == KEY_SETTINGS -> Screen.Settings
+                    screenKey == KEY_ONBOARDING -> Screen.Onboarding(firstRun = false)
+                    else -> Screen.Home
+                },
+            )
+        }
+        val theme by ThemeStore.settings.collectAsState()
+        var globalMode by remember { mutableStateOf(EngineSettings.globalMode(context)) }
+        // Muda quando um modo por jogo muda, para os selos da biblioteca.
+        var modeVersion by remember { mutableIntStateOf(0) }
+        // O jogo aberto por último: a biblioteca devolve o foco a ele.
+        var lastOpened by remember { mutableStateOf<String?>(null) }
+        var folders by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
         var query by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         var running by remember { mutableStateOf<String?>(null) }
         var notice by remember { mutableStateOf<Notice?>(null) }
-        // The long-press menu: the tile it belongs to and where that tile sits
-        // in the window, so the panel opens next to the icon.
+        // O menu de um jogo (segurar, Y ou Menu na biblioteca).
         var menuApp by remember { mutableStateOf<ApkInfo?>(null) }
-        var menuAnchor by remember { mutableStateOf(Rect.Zero) }
         // The archive a confirmation is being asked about; null is no question.
         var deleteApp by remember { mutableStateOf<ApkInfo?>(null) }
         var launchError by remember { mutableStateOf("") }
@@ -456,6 +554,8 @@ class MainActivity : ComponentActivity() {
         // The offer whose file is already in the cache and only waits for the
         // platform's install permission.
         var pendingInstall by remember { mutableStateOf<Updates.Update?>(null) }
+        // Tessella: a oferta mostrada como cartão na biblioteca (dispensável).
+        var libraryUpdate by remember { mutableStateOf<Updates.Update?>(null) }
         val version = remember(context) {
             runCatching {
                 context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -490,11 +590,14 @@ class MainActivity : ComponentActivity() {
             }
             updateStatus = result
             val found = (result as? Updates.Status.Available)?.update ?: return
-            if (!manual && Updates.shouldAnnounce(found)) {
-                // Tessella: além do cartão dentro do app, uma notificação do sistema.
-                dev.tessella.update.UpdateNotifier.notify(context, found)
+            if (Updates.shouldAnnounce(found)) {
+                // Tessella: a verificação automática vira um cartão discreto na
+                // biblioteca (e uma notificação do sistema); só o pedido manual
+                // abre a oferta na hora.
+                if (!manual) UpdateNotifier.notify(context, found)
+                libraryUpdate = found
             }
-            if (manual || Updates.shouldAnnounce(found)) {
+            if (manual) {
                 updateOffer = found
             }
         }
@@ -518,6 +621,7 @@ class MainActivity : ComponentActivity() {
             if (Updates.install(this@MainActivity, file)) {
                 pendingInstall = null
                 updateOffer = null
+                libraryUpdate = null
                 Updates.dismiss(update)
                 return
             }
@@ -662,13 +766,40 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(storageReady) {
+            // Tessella: as pastas do Tessella (mods, controles, cache) existem
+            // assim que o acesso existe; o assistente mostra o estado de cada.
+            folders = withContext(Dispatchers.IO) {
+                TESSELLA_FOLDERS.map { name ->
+                    val folder = File(GuestStorage.root(), name)
+                    if (storageReady) folder.mkdirs()
+                    folder.absolutePath to (storageReady && folder.isDirectory)
+                }
+            }
             if (!storageReady) {
                 // Asked once the shell exists, so the answer comes back to a
                 // resumed activity rather than to a window still being built.
-                GuestStorage.request(this@MainActivity)
+                // Tessella: na primeira execução quem pede é o assistente, no
+                // passo de armazenamento.
+                if (firstRunDone) GuestStorage.request(this@MainActivity)
                 return@LaunchedEffect
             }
             refresh()
+        }
+
+        // A notificação de atualização foi tocada: verificar e mostrar a oferta.
+        LaunchedEffect(showUpdateRequest) {
+            if (showUpdateRequest) {
+                showUpdateRequest = false
+                checkUpdates(manual = true)
+            }
+        }
+
+        LaunchedEffect(screen) {
+            screenKey = when (screen) {
+                Screen.Settings -> KEY_SETTINGS
+                is Screen.Onboarding -> if (firstRunDone) KEY_ONBOARDING else ""
+                else -> ""
+            }
         }
 
         // Dev hook and pinned shortcut: `am start -e launch <package>` and a home
@@ -960,233 +1091,304 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        BackHandler(enabled = screen != Screen.Home) {
+        val modes = remember(apps, modeVersion, globalMode) {
+            apps.associate { it.packageName to EngineSettings.modeFor(context, it.packageName) }
+        }
+
+        // GANCHO DE CONTROLES: enquanto o pacote dev.tessella.input não chega,
+        // o teste embutido ocupa o slot; troque por ControllerTestPanel().
+        val controllerTest: @Composable () -> Unit = { BuiltInControllerTest() }
+
+        fun openControls(packageName: String?) {
+            screen = Screen.Controls(packageName, back = screen)
+        }
+
+        fun openGame(app: ApkInfo) {
+            lastOpened = app.path
+            screen = Screen.Game(app)
+        }
+
+        fun finishOnboarding() {
+            val reopened = firstRunDone
+            FirstRun.markDone(context)
+            firstRunDone = true
+            onboardingStep = 0
+            screen = if (reopened) Screen.Settings else Screen.Home
+        }
+
+        fun openLink(url: String) {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        }
+
+        val firstRunWizard = (screen as? Screen.Onboarding)?.firstRun == true
+        BackHandler(enabled = screen != Screen.Home && !firstRunWizard) {
             screen = when (val current = screen) {
                 is Screen.SilenceEdit -> current.back
+                is Screen.GameSettings -> current.back
+                is Screen.Controls -> current.back
+                is Screen.Onboarding -> Screen.Settings
                 else -> Screen.Home
             }
         }
-        BackHandler(enabled = menuApp != null) { menuApp = null }
-        BackHandler(enabled = notice != null) { notice = null }
-        // A running copy is the newest thing on screen, so the back key stops it
-        // before it dismisses anything underneath.
-        BackHandler(enabled = dataPercent >= 0) { dataJob?.cancel() }
 
-        Box(Modifier.fillMaxSize().background(HoloBlack)) {
-            Column(
+        Box(Modifier.fillMaxSize()) {
+            Box(
                 Modifier
                     .fillMaxSize()
-                    .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()),
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
-                Box(Modifier.weight(1f)) {
-                    when (val current = screen) {
-                        Screen.Home -> HomeScreen(
-                            apps = visible,
-                            filtering = filtering,
-                            query = query,
-                            onQueryChange = { query = it },
-                            running = running,
-                            busy = busy,
-                            message = launchError,
-                            onLaunch = { run(it) },
-                            onMenu = { app, anchor ->
-                                menuAnchor = anchor
-                                menuApp = app
-                            },
-                            onAddApk = { picker.launch(arrayOf("*/*")) },
-                            onAddData = { dataPicker.launch(arrayOf("*/*")) },
-                            onSettings = { screen = Screen.Settings },
-                            onApps = { screen = Screen.Apps },
-                        )
+                when (val current = screen) {
+                    Screen.Home -> LibraryScreen(
+                        apps = visible,
+                        totalCount = apps.size,
+                        query = query,
+                        onQueryChange = { query = it },
+                        modes = modes,
+                        running = running,
+                        busy = busy,
+                        message = launchError,
+                        storageReady = storageReady,
+                        update = libraryUpdate,
+                        focusKey = lastOpened,
+                        onLaunch = { app ->
+                            lastOpened = app.path
+                            run(app)
+                        },
+                        onMenu = { app ->
+                            lastOpened = app.path
+                            menuApp = app
+                        },
+                        onOpenGame = { openGame(it) },
+                        onAddApk = { picker.launch(arrayOf("*/*")) },
+                        onAddData = { dataPicker.launch(arrayOf("*/*")) },
+                        onSettings = { screen = Screen.Settings },
+                        onGrantStorage = { GuestStorage.request(this@MainActivity) },
+                        onOpenUpdate = { updateOffer = libraryUpdate },
+                        onDismissUpdate = {
+                            libraryUpdate?.let { Updates.dismiss(it) }
+                            libraryUpdate = null
+                        },
+                    )
 
-                        is Screen.Details -> DetailsScreen(
-                            app = current.app,
-                            launching = running == current.app.path,
-                            launchError = launchError,
-                            onLaunch = { run(current.app) },
-                            onDelete = { deleteApp = current.app },
-                        )
+                    is Screen.Game -> GamePageRoute(
+                        app = current.app,
+                        launching = running == current.app.path,
+                        launchError = launchError,
+                        onPlay = { run(current.app) },
+                        onBack = { screen = Screen.Home },
+                        onGameSettings = { screen = Screen.GameSettings(current.app, back = current) },
+                        onControls = { openControls(current.app.packageName) },
+                        onDelete = { deleteApp = current.app },
+                        onModeChanged = { modeVersion++ },
+                    )
 
-                        is Screen.PackageSettings -> PackageSettingsScreen(
-                            app = current.app,
-                            onSilence = {
-                                screen = Screen.SilenceEdit(
-                                    current.app,
-                                    back = Screen.PackageSettings(current.app),
-                                )
-                            },
-                        )
+                    is Screen.GameSettings -> GameSettingsRoute(
+                        app = current.app,
+                        onSilence = { screen = Screen.SilenceEdit(current.app, back = current) },
+                        onControls = { openControls(current.app.packageName) },
+                        onBack = { screen = current.back },
+                    )
 
-                        Screen.Settings -> SettingsScreen(
-                            localeTag = localeTag,
-                            logLevel = logLevel,
-                            widescreen = widescreen,
-                            standalone = standalone,
-                            resolution = resolution,
-                            refreshRate = screenRate,
-                            imageMode = imageMode,
-                            channel = channel,
-                            version = version,
-                            updateStatus = updateStatus,
-                            onLocale = { tag ->
-                                localeTag = tag
-                                AppLocale.set(this@MainActivity, tag)
-                            },
-                            onLogLevel = { level ->
-                                logLevel = level
-                                ArmbatLog.setLevel(level)
-                            },
-                            onWidescreen = { on ->
-                                widescreen = on
-                                GuestScreen.setWidescreen(this@MainActivity, on)
-                            },
-                            onStandalone = { on ->
-                                standalone = on
-                                LaunchMode.setStandalone(this@MainActivity, on)
-                            },
-                            onResolution = { picked ->
-                                resolution = picked
-                                GuestScreen.setResolution(this@MainActivity, null, picked)
-                            },
-                            onRefreshRate = { hz ->
-                                screenRate = hz
-                                GuestScreen.setRefreshRate(this@MainActivity, null, hz)
-                            },
-                            onImageMode = { picked ->
-                                imageMode = picked
-                                GuestImage.setMode(this@MainActivity, picked)
-                            },
-                            onChannel = { picked ->
-                                channel = picked
-                                Updates.setChannel(this@MainActivity, picked)
-                                updateStatus = Updates.Status.Idle
-                                // Anything found for the other channel is not an
-                                // answer about this one.
-                                updateOffer = null
-                                pendingInstall = null
-                                // The point of picking a channel is to see what
-                                // it offers, so the check follows the tap.
-                                scope.launch { checkUpdates(manual = true) }
-                            },
-                            onCheckUpdates = { scope.launch { checkUpdates(manual = true) } },
-                            onAbout = { screen = Screen.About },
-                        )
+                    is Screen.SilenceEdit -> SilenceRoute(
+                        app = current.app,
+                        onDone = { screen = current.back },
+                    )
 
-                        is Screen.SilenceEdit -> SilenceEditorScreen(
-                            packageName = current.app.packageName,
-                            title = current.app.label,
-                            onDone = { screen = current.back },
-                        )
+                    // GANCHO DE CONTROLES: troque por
+                    // dev.tessella.input.ControlsSettingsScreen(packageName, profileFile, onBack).
+                    is Screen.Controls -> ControlsHookScreen(
+                        gameLabel = current.packageName?.let { pkg ->
+                            apps.firstOrNull { it.packageName == pkg }?.label ?: pkg
+                        },
+                        onBack = { screen = current.back },
+                        controllerTest = controllerTest,
+                    )
 
-                        Screen.About -> AboutScreen(
-                            appCount = apps.size,
-                            version = version,
-                        )
+                    Screen.Settings -> SettingsScreen(
+                        section = settingsSection,
+                        onSection = { settingsSection = it },
+                        theme = theme,
+                        onTheme = { next -> ThemeStore.update { next } },
+                        globalMode = globalMode,
+                        onGlobalMode = { mode ->
+                            globalMode = mode
+                            EngineSettings.setGlobalMode(this@MainActivity, mode)
+                        },
+                        localeTag = localeTag,
+                        onLocale = { tag ->
+                            localeTag = tag
+                            AppLocale.set(this@MainActivity, tag)
+                        },
+                        widescreen = widescreen,
+                        onWidescreen = { on ->
+                            widescreen = on
+                            GuestScreen.setWidescreen(this@MainActivity, on)
+                        },
+                        standalone = standalone,
+                        onStandalone = { on ->
+                            standalone = on
+                            LaunchMode.setStandalone(this@MainActivity, on)
+                        },
+                        resolution = resolution,
+                        onResolution = { picked ->
+                            resolution = picked
+                            GuestScreen.setResolution(this@MainActivity, null, picked)
+                        },
+                        refreshRate = screenRate,
+                        refreshChoices = GuestScreen.refreshChoices(this@MainActivity, screenRate),
+                        onRefreshRate = { hz ->
+                            screenRate = hz
+                            GuestScreen.setRefreshRate(this@MainActivity, null, hz)
+                        },
+                        imageMode = imageMode,
+                        onImageMode = { picked ->
+                            imageMode = picked
+                            GuestImage.setMode(this@MainActivity, picked)
+                        },
+                        updatesEnabled = Updates.enabled,
+                        channel = channel,
+                        onChannel = { picked ->
+                            channel = picked
+                            Updates.setChannel(this@MainActivity, picked)
+                            updateStatus = Updates.Status.Idle
+                            // Anything found for the other channel is not an
+                            // answer about this one.
+                            updateOffer = null
+                            libraryUpdate = null
+                            pendingInstall = null
+                            // The point of picking a channel is to see what
+                            // it offers, so the check follows the tap.
+                            scope.launch { checkUpdates(manual = true) }
+                        },
+                        updateStatus = updateStatus,
+                        onCheckUpdates = { scope.launch { checkUpdates(manual = true) } },
+                        onOpenUpdate = {
+                            (updateStatus as? Updates.Status.Available)?.let { updateOffer = it.update }
+                        },
+                        logLevel = logLevel,
+                        onLogLevel = { level ->
+                            logLevel = level
+                            ArmbatLog.setLevel(level)
+                        },
+                        version = version,
+                        appCount = apps.size,
+                        onOpenControls = { openControls(null) },
+                        controllerTest = controllerTest,
+                        onRunSetup = {
+                            onboardingStep = 0
+                            screen = Screen.Onboarding(firstRun = false)
+                        },
+                        onOpenLink = { openLink(it) },
+                        onBack = { screen = Screen.Home },
+                    )
 
-                        Screen.Apps -> AppsScreen(
-                            apps = apps,
-                            running = running,
-                            onLaunch = { run(it) },
-                            onMenu = { app, anchor ->
-                                menuAnchor = anchor
-                                menuApp = app
-                            },
-                        )
-                    }
-
-                    // The menu a held tile opens. Each entry closes it first, so
-                    // the panel never floats over the screen it switched to.
-                    menuApp?.let { app ->
-                        AppContextMenu(
-                            app = app,
-                            anchor = menuAnchor,
-                            onInfo = { screen = Screen.Details(app) },
-                            onSettings = { screen = Screen.PackageSettings(app) },
-                            onShortcut = { pinShortcut(app) },
-                            onDelete = { deleteApp = app },
-                            onDismiss = { menuApp = null },
-                        )
-                    }
-
-                    // Deleting removes the archive, not the game's data: a save
-                    // is the one thing the container cannot get back.
-                    deleteApp?.let { app ->
-                        ConfirmDialog(
-                            title = context.getString(R.string.delete_confirm_title),
-                            text = context.getString(R.string.delete_confirm_detail, app.label),
-                            confirm = context.getString(R.string.delete),
-                            onConfirm = {
-                                deleteApp = null
-                                scope.launch {
-                                    busy = true
-                                    withContext(Dispatchers.IO) { library.delete(app) }
-                                    busy = false
-                                    // Every screen that names the archive is
-                                    // about a file that no longer exists.
-                                    screen = Screen.Home
-                                    refresh()
-                                }
-                            },
-                            onDismiss = { deleteApp = null },
-                        )
-                    }
-
-                    updateOffer?.let { offer ->
-                        UpdateDialog(
-                            version = offer.version,
-                            download = updateDownload,
-                            onInstall = { installUpdate(offer) },
-                            onDismiss = {
-                                if (updateDownload < 0) {
-                                    updateOffer = null
-                                    Updates.dismiss(offer)
-                                }
-                            },
-                        )
-                    }
-
-                    zipQueue.firstOrNull()?.let { (uri, name) ->
-                        DataDialog(
-                            fileName = name,
-                            apps = apps,
-                            app = zipApp,
-                            target = zipTarget,
-                            onApp = { zipApp = it },
-                            onTarget = { zipTarget = it },
-                            onUnpack = { startUnpack(uri, name) },
-                            onDismiss = { zipQueue = emptyList() },
-                        )
-                    }
-
-                    if (dataPercent >= 0) {
-                        DataProgressDialog(
-                            name = dataName,
-                            percent = dataPercent,
-                            onCancel = { dataJob?.cancel() },
-                        )
-                    }
-
-                    // An alert of the updater (a failed download, a missing
-                    // install permission) has to be readable over the offer that
-                    // caused it, so it is drawn last.
-                    notice?.let { current ->
-                        MessageDialog(
-                            title = current.title,
-                            text = current.text,
-                            onDismiss = { notice = null },
-                        )
-                    }
+                    is Screen.Onboarding -> OnboardingScreen(
+                        step = onboardingStep,
+                        onStep = { onboardingStep = it },
+                        localeTag = localeTag,
+                        onLocale = { tag ->
+                            localeTag = tag
+                            AppLocale.set(this@MainActivity, tag)
+                        },
+                        theme = theme,
+                        onTheme = { next -> ThemeStore.update { next } },
+                        globalMode = globalMode,
+                        onGlobalMode = { mode ->
+                            globalMode = mode
+                            EngineSettings.setGlobalMode(this@MainActivity, mode)
+                        },
+                        storageReady = storageReady,
+                        onRequestStorage = { GuestStorage.request(this@MainActivity) },
+                        folders = folders,
+                        controllerTest = controllerTest,
+                        onFinish = { finishOnboarding() },
+                        onClose = if (current.firstRun) null else ({ screen = Screen.Settings }),
+                    )
                 }
+            }
 
-                NavBar(
-                    onBack = {
-                        when (screen) {
-                            Screen.Home -> finish()
-                            else -> screen = Screen.Home
+            // O menu de um jogo. Cada entrada fecha o menu antes de agir.
+            menuApp?.let { app ->
+                GameMenuDialog(
+                    app = app,
+                    mode = modes[app.packageName] ?: globalMode,
+                    onPlay = { run(app) },
+                    onOpenGame = { openGame(app) },
+                    onSettings = { screen = Screen.GameSettings(app, back = Screen.Home) },
+                    onControls = { openControls(app.packageName) },
+                    onShortcut = { pinShortcut(app) },
+                    onDelete = { deleteApp = app },
+                    onDismiss = { menuApp = null },
+                )
+            }
+
+            // Deleting removes the archive, not the game's data: a save
+            // is the one thing the container cannot get back.
+            deleteApp?.let { app ->
+                ConfirmDialog(
+                    title = context.getString(R.string.delete_confirm_title),
+                    text = context.getString(R.string.delete_confirm_detail, app.label),
+                    confirm = context.getString(R.string.delete),
+                    onConfirm = {
+                        deleteApp = null
+                        scope.launch {
+                            busy = true
+                            withContext(Dispatchers.IO) { library.delete(app) }
+                            busy = false
+                            // Every screen that names the archive is
+                            // about a file that no longer exists.
+                            screen = Screen.Home
+                            refresh()
                         }
                     },
-                    onHome = { screen = Screen.Home },
-                    onRecents = { screen = Screen.Apps },
+                    onDismiss = { deleteApp = null },
+                )
+            }
+
+            updateOffer?.let { offer ->
+                UpdateSheet(
+                    update = offer,
+                    download = updateDownload,
+                    onInstall = { installUpdate(offer) },
+                    onLater = {
+                        if (updateDownload < 0) {
+                            updateOffer = null
+                            libraryUpdate = null
+                            Updates.dismiss(offer)
+                        }
+                    },
+                )
+            }
+
+            zipQueue.firstOrNull()?.let { (uri, name) ->
+                DataDialog(
+                    fileName = name,
+                    apps = apps,
+                    app = zipApp,
+                    target = zipTarget,
+                    onApp = { zipApp = it },
+                    onTarget = { zipTarget = it },
+                    onUnpack = { startUnpack(uri, name) },
+                    onDismiss = { zipQueue = emptyList() },
+                )
+            }
+
+            if (dataPercent >= 0) {
+                DataProgressDialog(
+                    name = dataName,
+                    percent = dataPercent,
+                    onCancel = { dataJob?.cancel() },
+                )
+            }
+
+            // An alert of the updater (a failed download, a missing
+            // install permission) has to be readable over the offer that
+            // caused it, so it is drawn last.
+            notice?.let { current ->
+                MessageDialog(
+                    title = current.title,
+                    text = current.text,
+                    onDismiss = { notice = null },
                 )
             }
 
@@ -1221,5 +1423,12 @@ class MainActivity : ComponentActivity() {
          * through, which is the one outcome the .part file cannot hide.
          */
         private const val FREE_MARGIN = 16L * 1024 * 1024
+
+        /** Tessella: pastas criadas em /sdcard/Tessella assim que há acesso. */
+        private val TESSELLA_FOLDERS = listOf("mods", "controls", "cache")
+
+        /** Chaves salvas da tela atual (sobrevivem à recriação por idioma). */
+        private const val KEY_SETTINGS = "settings"
+        private const val KEY_ONBOARDING = "onboarding"
     }
 }
