@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -137,6 +138,11 @@ class GuestActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(MainActivity.EXTRA_CONTROLS_EDITOR, false)) {
+            intent.removeExtra(MainActivity.EXTRA_CONTROLS_EDITOR)
+            guest.openControlsEditor()
+            return
+        }
         if (intent.action == MainActivity.ACTION_CLOSE) {
             ArmbatLog.i(TAG, "host closed from the notification")
             ArmbatLog.flush()
@@ -291,6 +297,11 @@ class GuestActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Tessella: remapeamento, gamepad→toque e o atalho do editor de controles
+        // (SELECT+START) decidem antes; teclas de sistema nunca são tomadas.
+        if (guest.onInputKey(event)) {
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 backKeyDelivered = guest.pressBack()
@@ -303,6 +314,13 @@ class GuestActivity : ComponentActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (guest.onInputMotion(event)) {
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
     }
 
     override fun onDestroy() {

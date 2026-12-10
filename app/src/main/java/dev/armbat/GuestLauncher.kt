@@ -904,6 +904,30 @@ class GuestLauncher(private val host: Activity) {
         private var touchReported = false
         private val native = isNativeActivity(guest)
 
+        /**
+         * Tessella: os controles podem tomar o toque (já em pixels do guest) para
+         * fundi-lo com os dedos sintéticos do mapeamento gamepad→toque; o fluxo
+         * fundido volta por [deliver].
+         */
+        var touchFilter: ((MotionEvent) -> Boolean)? = null
+
+        /** Entrega um toque em pixels do guest pelo mesmo caminho de um toque real. */
+        fun deliver(scaled: MotionEvent): Boolean =
+            if (native && GuestNatives.touch(scaled)) {
+                true
+            } else {
+                val java = withGuestRawCoordinates(scaled)
+                try {
+                    guest.dispatchTouchEvent(java)
+                } finally {
+                    java.recycle()
+                }
+            }
+
+        /** Entrega uma tecla remapeada ao jogo (fila nativa ou árvore de views do guest). */
+        fun deliverKey(event: KeyEvent): Boolean =
+            (native && GuestNatives.key(event)) || super.dispatchKeyEvent(event)
+
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             // This frame is the guest's window: the one place an event enters
             // the archive, already in the archive's own pixels.
@@ -933,6 +957,7 @@ class GuestLauncher(private val host: Activity) {
             matrix.postTranslate(-shiftX / factor, -shiftY / factor)
             scaled.transform(matrix)
             val handled = try {
+                val filter = touchFilter
                 // A window whose activity took the input queue reads touches
                 // there and nowhere else; the platform stops dispatching such a
                 // queue to the Java view tree, and the activity reaches Java
@@ -941,16 +966,7 @@ class GuestLauncher(private val host: Activity) {
                 // to it and it hands the event to its views.
                 // Only a native activity's window reads the native queue; a Java
                 // activity on top of it gets its own touches, as on a device.
-                if (native && GuestNatives.touch(scaled)) {
-                    true
-                } else {
-                    val java = withGuestRawCoordinates(scaled)
-                    try {
-                        guest.dispatchTouchEvent(java)
-                    } finally {
-                        java.recycle()
-                    }
-                }
+                if (filter != null && filter(scaled)) true else deliver(scaled)
             } finally {
                 scaled.recycle()
             }
@@ -2171,6 +2187,67 @@ class GuestLauncher(private val host: Activity) {
         windowFocus(hosted, true)
     }
 
+    // ---- Tessella: controles -------------------------------------------------
+
+    /** Controles do jogo em execução (gamepad, toque virtual, overlay). */
+    private var input: dev.tessella.input.TessellaInput? = null
+
+    private var controlsTouchReported = false
+
+    /** Raiz que segura o frame do guest e, por cima, o overlay de controles. */
+    private var stageRoot: FrameLayout? = null
+
+    private fun stageWith(frame: GuestFrame): FrameLayout {
+        val root = stageRoot ?: FrameLayout(host).also { stageRoot = it }
+        input?.detach()
+        (frame.parent as? ViewGroup)?.removeView(frame)
+        root.removeAllViews()
+        root.addView(frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val session = session
+        val pkg = currentGuestPackage
+        if (session != null && pkg != null) {
+            val controls = input ?: runCatching {
+                dev.tessella.ui.theme.ThemeStore.init(host)
+                dev.tessella.input.TessellaInput(
+                    host,
+                    pkg,
+                    File(GuestStorage.root(), "controls/$pkg.json"),
+                ).also { created ->
+                    created.accent = androidx.compose.ui.graphics.Color(dev.tessella.ui.theme.ThemeStore.current.accent)
+                }
+            }.onFailure { ArmbatLog.w(TAG, "controles indisponíveis: $it") }.getOrNull()
+            input = controls
+            frame.touchFilter = controls?.let { c -> { event: MotionEvent -> c.onGuestTouch(event) } }
+            controls?.attach(
+                root,
+                session.virtualWidth,
+                session.virtualHeight,
+                injectTouch = { event ->
+                    if (!controlsTouchReported) {
+                        controlsTouchReported = true
+                        ArmbatLog.i(TAG, "controles: primeiro toque entregue ao jogo ${event.actionMasked} " +
+                            "${event.pointerCount} ponteiro(s) em ${event.x.toInt()},${event.y.toInt()} (pixels do guest)")
+                    }
+                    frame.deliver(event)
+                },
+                injectKey = { event -> frame.deliverKey(event) },
+            )
+        }
+        return root
+    }
+
+    /** Tecla física: os controles do Tessella decidem primeiro (true = consumida). */
+    fun onInputKey(event: KeyEvent): Boolean = runCatching { input?.onKeyEvent(event) == true }.getOrDefault(false)
+
+    /** Eixos do gamepad: idem. */
+    fun onInputMotion(event: MotionEvent): Boolean =
+        runCatching { input?.onGenericMotionEvent(event) == true }.getOrDefault(false)
+
+    /** Abre o editor de controles sobre o jogo. */
+    fun openControlsEditor() {
+        input?.openEditor()
+    }
+
     /** Puts the activity's decor into the host and makes it the visible one. */
     private fun settle(hosted: Hosted) {
         val frame = hosted.frame
@@ -2179,7 +2256,7 @@ class GuestLauncher(private val host: Activity) {
         // the virtual area while the guest still hit-tests from 0.
         frame.setOnApplyWindowInsetsListener { _, _ -> android.view.WindowInsets.CONSUMED }
         stage(LaunchStage.READY)
-        host.setContentView(frame)
+        host.setContentView(stageWith(frame))
         // The archive is visible from here, so a later failure keeps what the
         // session already has instead of taking the splash down with it.
         settled = true
@@ -2751,6 +2828,7 @@ class GuestLauncher(private val host: Activity) {
         // canvas it now has. Tearing the activities down instead would rebuild
         // an engine in the middle of a session, which is the platform's answer
         // only for an activity that never asked to be kept.
+        input?.setGuestSize(width, height)
         for (entry in session.stack) {
             entry.frame.resize(width, height)
             runCatching { entry.activity.onConfigurationChanged(config) }
@@ -2759,6 +2837,10 @@ class GuestLauncher(private val host: Activity) {
     }
 
     fun destroy() {
+        runCatching { input?.detach() }
+        input = null
+        stageRoot?.removeAllViews()
+        stageRoot = null
         displayListener?.let { listener ->
             runCatching {
                 val displays = host.getSystemService(DisplayManager::class.java)

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
@@ -197,6 +198,20 @@ class MainActivity : ComponentActivity() {
         // way a start from adb is. The extra is taken off the intent after each
         // request, so a recreation does not start the same archive twice.
         applyModeExtra(intent)
+        // Tessella (só depuração): abre o editor de controles sobre o jogo em
+        // execução, o mesmo que segurar SELECT+START no gamepad.
+        if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(EXTRA_CONTROLS_EDITOR, false)) {
+            intent.removeExtra(EXTRA_CONTROLS_EDITOR)
+            guest.openControlsEditor()
+            // O jogo pode estar na GuestActivity (tarefa e processo próprios).
+            runCatching {
+                startActivity(
+                    Intent(this, GuestActivity::class.java)
+                        .putExtra(EXTRA_CONTROLS_EDITOR, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
         intent.getStringExtra(EXTRA_LAUNCH)?.let { target ->
             intent.removeExtra(EXTRA_LAUNCH)
             launchRequest = target
@@ -291,6 +306,11 @@ class MainActivity : ComponentActivity() {
      * press into a second back.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Tessella: remapeamento, gamepad→toque e o atalho do editor de controles
+        // (SELECT+START) decidem antes; teclas de sistema nunca são tomadas.
+        if (guest.onInputKey(event)) {
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 backKeyDelivered = guest.pressBack()
@@ -303,6 +323,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (guest.onInputMotion(event)) {
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
     }
 
     override fun onDestroy() {
@@ -1211,6 +1238,9 @@ class MainActivity : ComponentActivity() {
 
         /** Tessella: modo de execução pedido junto do gancho de desenvolvimento. */
         const val EXTRA_MODE = "mode"
+
+        /** Tessella (só depuração): abre o editor de controles do jogo em execução. */
+        const val EXTRA_CONTROLS_EDITOR = "controls_editor"
 
         /** Tessella (só depuração): URL de API de releases alternativa, ou "default". */
         const val EXTRA_UPDATES_API = "updates_api"
