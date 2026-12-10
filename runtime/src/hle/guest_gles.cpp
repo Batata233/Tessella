@@ -359,6 +359,7 @@ std::size_t PixelSize(unsigned format, unsigned type) {
             break;
         case 0x1908:  // GL_RGBA
         case 0x8d99:  // GL_RGBA_INTEGER
+        case 0x80e1:  // GL_BGRA_EXT (see BgraToRgba)
             components = 4;
             break;
         case 0x190a:  // GL_LUMINANCE_ALPHA
@@ -1359,6 +1360,52 @@ private:
     void (*store_)(unsigned int, int) = nullptr;
     void (*bind_)(unsigned int, unsigned int) = nullptr;
 };
+
+// GL_BGRA_EXT uploads, done as GL_RGBA.
+//
+// The driver lists GL_EXT_texture_format_BGRA8888, so it is advertised, but the
+// Adreno 740 answers glTexImage2D(GL_BGRA_EXT, ..., GL_BGRA_EXT) with
+// GL_INVALID_VALUE on an ES 3 context. Irrlicht (Luanti, SuperTuxKart) stores
+// every ARGB image that way, glyph pages included, so its menus had no text.
+// The container swaps the channels itself and every texture it creates from
+// BGRA is plain RGBA; later sub-uploads in BGRA are converted the same way, so
+// texture and update always agree.
+constexpr unsigned kBgraExt = 0x80e1;
+constexpr unsigned kBgra8Ext = 0x93a1;
+
+bool IsBgraUpload(unsigned format, unsigned type) {
+    return format == kBgraExt && type == 0x1401 /* GL_UNSIGNED_BYTE */;
+}
+
+std::vector<unsigned char> BgraToRgba(const void* source, int width, int height,
+                                      const PixelStore& store) {
+    std::vector<unsigned char> out;
+    if (source == nullptr || width <= 0 || height <= 0) return out;
+    const std::size_t align = static_cast<std::size_t>(store.alignment > 0 ? store.alignment : 1);
+    const std::size_t stride = static_cast<std::size_t>(store.row_length > 0 ? store.row_length : width);
+    const std::size_t row = (stride * 4 + align - 1) / align * align;
+    const auto* base = static_cast<const unsigned char*>(source) +
+                       static_cast<std::size_t>(std::max(store.skip_rows, 0)) * row +
+                       static_cast<std::size_t>(std::max(store.skip_pixels, 0)) * 4;
+    out.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+    unsigned char* to = out.data();
+    for (int y = 0; y < height; ++y) {
+        const unsigned char* from = base + static_cast<std::size_t>(y) * row;
+        for (int x = 0; x < width; ++x, from += 4, to += 4) {
+            to[0] = from[2];
+            to[1] = from[1];
+            to[2] = from[0];
+            to[3] = from[3];
+        }
+    }
+    return out;
+}
+
+unsigned RgbaInternal(unsigned internal) {
+    if (internal == kBgraExt) return 0x1908;   // GL_RGBA
+    if (internal == kBgra8Ext) return 0x8058;  // GL_RGBA8
+    return internal;
+}
 
 // Copies `text` into a guest cell and returns its address. The cell is reused as
 // long as the text does not change: the guest keeps the pointer, so it has to
@@ -3454,6 +3501,19 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
         call.Return(static_cast<std::uint32_t>(function(call.Arg(0), name.c_str())));
     });
+    // ES 3.0 uniform blocks. Missing, the guest got 0 back -- a valid index --
+    // and bound its block wherever that landed.
+    registry.Add("glGetUniformBlockIndex", [](HleCall& call) {
+        constexpr std::uint32_t kInvalidIndex = 0xffffffffu;
+        static const auto function =
+            Gl<unsigned (*)(unsigned int, const char*)>("glGetUniformBlockIndex");
+        std::string name;
+        if (function == nullptr || !call.ReadCString(call.Arg(1), name, 1024)) {
+            call.Return(kInvalidIndex);
+            return;
+        }
+        call.Return(function(call.Arg(0), name.c_str()));
+    });
     registry.Add("glGetUniformLocation", [](HleCall& call) {
         static const auto function =
             Gl<int (*)(unsigned int, const char*)>("glGetUniformLocation");
@@ -3825,28 +3885,27 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
         function(call.Arg(0), first, count);
     });
-    registry.Add("glDrawElements", [state](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(unsigned int, int, unsigned int, const void*)>("glDrawElements");
-        if (function == nullptr) {
-            return;
-        }
-        const int count = static_cast<int>(call.Arg(1));
+    // glDrawElements and glDrawRangeElements read the same index data; only the
+    // argument slots differ. Answers the pointer to hand the driver, or false
+    // when the draw has to be dropped.
+    const auto prepare_elements = [state](HleCall& call, int count, unsigned type,
+                                          std::uint32_t address, const char* name,
+                                          void** indices) -> bool {
         if (count < 0) {
-            return;
+            return false;
         }
         std::uint32_t buffer = 0;
         {
             const std::lock_guard lock(state->mutex);
             buffer = state->element_buffer;
         }
-        const std::size_t index_size = IndexSize(call.Arg(2));
+        const std::size_t index_size = IndexSize(type);
         const std::size_t length =
             index_size != 0 ? static_cast<std::size_t>(count) * index_size : 1;
         bool ok = true;
-        void* indices = OffsetOrPointer(call, call.Arg(3), buffer, length, "glDrawElements", &ok);
+        *indices = OffsetOrPointer(call, address, buffer, length, name, &ok);
         if (!ok) {
-            return;
+            return false;
         }
         // Client-side attributes are read through the indices, so the largest
         // index the draw can reach bounds the range they have to cover. With an
@@ -3873,13 +3932,43 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                     bounded = true;
                 }
             } else {
-                bounded = ScanClientIndices(call, call.Arg(3), count, call.Arg(2), &max_index);
+                bounded = ScanClientIndices(call, address, count, type, &max_index);
             }
-            if (!ValidateDrawArrays(call, state, "glDrawElements", max_index, bounded)) {
-                return;
+            if (!ValidateDrawArrays(call, state, name, max_index, bounded)) {
+                return false;
             }
         }
+        return true;
+    };
+    registry.Add("glDrawElements", [prepare_elements](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, int, unsigned int, const void*)>("glDrawElements");
+        if (function == nullptr) {
+            return;
+        }
+        const int count = static_cast<int>(call.Arg(1));
+        void* indices = nullptr;
+        if (!prepare_elements(call, count, call.Arg(2), call.Arg(3), "glDrawElements", &indices)) {
+            return;
+        }
         function(call.Arg(0), count, call.Arg(2), indices);
+    });
+    // glDrawRangeElements(mode, start, end, count, type, indices), ES 3.0. It was
+    // missing from the registry and every call was a silent no-op: Irrlicht
+    // (Luanti, SuperTuxKart) draws its 2D batches -- all menu text -- with it.
+    registry.Add("glDrawRangeElements", [prepare_elements](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, unsigned int, unsigned int, int, unsigned int, const void*)>(
+                "glDrawRangeElements");
+        if (function == nullptr) {
+            return;
+        }
+        const int count = static_cast<int>(call.Arg(3));
+        void* indices = nullptr;
+        if (!prepare_elements(call, count, call.Arg(4), call.Arg(5), "glDrawRangeElements", &indices)) {
+            return;
+        }
+        function(call.Arg(0), call.Arg(1), call.Arg(2), count, call.Arg(4), indices);
     });
 
     // ---- fixed-function pipeline (GLES 1.x) --------------------------------
@@ -4833,6 +4922,16 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                 return;
             }
             pixels = staged.bytes();
+            if (IsBgraUpload(call.Arg(6), call.Arg(7))) {
+                const std::vector<unsigned char> rgba =
+                    BgraToRgba(pixels, static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)), store);
+                const TightUnpack tight(state);
+                function(call.Arg(0), static_cast<int>(call.Arg(1)),
+                         static_cast<int>(RgbaInternal(call.Arg(2))), static_cast<int>(call.Arg(3)),
+                         static_cast<int>(call.Arg(4)), static_cast<int>(call.Arg(5)), 0x1908 /* GL_RGBA */,
+                         call.Arg(7), rgba.empty() ? nullptr : rgba.data());
+                return;
+            }
             function(call.Arg(0), static_cast<int>(call.Arg(1)), static_cast<int>(call.Arg(2)),
                      static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)),
                      static_cast<int>(call.Arg(5)), call.Arg(6), call.Arg(7), pixels);
@@ -4877,6 +4976,16 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                 return;
             }
             pixels = staged.bytes();
+            if (IsBgraUpload(call.Arg(6), call.Arg(7))) {
+                const std::vector<unsigned char> rgba =
+                    BgraToRgba(pixels, static_cast<int>(call.Arg(4)), static_cast<int>(call.Arg(5)), store);
+                if (rgba.empty()) return;
+                const TightUnpack tight(state);
+                function(call.Arg(0), static_cast<int>(call.Arg(1)), static_cast<int>(call.Arg(2)),
+                         static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)),
+                         static_cast<int>(call.Arg(5)), 0x1908 /* GL_RGBA */, call.Arg(7), rgba.data());
+                return;
+            }
             function(call.Arg(0), static_cast<int>(call.Arg(1)), static_cast<int>(call.Arg(2)),
                      static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)),
                      static_cast<int>(call.Arg(5)), call.Arg(6), call.Arg(7), pixels);
@@ -4894,7 +5003,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         static const auto function =
             Gl<void (*)(unsigned int, int, unsigned int, int, int)>("glTexStorage2D");
         if (function == nullptr) return;
-        function(call.Arg(0), static_cast<int>(call.Arg(1)), call.Arg(2),
+        function(call.Arg(0), static_cast<int>(call.Arg(1)), RgbaInternal(call.Arg(2)),
                  static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)));
     });
     registry.Add("glTexStorage3D", [](HleCall& call) {
