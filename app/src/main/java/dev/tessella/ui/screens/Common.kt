@@ -79,7 +79,12 @@ import java.util.Locale
 fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
 
 /** Pede foco sem derrubar a tela se o alvo ainda não estiver na composição. */
-fun FocusRequester.tryRequestFocus(): Boolean = runCatching { requestFocus() }.isSuccess
+fun FocusRequester.tryRequestFocus(): Boolean {
+    // Lança se o alvo ainda não foi composto; em versões novas do Compose
+    // também devolve false quando o foco não pôde ser dado.
+    val result: Any? = runCatching { requestFocus() }.getOrElse { return false }
+    return result != false
+}
 
 private fun Modifier.optionalFocus(requester: FocusRequester?): Modifier =
     if (requester != null) focusRequester(requester) else this

@@ -48,6 +48,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -116,16 +118,30 @@ fun LibraryScreen(
 
     // Foco inicial: o último jogo aberto (voltando da página dele) ou o
     // primeiro; sem jogos, o botão principal do estado vazio.
-    LaunchedEffect(apps.isEmpty(), storageReady) {
+    // A grade compõe os itens só depois do layout (e logo após o onboarding a
+    // lista chega um pouco depois), então o pedido é repetido por alguns
+    // quadros até o alvo existir.
+    // Itens clicáveis do Compose não aceitam foco em modo toque: aberto por um
+    // toque, o pedido acima falha e o primeiro botão do controle daria o foco
+    // ao primeiro item focável (a busca). Por isso o pedido também é refeito
+    // quando a entrada passa a ser teclado/controle, até um cartão ter foco.
+    val inputMode = LocalInputModeManager.current.inputMode
+    var cardEverFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(apps.isEmpty(), storageReady, inputMode) {
+        if (inputMode == InputMode.Keyboard && cardEverFocused) return@LaunchedEffect
         if (!storageReady || apps.isEmpty()) {
-            withFrameNanos { }
-            ctaFocus.tryRequestFocus()
+            repeat(30) {
+                withFrameNanos { }
+                if (ctaFocus.tryRequestFocus()) return@LaunchedEffect
+            }
             return@LaunchedEffect
         }
         val index = apps.indexOfFirst { it.path == focusKey }.coerceAtLeast(0)
         runCatching { gridState.scrollToItem(index) }
-        withFrameNanos { }
-        requesterFor(apps[index]).tryRequestFocus()
+        repeat(30) {
+            withFrameNanos { }
+            if (requesterFor(apps[index]).tryRequestFocus()) return@LaunchedEffect
+        }
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -215,7 +231,7 @@ fun LibraryScreen(
                             narrow = screenWidth < 360.dp,
                             gridState = gridState,
                             requesterFor = ::requesterFor,
-                            onFocused = { focused = it },
+                            onFocused = { focused = it; cardEverFocused = true },
                             onLaunch = onLaunch,
                             onMenu = onMenu,
                             onOpenGame = onOpenGame,
