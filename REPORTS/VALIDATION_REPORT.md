@@ -132,6 +132,64 @@ tradutor próprio em arm64.
 | Gangstar Rio 1.2.2b | amr64 só arm64 (tradutor próprio + `assets/guest/`) | A atividade do jogo abre. O tradutor do amr64 cai em `GL2JNILib.step` ("Guest memory read fault at 48"). Rodar com o motor do Tessella exigiria imitar as funções nativas do runtime amr64 (`prepare`, `prepareRioResources`, `verifyRuntime`). |
 | FIFA 14 1.3.6 | Empacotador ofuscado que decifra o dex real dos assets em memória | `ClassNotFoundException: Fifa14Activity`. Não suportado: o empacotador troca o class loader do processo. |
 
+### Jogos livres (F-Droid): JIT e recompilação estática
+
+O mesmo APK foi rodado nos dois motores (`gamebench.sh`: inicia, espera, faz a captura,
+confere crash e se o processo segue vivo).
+
+| Jogo | `dynamic_jit` | `static_recomp_full` |
+|---|---|---|
+| Ravensword (Unity) | renderiza | renderiza |
+| Mindustry | menu | menu |
+| SuperTuxKart | tela de escolha do controle | tela de escolha do controle |
+| Wesnoth | "Tap to Start" | "Tap to Start" |
+| HyperRogue | menu | menu |
+| Luanti | menu (abas sem texto) | menu (abas sem texto) |
+| DCSS | volta para a biblioteca | volta para a biblioteca |
+
+O modo estático só chegou a esses resultados depois de duas correções no Dynarmic
+(`cc78b57`): um desvio longo em `EmitA32CheckMemoryAbort` (blocos grandes) e LDC/STC
+com PC tratados como UNPREDICTABLE.
+
+### Jogos Gameloft enviados pelo desenvolvedor (JIT)
+
+| Jogo | Resultado |
+|---|---|
+| Os Vingadores 1.1.4 | Menu principal inteiro. Antes da `bedfad9` o canvas saía 1,5x maior e cortado à direita. |
+| Homem de Ferro 3 1.1.1 | Tela de título. |
+| Modern Combat 4 2.0.0 | **"Toque a tela para continuar"**, tela inteira. Antes ficava no splash com zoom de 1,5x. Os dados baixados (~1 GB, servidor desativado) não estão no pacote. |
+| Batman TDKR 1.1.6 (repacote "Rs gaming") | Os dados vão em `android/data/<pkg>/external/files`; em `files` o jogo cai num ponteiro nulo. Na pasta certa ele roda e troca quadros a 60 fps, mas o quadro sai todo preto: o motor fica numa cena sem textura nova. O APK traz um SDK de terceiros injetado (`sdk.byfen.com`). Ficou parado. |
+| Spider-Man 2 / Gangstar Vegas | Bloqueados pela licença da Play (LVL) e pela exigência de conta Google. **Não foram contornados**: o Tessella não remove licença, DRM nem trava de conta. |
+
+### Recursos novos de jogo (validados no Odin)
+
+| Recurso | Resultado |
+|---|---|
+| Proporção 21:9 / 32:9 | Ravensword em 21:9: tela virtual de 1120x480, jogo inteiro em widescreen com faixas no painel 16:9. |
+| MSAA forçado | Caminho nativo: STK ("4 amostras forçadas"). Caminho Java (`bedfad9`/`cb56698`): Mindustry e HyperRogue. O Ravensword (Unity 4) escolhe a configuração por outro caminho e fica sem MSAA. Jogos canvas 2D (Vingadores) não usam GL. |
+| Anisotrópico | STK 16x (driver até 16), via `glSamplerParameter*`. |
+| Destravar FPS | Só age quando o jogo pede `eglSwapInterval` acima de 1; nenhum dos jogos de teste pede. |
+| Cheats de memória | Painel abre sobre o Mindustry. "Desconhecido" cobre 507 MB graváveis (132,9 M posições) e "Mudou" refina a 37.953, sem crash. |
+| Aparelho informado ao jogo | `Build.*` e `ro.product.*` trocados (log `GT-I9300`). Opcional, sem padrão. |
+
+Extras de depuração para repetir esses testes (só no build debug, junto de
+`--es launch <pkg>`): `--es aspect era|panel|21:9|32:9|default`, `--es fps on|off`,
+`--ei msaa 0|2|4`, `--ei aniso 0|4|8|16`, `--es network on|off`, `--ez cheats true`.
+
+### Correções do container que valem para muitos jogos (esta rodada)
+
+- `bedfad9`: `WindowManager.getDefaultDisplay()` é reescrito no dex para devolver a
+  tela virtual, e `getRealSize` também devolve o tamanho virtual. A subclasse de
+  `WindowManagerImpl` usada antes dá `VerifyError` (a classe é final nas versões
+  atuais), então todo jogo media o painel.
+- `8256205`: `glDrawRangeElements` e `glGetUniformBlockIndex` faltavam e eram no-op;
+  uploads BGRA têm tamanho correto e são convertidos para RGBA, porque o Adreno 740
+  rejeita BGRA em ES3.
+- `5f68259`: `ANativeWindow_getFormat`. Agora nenhum dos 15 jogos de teste importa uma
+  função sem implementação.
+- `eb9b331`: recursos do classpath (Mindustry), notificações com ícone do jogo e
+  broadcasts endereçados ao pacote do jogo (Luanti saía do "Carregando…").
+
 ## Commits (a partir de `794257a`, armbat 0.2.1)
 
 Lista completa: `git log --oneline 794257a..HEAD`.
@@ -193,6 +251,16 @@ Nada foi enviado ao GitHub (`git push` não foi executado).
     reposto junto com `accelerometer_rotation=1`, porque um anula o outro. Ficaram os
     valores de `settings` originais (`accelerometer_rotation=1`, `user_rotation=1`) e a
     tela segue em paisagem.
+
+15. **Luanti:** o texto do menu não aparece. As páginas de glifos chegam à GPU com
+    conteúdo, então o problema está no desenho. Ainda não foi achado.
+16. **DCSS:** o `main` do jogo cai num endereço inválido logo após iniciar e sai com
+    código 0, nos dois motores. Os registradores do aviso de falha não são confiáveis
+    (lr=0x412), então a investigação precisa de trace.
+17. **Batman TDKR (repacote):** quadro preto. Ver a tabela da Gameloft acima.
+18. **`GuestWindowManager`:** a subclasse dá `VerifyError` em toda sessão e cai no
+    gerenciador do host. A tela virtual agora chega por reescrita de dex, mas o aviso
+    no log continua.
 
 ## Limpeza feita
 
