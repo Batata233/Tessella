@@ -136,7 +136,9 @@ open class GuestService : Service() {
 
     companion object {
         private const val CHANNEL = "guest"
-        private const val ID = 1
+        // Not 1: guests post their own notifications with small ids, and one
+        // with this id would replace the container's foreground notification.
+        private const val ID = 0x7E55E11A
         private const val CLOSE_REQUEST = 1
         private const val EXTRA_HOST = "host"
 

@@ -126,16 +126,36 @@ class GuestLauncher(private val host: Activity) {
             return super.loadClass(name, resolve)
         }
 
-        override fun findResource(name: String): URL? {
-            if (name.startsWith("assets/")) {
-                val present = runCatching {
-                    ZipFile(apkPath).use { it.getEntry(name) != null }
-                }.getOrDefault(false)
-                if (present) {
-                    return URL("jar:$archive!/$name")
+        /**
+         * Every file entry of the archive, read once. Class-path resources are
+         * not only under assets/: a Java engine packed as a jar (libGDX and
+         * Arc, Mindustry's) keeps shaders and data at the archive's root, as
+         * any jar does, and reads them through this loader.
+         */
+        private val entries: Set<String> by lazy {
+            runCatching {
+                ZipFile(apkPath).use { zip ->
+                    zip.entries().asSequence()
+                        .filter { !it.isDirectory && !it.name.endsWith(".dex") }
+                        .map { it.name }
+                        .toHashSet()
                 }
+            }.getOrDefault(emptySet())
+        }
+
+        override fun findResource(name: String): URL? {
+            val entry = name.removePrefix("/")
+            if (entry in entries) {
+                return URL("jar:$archive!/$entry")
             }
             return super.findResource(name)
+        }
+
+        override fun findResources(name: String): java.util.Enumeration<URL> {
+            val own = findResource(name) ?: return super.findResources(name)
+            val all = mutableListOf(own)
+            super.findResources(name).asSequence().filterTo(all) { it != own }
+            return java.util.Collections.enumeration(all)
         }
 
         /**
@@ -736,6 +756,35 @@ class GuestLauncher(private val host: Activity) {
             }
             return super.registerReceiver(receiver, filter, flags or RECEIVER_EXPORTED)
         }
+
+        /**
+         * A broadcast an archive addresses to itself (setPackage with its own
+         * name, the usual way to reach a NOT_EXPORTED receiver) names a package
+         * the platform does not have, and nobody receives it. Its receivers
+         * were registered by this process under the container's package, so the
+         * address is rewritten to that. Luanti's unzip service reports the end
+         * of the first-run extraction that way; without this its loading screen
+         * never ends.
+         */
+        private fun addressed(intent: Intent): Intent {
+            val own = intent.`package` == guestPackage ||
+                intent.component?.packageName == guestPackage
+            if (!own) return intent
+            val copy = Intent(intent)
+            if (copy.`package` == guestPackage) copy.setPackage(baseContext.packageName)
+            copy.component?.let {
+                copy.component = android.content.ComponentName(baseContext.packageName, it.className)
+            }
+            return copy
+        }
+
+        override fun sendBroadcast(intent: Intent) = super.sendBroadcast(addressed(intent))
+
+        override fun sendBroadcast(intent: Intent, receiverPermission: String?) =
+            super.sendBroadcast(addressed(intent), receiverPermission)
+
+        override fun sendOrderedBroadcast(intent: Intent, receiverPermission: String?) =
+            super.sendOrderedBroadcast(addressed(intent), receiverPermission)
 
         override fun getTheme(): Resources.Theme {
             var current = guestTheme
@@ -1610,6 +1659,9 @@ class GuestLauncher(private val host: Activity) {
      * platform would have started it on (see loadArchive below).
      */
     private fun start(prepared: Prepared) {
+        // The guest's notifications carry icons of its own package; they are
+        // drawn into bitmaps before they reach the system (GuestNotifications).
+        GuestNotifications.install(host, prepared.resources, prepared.packageName)
         // The archive's own network switch. The guest's sockets are answered by
         // the container, so the choice has to be in place before the kernel is
         // built, not when the first request arrives.
