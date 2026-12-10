@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "armbat"
+rootProject.name = "Tessella"
 include(":app")

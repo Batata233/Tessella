@@ -30,7 +30,7 @@ import androidx.core.net.toUri
 object GuestStorage {
 
     /** The folder under the shared storage root. */
-    private const val FOLDER = "armbat"
+    private const val FOLDER = "Tessella"
 
     /** Shared storage root, e.g. /storage/emulated/0. */
     @Suppress("DEPRECATION")
