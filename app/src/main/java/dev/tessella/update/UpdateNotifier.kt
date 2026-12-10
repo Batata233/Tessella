@@ -41,7 +41,7 @@ object UpdateNotifier {
             ?.let { (it as? Changelog.Block.Bullet)?.text ?: (it as Changelog.Block.Paragraph).text }
             .orEmpty()
         val notification = android.app.Notification.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.drawable.ic_tessella_monochrome)
             .setContentTitle(context.getString(R.string.update_notification_title, update.version))
             .setContentText(summary.ifEmpty { context.getString(R.string.update_notification_text) })
             .setContentIntent(open)

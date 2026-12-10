@@ -2196,7 +2196,7 @@ private fun AppMark() {
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            painter = painterResource(R.drawable.ic_launcher_foreground_ny),
+            painter = painterResource(R.drawable.ic_tessella_foreground),
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
         )
