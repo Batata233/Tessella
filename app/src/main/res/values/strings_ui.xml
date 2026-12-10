@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Interface do Tessella (biblioteca, página do jogo, configurações, assistente): inglês. -->
+<resources>
+    <!-- Geral -->
+    <string name="ui_back">Back</string>
+    <string name="ui_close">Close</string>
+    <string name="ui_dismiss">Dismiss</string>
+    <string name="ui_refresh">Refresh</string>
+    <string name="ui_options">Options</string>
+    <string name="ui_play">Play</string>
+    <string name="ui_ellipsis">…</string>
+    <string name="ui_more_items">+%1$d more</string>
+    <string name="ui_seconds">%1$s s</string>
+    <string name="ui_resolution_size">%1$d × %2$d</string>
+    <string name="ui_refresh_hz">%1$d Hz</string>
+    <string name="ui_abi_count">%1$s · %2$d</string>
+    <string name="ui_data_target_for">%1$s · %2$s</string>
+
+    <!-- Botões do controle (dicas) -->
+    <string name="ui_button_a">A</string>
+    <string name="ui_button_x">X</string>
+    <string name="ui_button_y">Y</string>
+    <string name="ui_button_lr">LR</string>
+    <string name="ui_hint_section">Switch section</string>
+    <string name="ui_hint_language">Switch language</string>
+    <string name="ui_hint_step">Switch step</string>
+
+    <!-- Idiomas (cada um no próprio idioma) -->
+    <string name="ui_lang_en">English</string>
+    <string name="ui_lang_pt">Português</string>
+    <string name="ui_lang_pt_br">Português (Brasil)</string>
+    <string name="ui_lang_es">Español</string>
+
+    <!-- Biblioteca -->
+    <plurals name="ui_game_count">
+        <item quantity="one">%d game</item>
+        <item quantity="other">%d games</item>
+    </plurals>
+    <string name="ui_add_apk">Add game</string>
+    <string name="ui_add_data">Add game data</string>
+    <string name="ui_importing">Importing…</string>
+    <string name="ui_library_empty_title">Your library is empty</string>
+    <string name="ui_library_empty_body">Add a 32-bit ARM game (APK) to start. Expansion files (OBB) and data archives (ZIP) go in with “Add game data”.</string>
+    <string name="ui_search_empty">No game matches</string>
+    <string name="ui_search_clear">Clear search</string>
+    <string name="ui_storage_grant">Grant access</string>
+    <string name="ui_game_page">Game page</string>
+    <string name="ui_game_settings">Game settings</string>
+    <string name="ui_game_settings_desc">Resolution, refresh rate, network and more</string>
+    <string name="ui_update_version">Version %1$s</string>
+    <string name="ui_update_view">View</string>
+
+    <!-- Modos de execução -->
+    <string name="ui_mode_short_jit">JIT</string>
+    <string name="ui_mode_short_static">Static</string>
+    <string name="ui_mode_short_hybrid">Hybrid</string>
+    <string name="ui_mode_jit">Dynamic JIT</string>
+    <string name="ui_mode_static">Static recompilation</string>
+    <string name="ui_mode_hybrid">Hybrid</string>
+    <string name="ui_mode_jit_desc">Translates code the first time it runs. Most compatible.</string>
+    <string name="ui_mode_static_desc">Maps the game and translates its code before it runs; anything missed falls back to JIT.</string>
+    <string name="ui_mode_hybrid_desc">Pre-translates what ran in earlier sessions and learns a bit more every time.</string>
+    <string name="ui_mode_global">Use the default</string>
+    <string name="ui_mode_global_desc">Follows the setting for every game: %1$s</string>
+
+    <!-- Página do jogo -->
+    <string name="ui_section_game">Game</string>
+    <string name="ui_section_mode">Execution mode</string>
+    <string name="ui_section_map">Map game</string>
+    <string name="ui_section_mods">Mods</string>
+    <string name="ui_section_session">Last session</string>
+    <string name="ui_section_details">Details</string>
+    <string name="ui_map_desc">Analyzes the game’s libraries and assets to find its code ahead of time. Static and hybrid modes use the map.</string>
+    <string name="ui_map_action">Map game</string>
+    <string name="ui_map_again">Map again</string>
+    <string name="ui_map_running">Mapping… this can take a while for large games.</string>
+    <string name="ui_map_last">Last mapped: %1$s</string>
+    <string name="ui_map_never">Not mapped yet.</string>
+    <string name="ui_map_failed">Mapping failed: %1$s</string>
+    <string name="ui_map_engine">Engine</string>
+    <string name="ui_map_engine_unknown">Not identified</string>
+    <string name="ui_map_libraries">Libraries</string>
+    <string name="ui_map_functions">Functions</string>
+    <string name="ui_map_entries">Code entries</string>
+    <string name="ui_map_assets">Assets</string>
+    <string name="ui_map_time">Time</string>
+    <plurals name="ui_map_warnings">
+        <item quantity="one">%d warning in the log</item>
+        <item quantity="other">%d warnings in the log</item>
+    </plurals>
+    <string name="ui_mods_empty">No mods installed for this game.</string>
+    <string name="ui_mods_order">Load order: the last mod wins when two change the same file.</string>
+    <string name="ui_mods_folder">Folder: %1$s</string>
+    <string name="ui_move_up">Move up</string>
+    <string name="ui_move_down">Move down</string>
+    <string name="ui_session_recorded">Recorded %1$s</string>
+    <string name="ui_session_mode">Mode</string>
+    <string name="ui_session_precompiled">Pre-translated blocks</string>
+    <string name="ui_session_fallback">JIT fallback blocks</string>
+    <string name="ui_session_coverage">Coverage</string>
+    <string name="ui_session_precompile_time">Pre-translation time</string>
+    <string name="ui_session_overlay">Mod files</string>
+    <string name="ui_session_redirects">Redirects</string>
+    <string name="ui_session_patches">Patches applied</string>
+    <string name="ui_sdk">SDK</string>
+    <string name="ui_sdk_value">min %1$d · target %2$d</string>
+    <string name="ui_gl_api">OpenGL ES</string>
+
+    <!-- Controles -->
+    <string name="ui_controls">Controls</string>
+    <string name="ui_controls_game_desc">Button mapping for this game</string>
+    <string name="ui_controls_desc">Map your controller’s buttons for every game, or per game from its page.</string>
+    <string name="ui_controls_configure">Configure controls</string>
+    <string name="ui_controls_global_desc">Default mapping for all games</string>
+    <string name="ui_controls_all_games">All games</string>
+    <string name="ui_controls_mapping">Button mapping</string>
+    <string name="ui_controls_pending">Controller mapping is on its way in an upcoming update. Your controller already works in games as-is; you can check every button below.</string>
+    <string name="ui_ctest_title">Controller test</string>
+    <string name="ui_ctest_focus">Select this panel, then press any button. START leaves the test.</string>
+    <string name="ui_ctest_active">Testing: every button is captured. Press START to leave.</string>
+    <string name="ui_ctest_left_stick">Left stick</string>
+    <string name="ui_ctest_right_stick">Right stick</string>
+    <string name="ui_ctest_left_trigger">Left trigger</string>
+    <string name="ui_ctest_right_trigger">Right trigger</string>
+    <string name="ui_ctest_last">Last button: %1$s</string>
+    <string name="ui_ctest_device">Device: %1$s</string>
+    <string name="ui_ctest_no_device">no controller input yet</string>
+
+    <!-- Configurações -->
+    <string name="ui_settings_appearance">Appearance</string>
+    <string name="ui_settings_engine">Engine</string>
+    <string name="ui_settings_advanced">Advanced</string>
+    <string name="ui_engine_lead">How Tessella turns 32-bit ARM code into 64-bit code, by default for every game.</string>
+    <string name="ui_engine_note">Each game can override this on its own page.</string>
+    <string name="ui_language_note">The screen reloads to apply the language.</string>
+    <string name="ui_display_note">A game can override resolution and refresh rate in its own settings.</string>
+    <string name="ui_setup_again">Run setup again</string>
+    <string name="ui_setup_again_desc">Language, look, engine, storage and controller</string>
+    <string name="ui_about_version">Version %1$s</string>
+    <string name="ui_about_description">Runs 32-bit ARM Android games on 64-bit devices, with dynamic and ahead-of-time translation.</string>
+    <string name="ui_about_repo">Tessella on GitHub</string>
+    <string name="ui_about_upstream">armbat (the original project)</string>
+    <string name="ui_about_credits">Credits</string>
+    <string name="ui_about_credits_body">Tessella is a fork of armbat by dima-xd, licensed under Apache-2.0. ARM translation by Dynarmic (0BSD). Full notices in the NOTICE file of the repository.</string>
+
+    <!-- Assistente -->
+    <string name="ui_ob_step">Step %1$d of %2$d</string>
+    <string name="ui_ob_back">Back</string>
+    <string name="ui_ob_next">Next</string>
+    <string name="ui_ob_skip">Skip</string>
+    <string name="ui_ob_start">Start playing</string>
+    <string name="ui_ob_language_title">Welcome to Tessella</string>
+    <string name="ui_ob_language_body">Pick your language. It applies right away.</string>
+    <string name="ui_ob_look_title">Make it yours</string>
+    <string name="ui_ob_look_body">Choose a style, colors and a wallpaper. The whole app changes as you go.</string>
+    <string name="ui_ob_engine_title">Default execution mode</string>
+    <string name="ui_ob_engine_body">How games run unless you choose otherwise on a game’s page. Dynamic JIT is the safe start.</string>
+    <string name="ui_ob_storage_title">Storage</string>
+    <string name="ui_ob_storage_body">Games, their data and mods live in the Tessella folder on shared storage, which needs “All files access”.</string>
+    <string name="ui_ob_storage_granted">Access granted</string>
+    <string name="ui_ob_storage_missing">Access not granted yet</string>
+    <string name="ui_ob_storage_folders">Tessella folders</string>
+    <string name="ui_ob_controller_title">Controller check</string>
+    <string name="ui_ob_controller_body">Press buttons and move the sticks to see them respond.</string>
+    <string name="ui_ob_done_title">All set</string>
+    <string name="ui_ob_done_body">Everything here can be changed later in Settings.</string>
+    <string name="ui_ob_done_hint">Add your first game from the library with the + button.</string>
+</resources>
