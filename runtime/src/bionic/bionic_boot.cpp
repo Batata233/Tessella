@@ -12,6 +12,7 @@
 #include <sys/random.h>
 
 #include "armbat/a32_machine.h"
+#include "armbat/guest_signal.h"
 #include "armbat/guest_arena.h"
 #include "armbat/guest_cpu.h"
 
@@ -312,6 +313,9 @@ bool BionicBoot::Boot(std::string* error) {
                   &linker_entry, &linker_phdr, &linker_phnum, &local)) {
         return fail("linker: " + local);
     }
+    // Tessella: the linker installs debuggerd's crash reporter for every fatal
+    // signal; a signal whose only handler is that one is not taken by the guest.
+    SetGuestCrashReporterRange(kLinkerBase, kBootBase);
     std::uint32_t boot_entry = 0;
     std::uint32_t boot_phdr = 0;
     std::uint32_t boot_phnum = 0;

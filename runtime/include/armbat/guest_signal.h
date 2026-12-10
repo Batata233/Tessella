@@ -55,7 +55,17 @@ void DeliverGuestSignals(A32Machine& machine);
 // faulted, i.e. after the JIT stopped on the fault. Returns true when the guest
 // took the fault and the register file now holds where to continue; false means
 // nobody took it and the caller reports the fault and ends the run.
-bool DeliverGuestFault(A32Machine& machine, std::uint32_t address);
+bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal = 11);
+
+// Tessella: whether `signal`, raised synchronously by the CPU, has a guest
+// handler that expects to see it. The linker's debuggerd handler does not
+// count: it exists to report a crash, and running it on an instruction the
+// guest never meant to recover from only buries the report.
+bool GuestTakesSignal(int signal);
+
+// The guest addresses of the linker image, whose crash reporter is installed
+// for every fatal signal at boot.
+void SetGuestCrashReporterRange(std::uint32_t begin, std::uint32_t end);
 
 // Queues `signal` on the guest thread `tid` and interrupts it. `tid` is a host
 // thread id, which is what the guest's clone() returned. Returns false when no

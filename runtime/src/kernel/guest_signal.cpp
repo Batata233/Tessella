@@ -312,19 +312,56 @@ void DeliverGuestSignals(A32Machine& machine) {
         }
         machine.SetBlockedSignals(during);
         machine.CallNestedPreservingRegisters(action.handler, arguments);
+        if (machine.TakeNestedEscape()) {
+            // The handler left through siglongjmp: see DeliverGuestFault.
+            ReleaseFrame(frame);
+            return;
+        }
         machine.SetBlockedSignals(previous);
         ReleaseFrame(frame);
     }
 }
 
-bool DeliverGuestFault(A32Machine& machine, std::uint32_t address) {
+namespace {
+std::atomic<std::uint32_t> g_reporter_begin{0};
+std::atomic<std::uint32_t> g_reporter_end{0};
+}  // namespace
+
+void SetGuestCrashReporterRange(std::uint32_t begin, std::uint32_t end) {
+    g_reporter_begin.store(begin, std::memory_order_relaxed);
+    g_reporter_end.store(end, std::memory_order_relaxed);
+}
+
+bool GuestTakesSignal(int signal) {
+    if (signal <= 0 || signal >= 65) {
+        return false;
+    }
+    std::uint32_t handler = 0;
+    {
+        const std::lock_guard lock(g_actions_mutex);
+        handler = g_actions[signal].handler;
+    }
+    if (handler == kSigDfl || handler == kSigIgn) {
+        return false;
+    }
+    const std::uint32_t begin = g_reporter_begin.load(std::memory_order_relaxed);
+    const std::uint32_t end = g_reporter_end.load(std::memory_order_relaxed);
+    return !(handler >= begin && handler < end);
+}
+
+bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {
     // A guest access the arena could not serve: how long the guest's own handler
     // runs on it is part of the timeline, not an invisible detour.
     ARMBAT_ZONE("guest.fault");
     // One fault at a time on this thread: a handler that faults again is a guest
     // that cannot recover, and running a second handler on top of the first one
     // would only bury the first fault.
-    static thread_local int depth = 0;
+    // Tessella: the stack pointers the running deliveries interrupted. A fault
+    // below the innermost one is inside its handler; one above it means that
+    // handler left through siglongjmp and the guest is running its own code
+    // again, so the fault is a new one (OpenSSL probes one instruction after
+    // another, each under its own sigsetjmp).
+    static thread_local std::vector<std::uint32_t> active;
     // Linux retries a fault whose handler returned to the faulting instruction,
     // forever and without a count: a runtime that turns faults into exceptions
     // does it by design, and a null check inside a loop is ordinary code, not a
@@ -336,13 +373,17 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address) {
     static thread_local std::uint32_t retry_lr = 0;
     static thread_local int retries = 0;
 
-    if (depth != 0 || !g_ready.load(std::memory_order_acquire) || g_arena == nullptr) {
+    if (!g_ready.load(std::memory_order_acquire) || g_arena == nullptr) {
         return false;
     }
+    if (!active.empty() && machine.Reg(13) < active.back()) {
+        return false;
+    }
+    const std::uint32_t signo = static_cast<std::uint32_t>(signal);
     Action action;
     {
         const std::lock_guard lock(g_actions_mutex);
-        action = g_actions[kSiSegv];
+        action = g_actions[signo];
     }
     if (action.handler == kSigDfl || action.handler == kSigIgn) {
         return false;
@@ -364,8 +405,9 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address) {
     // A page that exists but refuses the access is SEGV_ACCERR on a device, and
     // a handler that distinguishes the two reads si_code for it.
     std::uint32_t* const info = reinterpret_cast<std::uint32_t*>(g_arena->Ptr(frame));
-    info[0] = kSiSegv;
-    info[2] = g_arena->IsMapped(address, 1) ? kSegvAccerr : kSegvMaperr;
+    info[0] = signo;
+    // SIGILL: ILL_ILLOPC with si_addr on the instruction.
+    info[2] = signo == kSiSegv ? (g_arena->IsMapped(address, 1) ? kSegvAccerr : kSegvMaperr) : 1u;
     info[3] = address;
 
     std::uint32_t* const context =
@@ -377,7 +419,7 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address) {
     const std::uint32_t interrupted_cpsr = machine.Cpsr();
     WriteSigcontext(*g_arena, ucontext, interrupted, interrupted_cpsr, address);
 
-    std::vector<std::uint32_t> arguments{kSiSegv};
+    std::vector<std::uint32_t> arguments{signo};
     if ((action.flags & kSaSiginfo) != 0) {
         arguments.push_back(frame);
         arguments.push_back(ucontext);
@@ -390,12 +432,18 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address) {
     const std::uint64_t previous = machine.BlockedSignals();
     std::uint64_t during = previous | action.mask;
     if ((action.flags & kSaNodefer) == 0) {
-        during |= 1ull << (kSiSegv - 1);
+        during |= 1ull << (signo - 1);
     }
     machine.SetBlockedSignals(during);
-    depth = 1;
+    active.push_back(interrupted[13]);
     machine.CallNestedPreservingRegisters(action.handler, arguments);
-    depth = 0;
+    active.pop_back();
+    if (machine.TakeNestedEscape()) {
+        // siglongjmp put the mask it saved back itself, and the code it
+        // returned to has already finished; the register file says where.
+        ReleaseFrame(frame);
+        return true;
+    }
     machine.SetBlockedSignals(previous);
 
     // The handler ran with the interrupted file saved and restored around it, so
@@ -406,9 +454,9 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address) {
     if (!logged) {
         logged = true;
         ARMBAT_LOG_INFO("Armbat",
-                        "fault: sigsegv at 0x%08x taken by the guest, pc=%s lr=%s "
+                        "fault: signal %u at 0x%08x taken by the guest, pc=%s lr=%s "
                         "r0=0x%08x r1=0x%08x r2=0x%08x r3=0x%08x sp=0x%08x",
-                        address, armbat::DescribeGuestAddress(interrupted[15]).c_str(),
+                        signo, address, armbat::DescribeGuestAddress(interrupted[15]).c_str(),
                         armbat::DescribeGuestAddress(interrupted[14]).c_str(), interrupted[0],
                         interrupted[1], interrupted[2], interrupted[3], interrupted[13]);
     }

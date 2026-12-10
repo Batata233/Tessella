@@ -384,6 +384,23 @@ public:
     }
 
     void ExceptionRaised(VAddr pc, Dynarmic::A32::Exception exception) override {
+        // Tessella: on a device an undefined instruction raises SIGILL, and
+        // code that probes the CPU catches it: OpenSSL's armcap runs NEON,
+        // AES, SHA and PMULL instructions under sigsetjmp. Ending the run there
+        // left the probe -- and the dlopen it runs inside, with the linker's
+        // lock held -- unfinished, and the next dlopen on another thread
+        // waited for that lock forever.
+        if (exception == Dynarmic::A32::Exception::UndefinedInstruction && machine != nullptr &&
+            jit_ != nullptr && GuestTakesSignal(4)) {
+            static std::atomic<int> logged{0};
+            if (logged.fetch_add(1, std::memory_order_relaxed) < 4) {
+                ARMBAT_LOG_INFO("Armbat", "sigill: %s handed to the guest handler",
+                                DescribeGuestAddress(pc).c_str());
+            }
+            machine->NoteIllegalInstruction(pc);
+            jit_->HaltExecution(Dynarmic::HaltReason::MemoryAbort);
+            return;
+        }
         std::uint32_t word = 0;
         if (machine != nullptr) {
             (void)machine->ReadGuestWord(pc, &word);
@@ -836,9 +853,16 @@ struct A32Machine::Impl {
         std::uint32_t size = 0;
         bool write = false;
         bool pending = false;
+        int signal = 11;  // SIGSEGV, or SIGILL for an undefined instruction
     };
+    bool nested_escaped = false;
 
     static std::string DescribeFault(const Fault& failed) {
+        if (failed.signal == 4) {
+            char text[64];
+            std::snprintf(text, sizeof(text), "undefined instruction at 0x%08x", failed.address);
+            return text;
+        }
         char address[16];
         std::snprintf(address, sizeof(address), "0x%08x", failed.address);
         return std::string(failed.write ? "write of " : "read of ") +
@@ -934,8 +958,13 @@ struct A32Machine::Impl {
                 // The run stopped on the faulting instruction and not at the
                 // end of its block, so the context the handler is given is the
                 // one the guest would have seen.
+                if (fault.pending && fault.signal == 4) {
+                    // The exception left r15 past the instruction; the
+                    // handler's context names the instruction itself.
+                    target.Regs()[15] = fault.address;
+                }
                 if (owner != nullptr && fault.pending && delivered < 4096 &&
-                    DeliverGuestFault(*owner, fault.address)) {
+                    DeliverGuestFault(*owner, fault.address, fault.signal)) {
                     fault.pending = false;
                     ++delivered;
                     continue;
@@ -1178,6 +1207,7 @@ void A32Machine::NoteMemoryFault(std::uint32_t address, std::uint32_t size, bool
     impl_->fault.address = address;
     impl_->fault.size = size;
     impl_->fault.write = write;
+    impl_->fault.signal = 11;
     impl_->fault.pending = true;
 }
 
@@ -1186,6 +1216,23 @@ bool A32Machine::HasMemoryFault() const { return impl_->fault.pending; }
 std::uint32_t A32Machine::MemoryFaultAddress() const { return impl_->fault.address; }
 
 void A32Machine::ClearMemoryFault() { impl_->fault.pending = false; }
+
+void A32Machine::NoteIllegalInstruction(std::uint32_t pc) {
+    if (impl_->fault.pending) {
+        return;
+    }
+    impl_->fault.address = pc;
+    impl_->fault.size = 0;
+    impl_->fault.write = false;
+    impl_->fault.signal = 4;
+    impl_->fault.pending = true;
+}
+
+bool A32Machine::TakeNestedEscape() {
+    const bool escaped = impl_->nested_escaped;
+    impl_->nested_escaped = false;
+    return escaped;
+}
 
 std::uint32_t A32Machine::Cpsr() const {
     Dynarmic::A32::Jit* const jit = impl_->active_jit.load(std::memory_order_acquire);
@@ -1286,6 +1333,22 @@ std::uint32_t A32Machine::CallNestedPreservingRegisters(
     nested.ClearHalt(HaltReason::UserDefined1);
     nested.ClearHalt(HaltReason::UserDefined2);
     nested.ClearHalt(HaltReason::CacheInvalidation);
+    // Tessella: a handler that left through siglongjmp never came back here.
+    // Its jump landed in a frame above the one it interrupted, and the code
+    // there ran on -- in this nested Jit -- until the outer call itself
+    // returned to the trap, with sp back above the interrupted frame.
+    // Restoring the interrupted registers would run that code a second time
+    // from the middle; the outer Jit takes the finished state instead and
+    // stops at the trap as if it had run it all.
+    if (nested.Regs()[13] > saved_regs[13] &&
+        (static_cast<std::uint32_t>(impl_->halt_reason) &
+         static_cast<std::uint32_t>(HaltReason::UserDefined3)) == 0) {
+        outer.Regs() = nested.Regs();
+        outer.Regs()[15] = impl_->return_trap & ~1u;
+        outer.SetCpsr(nested.Cpsr());
+        impl_->nested_escaped = true;
+        return result;
+    }
     // Unlike CallNested, nothing is carried back: a signal handler returns to
     // the instruction stream it interrupted, and that stream keeps its r0/r1.
     outer.Regs() = saved_regs;

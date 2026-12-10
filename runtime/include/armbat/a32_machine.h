@@ -87,6 +87,13 @@ public:
     // access. The run then stops at the faulting instruction, and the fault is
     // what the guest's own signal handler is allowed to answer first.
     void NoteMemoryFault(std::uint32_t address, std::uint32_t size, bool write);
+    // Tessella: an undefined instruction at `pc` that the guest handles itself
+    // (OpenSSL probes the CPU this way): the run stops and SIGILL is delivered.
+    void NoteIllegalInstruction(std::uint32_t pc);
+    // Tessella: true once after a CallNestedPreservingRegisters whose handler
+    // left through siglongjmp instead of returning. The interrupted code is
+    // gone then; the register file holds the end of the call it unwound into.
+    bool TakeNestedEscape();
     bool HasMemoryFault() const;
     std::uint32_t MemoryFaultAddress() const;
     void ClearMemoryFault();
