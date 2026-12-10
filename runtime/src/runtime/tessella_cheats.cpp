@@ -127,6 +127,104 @@ void SetArena(GuestArena* arena) {
     Global().arena = arena;
 }
 
+// Uma busca larga (valor desconhecido, ou 0/1, que aparecem aos milhões) não
+// cabe numa lista de endereços: ela guarda uma cópia das páginas graváveis e
+// um bit por posição ainda candidata. Os refinos comparam com a cópia e
+// apagam bits; quando sobram até kMaxCandidates, vira a lista de endereços.
+// Antes havia só a lista, e a busca parava nos primeiros 8M endereços (32 MB
+// em 4 bytes) -- o valor de um jogo grande costumava estar além.
+namespace {
+
+constexpr std::size_t kMaxSnapshotBytes = std::size_t{1} << 30;
+
+struct Snapshot {
+    std::vector<std::uint32_t> pages;   // endereço de cada página copiada
+    std::vector<std::byte> bytes;       // conteúdo, página após página
+    std::vector<std::uint64_t> alive;   // um bit por posição candidata
+    std::size_t alive_count = 0;
+    std::uint64_t page = 0;
+    bool active = false;
+};
+
+Snapshot& Snap() {
+    static Snapshot* snap = new Snapshot();
+    return *snap;
+}
+
+void DropSnapshot() {
+    Snapshot& n = Snap();
+    std::vector<std::uint32_t>().swap(n.pages);
+    std::vector<std::byte>().swap(n.bytes);
+    std::vector<std::uint64_t>().swap(n.alive);
+    n.alive_count = 0;
+    n.active = false;
+}
+
+// Com poucas posições vivas, passa para a lista (que mostra valores e
+// endereços) e libera a cópia.
+void SettleSnapshot(State& s) {
+    Snapshot& n = Snap();
+    if (!n.active || n.alive_count > kMaxCandidates) return;
+    const int bytes = Bytes(s.width);
+    const std::size_t per_page = n.page / static_cast<std::uint64_t>(bytes);
+    s.addresses.clear();
+    s.values.clear();
+    s.addresses.reserve(n.alive_count);
+    s.values.reserve(n.alive_count);
+    for (std::size_t word = 0; word < n.alive.size(); ++word) {
+        std::uint64_t bits = n.alive[word];
+        while (bits != 0) {
+            const int bit = __builtin_ctzll(bits);
+            bits &= bits - 1;
+            const std::size_t index = word * 64 + static_cast<std::size_t>(bit);
+            const std::size_t page_index = index / per_page;
+            const std::size_t slot = index % per_page;
+            const std::size_t at = page_index * n.page + slot * static_cast<std::size_t>(bytes);
+            s.addresses.push_back(n.pages[page_index] + static_cast<std::uint32_t>(slot * bytes));
+            s.values.push_back(Load(n.bytes.data() + at, s.width));
+        }
+    }
+    DropSnapshot();
+}
+
+// Compara cada posição viva com a cópia (ou com `value`), apaga as que não
+// batem e atualiza a cópia com o valor atual.
+std::size_t ScanSnapshot(State& s, Compare compare, long long value) {
+    Snapshot& n = Snap();
+    const int bytes = Bytes(s.width);
+    const std::size_t per_page = n.page / static_cast<std::uint64_t>(bytes);
+    std::size_t kept = 0;
+    for (std::size_t page_index = 0; page_index < n.pages.size(); ++page_index) {
+        const std::uint32_t address = n.pages[page_index];
+        std::byte* copy = n.bytes.data() + page_index * n.page;
+        const bool live = s.arena->IsWritable(address, n.page);
+        const std::byte* now_page = live ? s.arena->Ptr(address) : nullptr;
+        for (std::size_t slot = 0; slot < per_page; ++slot) {
+            const std::size_t index = page_index * per_page + slot;
+            std::uint64_t& word = n.alive[index / 64];
+            const std::uint64_t mask = std::uint64_t{1} << (index % 64);
+            if ((word & mask) == 0) continue;
+            const std::size_t off = slot * static_cast<std::size_t>(bytes);
+            if (now_page == nullptr) {
+                word &= ~mask;
+                continue;
+            }
+            const long long before = Load(copy + off, s.width);
+            const long long now = Load(now_page + off, s.width);
+            if (!Matches(compare, now, before, value)) {
+                word &= ~mask;
+                continue;
+            }
+            ++kept;
+        }
+        if (now_page != nullptr) std::memcpy(copy, now_page, n.page);
+    }
+    n.alive_count = kept;
+    return kept;
+}
+
+}  // namespace
+
 long long Search(int width, Compare compare, long long value) {
     State& s = Global();
     std::lock_guard lock(s.mutex);
@@ -134,36 +232,57 @@ long long Search(int width, Compare compare, long long value) {
     s.width = (width == 1 || width == 2 || width == 8) ? width : 4;
     s.addresses.clear();
     s.values.clear();
-    const int bytes = Bytes(s.width);
-    const std::uint64_t page = s.arena->PageBytes();
+    s.addresses.shrink_to_fit();
+    s.values.shrink_to_fit();
+    DropSnapshot();
+    Snapshot& n = Snap();
+    n.page = s.arena->PageBytes();
+    // Só páginas de dados: código e somente-leitura não guardam estado.
     for (const auto& [start, length] : s.arena->MappedRanges()) {
         const std::uint64_t end = start + length;
-        for (std::uint64_t p = start; p < end; p += page) {
+        for (std::uint64_t p = start; p < end; p += n.page) {
             const auto page_addr = static_cast<std::uint32_t>(p);
-            // Só páginas de dados: código e somente-leitura não guardam estado.
-            if (!s.arena->IsWritable(page_addr, page)) continue;
-            const std::byte* base = s.arena->Ptr(page_addr);
-            for (std::uint64_t off = 0; off + bytes <= page; off += bytes) {
-                const long long now = Load(base + off, s.width);
-                if (!Matches(compare, now, now, value)) continue;
-                if (s.addresses.size() >= kMaxCandidates) {
-                    ARMBAT_LOG_INFO("Tessella", "cheats: limite de %zu candidatos", kMaxCandidates);
-                    return static_cast<long long>(s.addresses.size());
-                }
-                s.addresses.push_back(page_addr + static_cast<std::uint32_t>(off));
-                s.values.push_back(now);
-            }
+            if (s.arena->IsWritable(page_addr, n.page)) n.pages.push_back(page_addr);
         }
     }
-    ARMBAT_LOG_INFO("Tessella", "cheats: busca w=%d modo=%d valor=%lld -> %zu", s.width,
-                    static_cast<int>(compare), value, s.addresses.size());
-    return static_cast<long long>(s.addresses.size());
+    std::size_t total = n.pages.size() * n.page;
+    if (total > kMaxSnapshotBytes) {
+        ARMBAT_LOG_INFO("Tessella", "cheats: %zu MB graváveis; buscando nos primeiros %zu MB",
+                        total >> 20, kMaxSnapshotBytes >> 20);
+        n.pages.resize(kMaxSnapshotBytes / n.page);
+        total = n.pages.size() * n.page;
+    }
+    const int bytes = Bytes(s.width);
+    const std::size_t slots = total / static_cast<std::size_t>(bytes);
+    n.bytes.resize(total);
+    n.alive.assign((slots + 63) / 64, ~std::uint64_t{0});
+    if (slots % 64 != 0) n.alive.back() = (std::uint64_t{1} << (slots % 64)) - 1;
+    for (std::size_t i = 0; i < n.pages.size(); ++i) {
+        std::memcpy(n.bytes.data() + i * n.page, s.arena->Ptr(n.pages[i]), n.page);
+    }
+    n.alive_count = slots;
+    n.active = true;
+    // A cópia acabou de ser tirada: "igual a" filtra por valor; desconhecido
+    // mantém tudo.
+    if (compare != Compare::kUnknown) ScanSnapshot(s, compare, value);
+    SettleSnapshot(s);
+    const std::size_t count = n.active ? n.alive_count : s.addresses.size();
+    ARMBAT_LOG_INFO("Tessella", "cheats: busca w=%d modo=%d valor=%lld -> %zu (%zu MB)", s.width,
+                    static_cast<int>(compare), value, count, total >> 20);
+    return static_cast<long long>(count);
 }
 
 long long Refine(Compare compare, long long value) {
     State& s = Global();
     std::lock_guard lock(s.mutex);
     if (s.arena == nullptr) return -1;
+    if (Snap().active) {
+        const std::size_t kept = ScanSnapshot(s, compare, value);
+        SettleSnapshot(s);
+        ARMBAT_LOG_INFO("Tessella", "cheats: refino modo=%d valor=%lld -> %zu", static_cast<int>(compare),
+                        value, kept);
+        return static_cast<long long>(kept);
+    }
     const int bytes = Bytes(s.width);
     std::size_t kept = 0;
     for (std::size_t i = 0; i < s.addresses.size(); ++i) {
@@ -189,10 +308,12 @@ void Reset() {
     std::lock_guard lock(s.mutex);
     std::vector<std::uint32_t>().swap(s.addresses);
     std::vector<long long>().swap(s.values);
+    DropSnapshot();
 }
 
 long long Count() {
     std::lock_guard lock(Global().mutex);
+    if (Snap().active) return static_cast<long long>(Snap().alive_count);
     return static_cast<long long>(Global().addresses.size());
 }
 

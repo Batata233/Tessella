@@ -31,7 +31,8 @@ enum class Compare : int {
 void SetArena(GuestArena* arena);
 
 // Nova busca. `width` em bytes (1, 2 ou 4; 8 = float de 4 bytes). Devolve o
-// número de candidatos (limitado a kMaxCandidates; -1 sem arena).
+// número de candidatos (-1 sem arena). Acima de kMaxCandidates a busca
+// guarda uma cópia da memória gravável e só lista endereços depois de refinos.
 long long Search(int width, Compare compare, long long value);
 
 // Refina os candidatos atuais. Devolve quantos sobraram.
