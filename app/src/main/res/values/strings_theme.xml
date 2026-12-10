@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aparência do Tessella: tema, papéis de parede e seletores (inglês, padrão). -->
+<resources>
+    <string name="theme_title">Appearance</string>
+    <string name="theme_preview">Live preview</string>
+    <string name="theme_reset">Restore defaults</string>
+
+    <string name="theme_section_style">Visual style</string>
+    <string name="theme_style_liquid">Liquid Glass</string>
+    <string name="theme_style_liquid_desc">Clear glass that refracts the wallpaper</string>
+    <string name="theme_style_frosted">Frosted Glass</string>
+    <string name="theme_style_frosted_desc">Dense frosted glass, easiest to read</string>
+    <string name="theme_style_synthwave">Synthwave</string>
+    <string name="theme_style_synthwave_desc">Dark panels with neon edges in two colors</string>
+
+    <string name="theme_section_colors">Colors</string>
+    <string name="theme_accent">Accent color</string>
+    <string name="theme_synth_primary">Primary neon</string>
+    <string name="theme_synth_secondary">Secondary neon</string>
+    <string name="theme_synth_pairs">Curated pairs</string>
+    <string name="theme_custom_color">Custom color</string>
+
+    <string name="theme_section_glass">Glass and light</string>
+    <string name="theme_glass_opacity">Glass opacity</string>
+    <string name="theme_glow_intensity">Glow intensity</string>
+    <string name="theme_blur">Background blur</string>
+    <string name="theme_blur_desc">Blurs the wallpaper behind panels in real time</string>
+    <string name="theme_percent">%1$d%%</string>
+
+    <string name="theme_section_wallpaper">Wallpaper</string>
+    <string name="theme_animate_wallpaper">Animated wallpaper</string>
+    <string name="theme_animate_wallpaper_desc">Motion pauses on its own in battery saver</string>
+    <string name="theme_badge_dynamic">Dynamic</string>
+    <string name="theme_badge_static">Static</string>
+    <string name="theme_selected">Selected</string>
+
+    <string name="theme_preview_title" translatable="false">Tessella</string>
+    <string name="theme_preview_body">Text on glass stays readable over every wallpaper.</string>
+    <string name="theme_preview_action">Play</string>
+    <string name="theme_preview_focused">Focused</string>
+    <string name="theme_preview_selected">Selected</string>
+
+    <string name="theme_picker_title">Choose a color</string>
+    <string name="theme_picker_hue">Hue</string>
+    <string name="theme_picker_saturation">Saturation</string>
+    <string name="theme_picker_brightness">Brightness</string>
+    <string name="theme_picker_hex">Hex code</string>
+    <string name="theme_picker_hex_invalid">Use six hex digits, like #3EE6D6</string>
+    <string name="theme_picker_presets">Presets</string>
+    <string name="theme_picker_current">Current</string>
+    <string name="theme_picker_new">New</string>
+    <string name="theme_picker_apply">Apply</string>
+    <string name="theme_picker_cancel">Cancel</string>
+    <string name="theme_picker_field">Saturation and brightness field</string>
+    <string name="theme_picker_field_hint">Press A to adjust with the D-pad</string>
+    <string name="theme_picker_field_editing">Adjusting: press A or B to finish</string>
+    <string name="theme_picker_sample" translatable="false">Aa</string>
+
+    <string name="theme_playground_title">Theme playground</string>
+    <string name="theme_playground_subtitle">Geometry, light and glass</string>
+    <string name="theme_playground_library">Library</string>
+    <string name="theme_playground_library_body">Your 32-bit games, ready to play</string>
+    <string name="theme_playground_controller">Controller</string>
+    <string name="theme_playground_controller_body">Navigate with the D-pad, confirm with A</string>
+    <string name="theme_playground_performance">Performance</string>
+    <string name="theme_playground_performance_body">Glass blur runs on the GPU</string>
+
+    <string name="wallpaper_tessella_lattice">Tessella Lattice</string>
+    <string name="wallpaper_tessella_lattice_desc">A living mesh of triangles stretching to the horizon</string>
+    <string name="wallpaper_hyperbolic_grid">Hyperbolic Grid</string>
+    <string name="wallpaper_hyperbolic_grid_desc">A hyperbolic paraboloid shell drawn by its straight lines</string>
+    <string name="wallpaper_voronoi_prism">Voronoi Prism</string>
+    <string name="wallpaper_voronoi_prism_desc">Voronoi cells of glass crossed by a slow beam of light</string>
+    <string name="wallpaper_orbital_monolith">Orbital Monolith</string>
+    <string name="wallpaper_orbital_monolith_desc">A monolith circled by orbiting Platonic solids</string>
+    <string name="wallpaper_synth_horizon">Synth Horizon</string>
+    <string name="wallpaper_synth_horizon_desc">Sliced sun, mathematical ridges and an endless grid</string>
+    <string name="wallpaper_golden_ratio_blueprint">Golden Ratio Blueprint</string>
+    <string name="wallpaper_golden_ratio_blueprint_desc">The golden spiral on a technical drawing</string>
+    <string name="wallpaper_obsidian_facets">Obsidian Facets</string>
+    <string name="wallpaper_obsidian_facets_desc">Cut obsidian with edges catching the light</string>
+    <string name="wallpaper_catenary_arch">Catenary Arch</string>
+    <string name="wallpaper_catenary_arch_desc">A colonnade of true catenary arches</string>
+    <string name="wallpaper_isometric_megastructure">Isometric Megastructure</string>
+    <string name="wallpaper_isometric_megastructure_desc">A megacity in isometric projection</string>
+    <string name="wallpaper_euclid_horizon">Euclid Horizon</string>
+    <string name="wallpaper_euclid_horizon_desc">Euclid\'s first proposition over a dual gradient</string>
+</resources>
