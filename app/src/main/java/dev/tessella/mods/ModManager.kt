@@ -126,7 +126,29 @@ object ModManager {
                 attached++
             }.onFailure { ArmbatLog.w(TAG, "mods: assets de ${entry.info.id} não anexados: $it") }
         }
-        if (attached > 0) ArmbatLog.i(TAG, "mods: $attached overlay(s) de assets anexado(s)")
+        if (attached > 0) {
+            ArmbatLog.i(TAG, "mods: $attached overlay(s) de assets anexado(s)")
+            verifyOverlay(context, resources, packageName)
+        }
         return attached
+    }
+
+    /**
+     * Confere a camada lendo de volta, pelo AssetManager do jogo, um arquivo do último
+     * mod ligado (o que tem precedência) e comparando com o arquivo do mod.
+     */
+    private fun verifyOverlay(context: Context, resources: Resources, packageName: String) {
+        val last = list(context, packageName).lastOrNull { it.enabled && File(it.folder, "assets").isDirectory } ?: return
+        val root = File(last.folder, "assets")
+        val sample = root.walkTopDown().firstOrNull { it.isFile } ?: return
+        val relative = sample.relativeTo(root).invariantSeparatorsPath
+        val expected = sample.inputStream().use { it.readNBytes(256) }
+        val seen = runCatching { resources.assets.open(relative).use { it.readNBytes(256) } }
+        val ok = seen.getOrNull()?.contentEquals(expected) == true
+        ArmbatLog.i(
+            TAG,
+            "mods: verificação do overlay ${last.info.id}:$relative -> " +
+                if (ok) "OK (AssetManager do jogo devolve o arquivo do mod)" else "FALHOU (${seen.exceptionOrNull() ?: "conteúdo do APK"})",
+        )
     }
 }

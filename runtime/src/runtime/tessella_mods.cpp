@@ -3,6 +3,7 @@
 #include "armbat/tessella_mods.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -32,7 +33,7 @@ struct State {
     std::mutex patch_mutex;
     std::vector<Patch> patches;
     std::vector<Applied> results;
-    std::size_t redirects = 0;
+    std::atomic<std::size_t> redirects{0};  // incrementado sob lock compartilhado
 };
 
 State& Global() {
@@ -94,7 +95,12 @@ std::string Redirect(const std::string& host_path) {
     if (found == state.overlay.end()) {
         return host_path;
     }
-    ++state.redirects;  // contador aproximado; só informativo
+    // Contador só informativo; o primeiro desvio de cada sessão vai para o log,
+    // para dar para conferir a camada sem inundar o logcat.
+    if (state.redirects++ == 0) {
+        ARMBAT_LOG_INFO(kTag, "mods: arquivo sobreposto %s -> %s", host_path.c_str(),
+                        found->second.c_str());
+    }
     return found->second;
 }
 
@@ -270,7 +276,7 @@ std::string ReportJson() {
     {
         const std::shared_lock lock(state.overlay_mutex);
         out += "  \"overlayFiles\": " + std::to_string(state.overlay.size()) + ",\n";
-        out += "  \"overlayRedirects\": " + std::to_string(state.redirects) + ",\n";
+        out += "  \"overlayRedirects\": " + std::to_string(state.redirects.load()) + ",\n";
     }
     out += "  \"patches\": [";
     const std::lock_guard lock(state.patch_mutex);
