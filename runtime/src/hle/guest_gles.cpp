@@ -117,13 +117,17 @@ void* Gl1Symbol(const char* name) {
 // minificação com mipmap, a textura recebe também o nível anisotrópico pedido
 // (limitado ao do driver). Texturas sem mipmap (interface, fontes) ficam como
 // o jogo deixou.
-void ForceAnisotropy(unsigned target, unsigned pname, int param) {
+using AnisotropySetter = void (*)(unsigned int, unsigned int, float);
+
+// The target is a texture target (glTexParameter) or a sampler object
+// (glSamplerParameter, which a GLES3 engine such as SuperTuxKart filters with
+// instead of the texture's own state); the setter is the matching entry point.
+void ForceAnisotropy(unsigned target, unsigned pname, int param, AnisotropySetter set) {
     constexpr unsigned kMinFilter = 0x2801;
     constexpr unsigned kMaxAnisotropy = 0x84FE;
     constexpr unsigned kMaxAnisotropyLimit = 0x84FF;
     const int wanted = armbat::tessella::Anisotropy();
     if (wanted <= 1 || pname != kMinFilter || param < 0x2700 || param > 0x2703) return;
-    static const auto set = Gl<void (*)(unsigned int, unsigned int, float)>("glTexParameterf");
     static const auto get = Gl<void (*)(unsigned int, float*)>("glGetFloatv");
     static float limit = -1.f;
     if (limit < 0.f) {
@@ -133,6 +137,11 @@ void ForceAnisotropy(unsigned target, unsigned pname, int param) {
     }
     if (set == nullptr || limit < 1.f) return;
     set(target, kMaxAnisotropy, std::min(static_cast<float>(wanted), limit));
+}
+
+void ForceAnisotropy(unsigned target, unsigned pname, int param) {
+    static const auto set = Gl<AnisotropySetter>("glTexParameterf");
+    ForceAnisotropy(target, pname, param, set);
 }
 
 template <typename Function>
@@ -2071,6 +2080,24 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     // name, so the hand-written handlers below -- the ones whose pointers, 64-bit
     // values or return buffers need marshalling -- always win.
     RegisterGlesGeneratedFunctions(registry);
+    // Tessella: the generated sampler setters, with the forced anisotropy.
+    registry.Add("glSamplerParameteri", [](HleCall& call) {
+        static const auto function = Gl<void (*)(unsigned int, unsigned int, int)>("glSamplerParameteri");
+        static const auto set = Gl<AnisotropySetter>("glSamplerParameterf");
+        if (function == nullptr) {
+            return;
+        }
+        function(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)));
+        ForceAnisotropy(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)), set);
+    });
+    registry.Add("glSamplerParameterf", [](HleCall& call) {
+        static const auto function = Gl<AnisotropySetter>("glSamplerParameterf");
+        if (function == nullptr) {
+            return;
+        }
+        function(call.Arg(0), call.Arg(1), FloatArg(call, 2));
+        ForceAnisotropy(call.Arg(0), call.Arg(1), static_cast<int>(FloatArg(call, 2)), function);
+    });
 
     // ---- strings and errors ------------------------------------------------
 

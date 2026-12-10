@@ -83,7 +83,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 28
+    private const val CACHE_VERSION = 30
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -910,6 +910,16 @@ object GuestDex {
                         reference.returnType,
                     ),
                 )
+            reference.name == "eglChooseConfig" && reference.definingClass in EGL_SWAP_CLASSES ->
+                asStatic(
+                    instruction,
+                    ImmutableMethodReference(
+                        GUEST_PRESENT,
+                        reference.name,
+                        listOf(EGL10_CLASS) + reference.parameterTypes,
+                        reference.returnType,
+                    ),
+                )
             reference.name == "eglSwapBuffers" && reference.definingClass == EGL14_CLASS ->
                 asStatic(
                     instruction,
@@ -917,6 +927,21 @@ object GuestDex {
                         GUEST_PRESENT,
                         reference.name,
                         reference.parameterTypes,
+                        reference.returnType,
+                    ),
+                )
+            // Not a super call: a subclass that overrides these with the same
+            // descriptor and calls super would reach its own override again
+            // through the helper's virtual call, forever.
+            (reference.name == "setEGLConfigChooser" || reference.name == "setEGLContextClientVersion") &&
+                reference.definingClass == GL_SURFACE_VIEW_CLASS &&
+                instruction.opcode != Opcode.INVOKE_SUPER && instruction.opcode != Opcode.INVOKE_SUPER_RANGE ->
+                asStatic(
+                    instruction,
+                    ImmutableMethodReference(
+                        GUEST_PRESENT,
+                        reference.name,
+                        listOf(GL_SURFACE_VIEW_CLASS) + reference.parameterTypes,
                         reference.returnType,
                     ),
                 )

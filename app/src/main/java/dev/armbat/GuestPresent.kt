@@ -61,7 +61,206 @@ object GuestPresent {
             view.setRenderer(renderer)
             return
         }
+        multisample(view)
         view.setRenderer(Presenting(renderer))
+    }
+
+    /**
+     * Tessella: amostras de MSAA pedidas para o jogo (0 = como o jogo pediu).
+     * O caminho nativo aplica o mesmo em eglChooseConfig (guest_android.cpp);
+     * aqui fica a metade dos jogos que escolhem a configuração pelo Java.
+     */
+    @Volatile
+    var msaaSamples: Int = 0
+
+    /**
+     * `EGL10.eglChooseConfig` com MSAA: os atributos do jogo ganham
+     * EGL_SAMPLE_BUFFERS/EGL_SAMPLES quando ele não pediu amostras. Sem
+     * configuração com essas amostras, a busca original é refeita, então o jogo
+     * recebe no pior caso o que receberia sem o ajuste. Cobre as cópias do
+     * GLSurfaceView que os motores trazem (a da Gameloft é com.gameloft.glf).
+     */
+    @JvmStatic
+    fun eglChooseConfig(
+        egl: EGL10,
+        display: EGLDisplay,
+        attribs: IntArray?,
+        configs: Array<EGLConfig?>?,
+        size: Int,
+        count: IntArray?,
+    ): Boolean {
+        val wanted = withSamples(attribs)
+        if (wanted != null) {
+            val found = IntArray(1)
+            if (egl.eglChooseConfig(display, wanted, configs, size, found) && found[0] > 0) {
+                count?.let { it[0] = found[0] }
+                logMultisample("java")
+                return true
+            }
+            if (!fallbackLogged) {
+                fallbackLogged = true
+                ArmbatLog.i("Tessella", "msaa: nenhuma configuração com $msaaSamples amostras para ${attribs?.joinToString(",") { Integer.toHexString(it) }}; usando a do jogo")
+            }
+        }
+        return egl.eglChooseConfig(display, attribs, configs, size, count)
+    }
+
+    /** The attribute list with samples added, or null when nothing should change. */
+    private fun withSamples(attribs: IntArray?): IntArray? {
+        val samples = msaaSamples
+        if (samples <= 1 || attribs == null) return null
+        // As in the native path: the game's own sample request (Unity passes
+        // EGL_SAMPLES 0) is replaced by the player's choice.
+        val out = ArrayList<Int>(attribs.size + 4)
+        var i = 0
+        while (i + 1 < attribs.size && attribs[i] != EGL10.EGL_NONE) {
+            if (attribs[i] != EGL10.EGL_SAMPLES && attribs[i] != EGL10.EGL_SAMPLE_BUFFERS) {
+                out += attribs[i]
+                out += attribs[i + 1]
+            }
+            i += 2
+        }
+        out += listOf(EGL10.EGL_SAMPLE_BUFFERS, 1, EGL10.EGL_SAMPLES, samples, EGL10.EGL_NONE)
+        return out.toIntArray()
+    }
+
+    private var multisampleLogged = false
+    private var fallbackLogged = false
+
+    private fun logMultisample(path: String) {
+        if (multisampleLogged) return
+        multisampleLogged = true
+        ArmbatLog.i("Tessella", "msaa: $msaaSamples amostras forçadas ($path)")
+    }
+
+    /**
+     * The framework GLSurfaceView picks its configuration inside the framework,
+     * where no rewritten call reaches. Before the renderer is set, its chooser
+     * (the game's own, or the default the framework would build) is wrapped:
+     * the configuration it picks is looked up again with samples, keeping its
+     * colour, depth, stencil and API, and kept as is when no such one exists.
+     */
+    private fun multisample(view: GLSurfaceView) {
+        if (msaaSamples <= 1) return
+        val chosen = synchronized(views) { views[view] } ?: Chosen()
+        runCatching { view.setEGLConfigChooser(Multisampled(chosen.chooser, chosen.version)) }
+            .onFailure { ArmbatLog.w("Tessella", "msaa: GLSurfaceView sem ajuste: $it") }
+    }
+
+    /**
+     * What the game told its GLSurfaceView before setRenderer. The framework
+     * keeps both in hidden fields, so the calls are recorded on the way in
+     * (GuestDex points them here) instead of read back.
+     */
+    private class Chosen(var chooser: GLSurfaceView.EGLConfigChooser? = null, var version: Int = 0)
+
+    private val views = java.util.WeakHashMap<GLSurfaceView, Chosen>()
+
+    private fun chosen(view: GLSurfaceView): Chosen = synchronized(views) { views.getOrPut(view) { Chosen() } }
+
+    /** `GLSurfaceView.setEGLContextClientVersion`, recorded. */
+    @JvmStatic
+    fun setEGLContextClientVersion(view: GLSurfaceView, version: Int) {
+        chosen(view).version = version
+        view.setEGLContextClientVersion(version)
+    }
+
+    /** `GLSurfaceView.setEGLConfigChooser(EGLConfigChooser)`, recorded. */
+    @JvmStatic
+    fun setEGLConfigChooser(view: GLSurfaceView, chooser: GLSurfaceView.EGLConfigChooser?) {
+        chosen(view).chooser = chooser
+        view.setEGLConfigChooser(chooser)
+    }
+
+    /** `GLSurfaceView.setEGLConfigChooser(boolean)`: RGB888, depth 16 or none. */
+    @JvmStatic
+    fun setEGLConfigChooser(view: GLSurfaceView, needDepth: Boolean) {
+        val record = chosen(view)
+        record.chooser = Sized(8, 8, 8, 0, if (needDepth) 16 else 0, 0) { record.version }
+        view.setEGLConfigChooser(needDepth)
+    }
+
+    /** `GLSurfaceView.setEGLConfigChooser(r, g, b, a, depth, stencil)`, recorded. */
+    @JvmStatic
+    fun setEGLConfigChooser(
+        view: GLSurfaceView, red: Int, green: Int, blue: Int, alpha: Int, depth: Int, stencil: Int,
+    ) {
+        val record = chosen(view)
+        record.chooser = Sized(red, green, blue, alpha, depth, stencil) { record.version }
+        view.setEGLConfigChooser(red, green, blue, alpha, depth, stencil)
+    }
+
+    private fun renderable(version: Int): Int = when {
+        version >= 3 -> 0x40 // EGL_OPENGL_ES3_BIT_KHR
+        version == 2 -> 4 // EGL_OPENGL_ES2_BIT
+        else -> 1 // EGL_OPENGL_ES_BIT
+    }
+
+    /**
+     * The framework's ComponentSizeChooser: exact colour sizes, at least the
+     * depth and stencil asked for, first match in the driver's order.
+     */
+    private class Sized(
+        private val red: Int, private val green: Int, private val blue: Int, private val alpha: Int,
+        private val depth: Int, private val stencil: Int, private val version: () -> Int,
+    ) : GLSurfaceView.EGLConfigChooser {
+        override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+            val attribs = intArrayOf(
+                EGL10.EGL_RED_SIZE, red, EGL10.EGL_GREEN_SIZE, green, EGL10.EGL_BLUE_SIZE, blue,
+                EGL10.EGL_ALPHA_SIZE, alpha, EGL10.EGL_DEPTH_SIZE, depth, EGL10.EGL_STENCIL_SIZE, stencil,
+                EGL10.EGL_RENDERABLE_TYPE, renderable(version()), EGL10.EGL_NONE,
+            )
+            val found = IntArray(1)
+            require(egl.eglChooseConfig(display, attribs, null, 0, found) && found[0] > 0) { "eglChooseConfig failed" }
+            val configs = arrayOfNulls<EGLConfig>(found[0])
+            egl.eglChooseConfig(display, attribs, configs, configs.size, found)
+            fun attr(config: EGLConfig, name: Int) = IntArray(1).also { egl.eglGetConfigAttrib(display, config, name, it) }[0]
+            return configs.filterNotNull().firstOrNull { c ->
+                attr(c, EGL10.EGL_DEPTH_SIZE) >= depth && attr(c, EGL10.EGL_STENCIL_SIZE) >= stencil &&
+                    attr(c, EGL10.EGL_RED_SIZE) == red && attr(c, EGL10.EGL_GREEN_SIZE) == green &&
+                    attr(c, EGL10.EGL_BLUE_SIZE) == blue && attr(c, EGL10.EGL_ALPHA_SIZE) == alpha
+            } ?: throw IllegalArgumentException("No config chosen")
+        }
+    }
+
+    private class Multisampled(
+        private val inner: GLSurfaceView.EGLConfigChooser?,
+        private val version: Int,
+    ) : GLSurfaceView.EGLConfigChooser {
+        override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+            // The framework's default: RGB888 with a 16-bit depth buffer.
+            val base = (inner ?: Sized(8, 8, 8, 0, 16, 0) { version }).chooseConfig(egl, display)
+            fun attr(name: Int): Int = IntArray(1).also { egl.eglGetConfigAttrib(display, base, name, it) }[0]
+            if (attr(EGL10.EGL_SAMPLES) > 1) return base
+            val red = attr(EGL10.EGL_RED_SIZE)
+            val green = attr(EGL10.EGL_GREEN_SIZE)
+            val blue = attr(EGL10.EGL_BLUE_SIZE)
+            val alpha = attr(EGL10.EGL_ALPHA_SIZE)
+            val wanted = intArrayOf(
+                EGL10.EGL_RED_SIZE, red, EGL10.EGL_GREEN_SIZE, green, EGL10.EGL_BLUE_SIZE, blue,
+                EGL10.EGL_ALPHA_SIZE, alpha,
+                EGL10.EGL_DEPTH_SIZE, attr(EGL10.EGL_DEPTH_SIZE),
+                EGL10.EGL_STENCIL_SIZE, attr(EGL10.EGL_STENCIL_SIZE),
+                EGL10.EGL_RENDERABLE_TYPE, attr(EGL10.EGL_RENDERABLE_TYPE),
+                EGL10.EGL_SURFACE_TYPE, attr(EGL10.EGL_SURFACE_TYPE),
+                EGL10.EGL_SAMPLE_BUFFERS, 1, EGL10.EGL_SAMPLES, msaaSamples,
+                EGL10.EGL_NONE,
+            )
+            val found = IntArray(1)
+            if (!egl.eglChooseConfig(display, wanted, null, 0, found) || found[0] <= 0) return base
+            val configs = arrayOfNulls<EGLConfig>(found[0])
+            egl.eglChooseConfig(display, wanted, configs, configs.size, found)
+            // eglChooseConfig sorts deeper colour first; keep the game's exact format.
+            val match = configs.firstOrNull { config ->
+                config != null &&
+                    IntArray(1).also { egl.eglGetConfigAttrib(display, config, EGL10.EGL_RED_SIZE, it) }[0] == red &&
+                    IntArray(1).also { egl.eglGetConfigAttrib(display, config, EGL10.EGL_GREEN_SIZE, it) }[0] == green &&
+                    IntArray(1).also { egl.eglGetConfigAttrib(display, config, EGL10.EGL_BLUE_SIZE, it) }[0] == blue &&
+                    IntArray(1).also { egl.eglGetConfigAttrib(display, config, EGL10.EGL_ALPHA_SIZE, it) }[0] == alpha
+            } ?: return base
+            logMultisample("GLSurfaceView")
+            return match
+        }
     }
 
     /** The archive's renderer, with the presentation appended to each frame. */

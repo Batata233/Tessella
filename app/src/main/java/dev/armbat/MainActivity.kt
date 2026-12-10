@@ -190,6 +190,7 @@ class MainActivity : ComponentActivity() {
         applyWallpaperExtra(intent)
         applyModeExtra(intent)
         applyNetworkExtra(intent)
+        applyGraphicsExtras(intent)
         applyShowUpdateExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
         // Only on a fresh start: after a recreation the view intent is still
@@ -256,6 +257,33 @@ class MainActivity : ComponentActivity() {
         request.removeExtra(EXTRA_NETWORK)
         GuestNetwork.setEnabled(this, target, network == "on")
         ArmbatLog.i("Tessella", "rede de $target definida por intent: $network")
+    }
+
+    /**
+     * Tessella: com `--es launch <pacote>`, o build de depuração aceita
+     * `--es aspect era|panel|21:9|32:9|default`, `--es fps on|off`,
+     * `--ei msaa 0|2|4` e `--ei aniso 0|4|8|16`, gravados no jogo antes do
+     * início (validação via adb dos ajustes gráficos).
+     */
+    private fun applyGraphicsExtras(request: Intent?) {
+        if (BuildConfig.BUILD_TYPE != "debug") return
+        val target = request?.getStringExtra(EXTRA_LAUNCH) ?: return
+        request.getStringExtra(EXTRA_ASPECT)?.let { value ->
+            request.removeExtra(EXTRA_ASPECT)
+            GuestScreen.setAspect(this, target, GuestScreen.Aspect.of(value))
+        }
+        request.getStringExtra(EXTRA_FPS)?.let { value ->
+            request.removeExtra(EXTRA_FPS)
+            GuestScreen.setFpsUnlocked(this, target, value == "on")
+        }
+        if (request.hasExtra(EXTRA_MSAA)) {
+            GuestScreen.setMsaa(this, target, request.getIntExtra(EXTRA_MSAA, 0))
+            request.removeExtra(EXTRA_MSAA)
+        }
+        if (request.hasExtra(EXTRA_ANISO)) {
+            GuestScreen.setAnisotropy(this, target, request.getIntExtra(EXTRA_ANISO, 0))
+            request.removeExtra(EXTRA_ANISO)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1539,6 +1567,10 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CONTROLS_EDITOR = "controls_editor"
         const val EXTRA_CHEATS = "cheats"
         const val EXTRA_NETWORK = "network"
+        const val EXTRA_ASPECT = "aspect"
+        const val EXTRA_FPS = "fps"
+        const val EXTRA_MSAA = "msaa"
+        const val EXTRA_ANISO = "aniso"
 
         /** Tessella (só depuração): URL de API de releases alternativa, ou "default". */
         const val EXTRA_UPDATES_API = "updates_api"

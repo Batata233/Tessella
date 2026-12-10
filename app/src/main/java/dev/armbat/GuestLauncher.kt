@@ -1691,6 +1691,7 @@ class GuestLauncher(private val host: Activity) {
         // The guest's notifications carry icons of its own package; they are
         // drawn into bitmaps before they reach the system (GuestNotifications).
         GuestNotifications.install(host, prepared.resources, prepared.packageName)
+        GuestPresent.msaaSamples = GuestScreen.msaa(host, prepared.packageName)
         GuestNatives.graphicsTweaks(
             GuestScreen.fpsUnlocked(host, prepared.packageName),
             GuestScreen.msaa(host, prepared.packageName),
