@@ -20,7 +20,9 @@ enum class ExecutionMode(val id: Int, val key: String) {
     HYBRID_AUTO(2, "hybrid_auto");
 
     companion object {
-        fun fromKey(key: String?): ExecutionMode? = entries.firstOrNull { it.key == key }
+        /** Aceita a chave (`static_recomp_full`) e o nome que o runtime grava nas estatísticas (`STATIC_RECOMP_FULL`). */
+        fun fromKey(key: String?): ExecutionMode? =
+            entries.firstOrNull { it.key == key } ?: entries.firstOrNull { it.name.equals(key, ignoreCase = true) }
     }
 }
 

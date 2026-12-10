@@ -2213,7 +2213,7 @@ class GuestLauncher(private val host: Activity) {
                     pkg,
                     File(GuestStorage.root(), "controls/$pkg.json"),
                 ).also { created ->
-                    created.accent = androidx.compose.ui.graphics.Color(dev.tessella.ui.theme.ThemeStore.current.accent)
+                    created.accent = dev.tessella.ui.theme.TessellaTokens.from(dev.tessella.ui.theme.ThemeStore.current).accent
                 }
             }.onFailure { ArmbatLog.w(TAG, "controles indisponíveis: $it") }.getOrNull()
             input = controls

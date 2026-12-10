@@ -1226,7 +1226,7 @@ class MainActivity : ComponentActivity() {
                             packageName = current.packageName,
                             profileFile = java.io.File(GuestStorage.root(), "controls/${current.packageName}.json"),
                             onBack = { screen = current.back },
-                            accent = androidx.compose.ui.graphics.Color(theme.accent),
+                            accent = dev.tessella.ui.theme.LocalTessella.current.accent,
                         )
                     } else ControlsHookScreen(
                         gameLabel = current.packageName?.let { pkg ->

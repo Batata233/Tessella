@@ -25,6 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import dev.tessella.ui.components.tessellaFocusRing
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -386,7 +392,16 @@ private fun ModRow(
 @Composable
 private fun SessionSection(session: SessionStats) {
     val tokens = LocalTessella.current
-    SectionPanel(stringResource(R.string.ui_section_session), glyph = Glyph.Stats) {
+    // Só leitura, mas focável: sem isso o D-pad para no último mod e a coluna
+    // nunca rola até este card.
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(tokens.radii.large)
+    SectionPanel(
+        stringResource(R.string.ui_section_session),
+        glyph = Glyph.Stats,
+        modifier = Modifier.tessellaFocusRing(focused, shape).focusable(interactionSource = source),
+    ) {
         if (session.recordedAt > 0) {
             Text(stringResource(R.string.ui_session_recorded, dateLabel(session.recordedAt)), style = tokens.type.bodySmall, color = tokens.textSecondary)
         }
