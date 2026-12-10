@@ -22,7 +22,7 @@ android {
     namespace = "dev.armbat"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
-    ndkVersion = "29.0.13113456"
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "dev.armbat"
@@ -71,7 +71,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("../CMakeLists.txt")
-            version = "3.31.6"
+            version = "3.30.3"
         }
     }
 
