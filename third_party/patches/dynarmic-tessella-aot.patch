@@ -197,6 +197,58 @@ index 835566bd..a742d9c5 100644
      oaknut::CodeBlock mem;
      oaknut::CodeGenerator code;
  
+diff --git a/src/dynarmic/backend/arm64/emit_arm64_a32.cpp b/src/dynarmic/backend/arm64/emit_arm64_a32.cpp
+index 5d275341..b4d86ff5 100644
+--- a/src/dynarmic/backend/arm64/emit_arm64_a32.cpp
++++ b/src/dynarmic/backend/arm64/emit_arm64_a32.cpp
+@@ -177,7 +177,16 @@ void EmitA32CheckMemoryAbort(oaknut::CodeGenerator& code, EmitContext& ctx, IR::
+     // silently split it (Oryon) keep going. Read the word the field is.
+     code.LDAR(Wscratch0, Xhalt);
+     code.TST(Wscratch0, static_cast<u32>(HaltReason::MemoryAbort));
+-    code.B(EQ, end);
++    // Tessella: this runs in the block's deferred (slow-path) code, which sits
++    // after the whole block body. A conditional branch reaches only 1 MiB, and
++    // the body of a long straight-line function (static initialisers of a big
++    // library, met by the ahead-of-time pass) is farther than that, so oaknut
++    // threw "out of range" and aborted the process. An unconditional branch
++    // reaches 128 MiB; the extra instruction is on the slow path only.
++    oaknut::Label no_abort;
++    code.B(NE, no_abort);
++    code.B(end);
++    code.l(no_abort);
+     EmitSetUpperLocationDescriptor(code, ctx, current_location, ctx.block.Location());
+     code.MOV(Wscratch0, current_location.PC());
+     code.STR(Wscratch0, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
+diff --git a/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp b/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp
+index ab7c5399..a5788e08 100644
+--- a/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp
++++ b/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp
+@@ -20,6 +20,12 @@ bool TranslatorVisitor::thumb32_MRRC(bool two, Reg t2, Reg t, size_t coproc_no,
+ }
+ 
+ bool TranslatorVisitor::thumb32_STC(bool two, bool p, bool u, bool d, bool w, Reg n, CoprocReg CRd, size_t coproc_no, Imm<8> imm8) {
++    // Tessella: UNPREDICTABLE in Thumb (ARM ARM, STC T1/T2). Data the
++    // ahead-of-time pass decodes as code can hold this encoding, and writing
++    // the PC back made SetRegister assert and abort the process.
++    if (n == Reg::PC) {
++        return UnpredictableInstruction();
++    }
+     const u32 imm32 = imm8.ZeroExtend() << 2;
+     const bool index = p;
+     const bool add = u;
+@@ -36,6 +42,12 @@ bool TranslatorVisitor::thumb32_STC(bool two, bool p, bool u, bool d, bool w, Re
+ }
+ 
+ bool TranslatorVisitor::thumb32_LDC(bool two, bool p, bool u, bool d, bool w, Reg n, CoprocReg CRd, size_t coproc_no, Imm<8> imm8) {
++    // Tessella: UNPREDICTABLE in Thumb (ARM ARM, LDC T1/T2). Data the
++    // ahead-of-time pass decodes as code can hold this encoding, and writing
++    // the PC back made SetRegister assert and abort the process.
++    if (n == Reg::PC && (w || !p)) {
++        return UnpredictableInstruction();
++    }
+     const u32 imm32 = imm8.ZeroExtend() << 2;
+     const bool index = p;
+     const bool add = u;
 diff --git a/src/dynarmic/interface/A32/a32.h b/src/dynarmic/interface/A32/a32.h
 index e1c5b40f..5cd00cac 100644
 --- a/src/dynarmic/interface/A32/a32.h
