@@ -520,9 +520,16 @@ fun Wordmark(modifier: Modifier = Modifier, compact: Boolean = false) {
         Spacer(Modifier.width(tokens.spacing.xs))
         Text(
             stringResource(R.string.ui_wordmark).uppercase(locale),
-            style = tokens.type.title.copy(letterSpacing = 0.28.em, fontWeight = FontWeight.Light),
+            // Compacto (retrato): menos espaçamento e corpo menor, para caber
+            // ao lado dos três botões num celular de 360 dp sem cortar.
+            style = if (compact) {
+                tokens.type.title.copy(letterSpacing = 0.14.em, fontWeight = FontWeight.Light, fontSize = tokens.type.title.fontSize * 0.8f)
+            } else {
+                tokens.type.title.copy(letterSpacing = 0.28.em, fontWeight = FontWeight.Light)
+            },
             color = tokens.textPrimary,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

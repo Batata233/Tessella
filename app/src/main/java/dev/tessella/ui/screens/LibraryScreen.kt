@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -282,8 +283,14 @@ private fun LibraryHeader(
             )
         }
         if (landscape) {
-            Spacer(Modifier.weight(1f))
-            SearchField(query, onQueryChange, Modifier.width(280.dp))
+            // Ocupa o espaço livre até 280 dp, alinhada à direita: numa tela
+            // deitada de celular (640 dp) a largura fixa empurrava o botão de
+            // Configurações para fora da tela.
+            SearchField(
+                query,
+                onQueryChange,
+                Modifier.weight(1f).wrapContentWidth(Alignment.End).widthIn(max = 280.dp).fillMaxWidth(),
+            )
         }
         if (busy) {
             Pill(stringResource(R.string.ui_importing), emphasized = true, glyph = Glyph.Refresh)
@@ -377,7 +384,9 @@ private fun GameGrid(
 ) {
     val tokens = LocalTessella.current
     LazyVerticalGrid(
-        columns = if (landscape) GridCells.Adaptive(132.dp) else GridCells.Fixed(if (narrow) 2 else 3),
+        // Retrato: cartões de pelo menos 150 dp (2 colunas num celular de
+        // 360–411 dp, 3+ em tablet); com 3 fixas o nome quebrava no meio.
+        columns = if (landscape) GridCells.Adaptive(132.dp) else GridCells.Adaptive(150.dp),
         state = gridState,
         modifier = modifier.focusRestorer(),
         contentPadding = PaddingValues(tokens.spacing.s),

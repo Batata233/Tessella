@@ -385,7 +385,18 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         }
-        return super.dispatchKeyEvent(event)
+        if (super.dispatchKeyEvent(event)) {
+            return true
+        }
+        // Tessella: o mapa de teclas genérico do Android dá a botões não
+        // tratados uma tecla reserva (X e START viram DPAD_CENTER, Y vira BACK).
+        // Na interface isso clicava o item focado (X abria o seletor de APK) ou
+        // saía do app (Y). Fora do jogo, botões do controle que a tela não usou
+        // são engolidos; o A continua sendo o "confirmar".
+        return KeyEvent.isGamepadButton(event.keyCode) &&
+            event.keyCode != KeyEvent.KEYCODE_BUTTON_A &&
+            event.keyCode != KeyEvent.KEYCODE_BUTTON_B &&
+            !guest.isRunning()
     }
 
     /** Tessella: eixos do controle — teste de controle (só observa) e mapeamento. */
