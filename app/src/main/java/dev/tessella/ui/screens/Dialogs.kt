@@ -24,6 +24,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -74,6 +76,7 @@ fun TessellaDialog(
             dismissOnClickOutside = dismissOnOutside,
         ),
     ) {
+        GamepadDialogWindow()
         CompositionLocalProvider(LocalBackdrop provides null) {
             val tokens = LocalTessella.current
             val outside = remember { MutableInteractionSource() }
@@ -85,6 +88,9 @@ fun TessellaDialog(
                         if (event.type == KeyEventType.KeyUp && dismissible) latestDismiss()
                         true
                     }
+                    // O fundo só serve ao toque: focável, ele virava o primeiro
+                    // alvo do D-pad e o A fechava o diálogo como "fora".
+                    .focusProperties { canFocus = false }
                     .clickable(interactionSource = outside, indication = null) {
                         if (dismissOnOutside) latestDismiss()
                     }
@@ -369,4 +375,36 @@ fun DataProgressDialog(name: String, percent: Int, onCancel: () -> Unit) {
         }
     }
     InitialFocus(focus, Unit)
+}
+
+/**
+ * A janela do diálogo recebe as teclas antes da activity, então as duas
+ * regras do MainActivity valem aqui também: um botão do controle tira a
+ * janela do modo toque (senão R1/L1 e companhia não chegam a lugar nenhum
+ * depois de um toque), e botões que o diálogo não usou são consumidos, para
+ * o Android não trocá-los pela tecla reserva (X vira DPAD_CENTER e clicaria
+ * o botão focado; Y vira BACK).
+ */
+@Composable
+private fun GamepadDialogWindow() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val original = window?.callback
+        if (window != null && original != null) {
+            window.callback = object : android.view.Window.Callback by original {
+                override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                    val gamepad = android.view.KeyEvent.isGamepadButton(event.keyCode)
+                    if (gamepad && event.action == android.view.KeyEvent.ACTION_DOWN && view.isInTouchMode) {
+                        view.requestFocusFromTouch()
+                    }
+                    if (original.dispatchKeyEvent(event)) return true
+                    return gamepad &&
+                        event.keyCode != android.view.KeyEvent.KEYCODE_BUTTON_A &&
+                        event.keyCode != android.view.KeyEvent.KEYCODE_BUTTON_B
+                }
+            }
+        }
+        onDispose { if (window != null && original != null) window.callback = original }
+    }
 }
