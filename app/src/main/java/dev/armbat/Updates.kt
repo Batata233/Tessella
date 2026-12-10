@@ -46,12 +46,12 @@ object Updates {
 
     /** Lê a URL de API alternativa (só builds de depuração a aceitam). */
     fun loadOverride(context: Context) {
-        if (!BuildConfig.DEBUG) return
+        if (BuildConfig.BUILD_TYPE != "debug") return  // DEBUG é falso: o build de depuração não é debuggable
         apiOverride = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_API, null)
     }
 
     fun setApiOverride(context: Context, url: String?) {
-        if (!BuildConfig.DEBUG) return
+        if (BuildConfig.BUILD_TYPE != "debug") return  // DEBUG é falso: o build de depuração não é debuggable
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             if (url.isNullOrBlank()) remove(KEY_API) else putString(KEY_API, url)
         }.apply()
@@ -250,8 +250,12 @@ object Updates {
             "${BuildConfig.APPLICATION_ID}.internal.fileprovider",
             file,
         )
+        // Tessella: o próprio app abre APKs (importação de jogos), então a intent
+        // genérica mostraria um seletor com ele mesmo. O instalador do sistema é
+        // escolhido explicitamente (o primeiro app de sistema que trata a intent).
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
+            systemInstaller(context, this)?.let { component = it }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -260,6 +264,17 @@ object Updates {
     }
 
     /** Whether the platform lets this application open its installer at all. */
+    private fun systemInstaller(context: Context, intent: Intent): android.content.ComponentName? {
+        val handlers = runCatching {
+            context.packageManager.queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+        }.getOrDefault(emptyList())
+        val others = handlers.filter { it.activityInfo.packageName != context.packageName && !it.activityInfo.packageName.startsWith("dev.dfd.tessella") && !it.activityInfo.packageName.startsWith("dev.armbat") }
+        val chosen = others.firstOrNull { (it.activityInfo.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 }
+            ?: others.firstOrNull()
+            ?: return null
+        return android.content.ComponentName(chosen.activityInfo.packageName, chosen.activityInfo.name)
+    }
+
     fun canInstall(context: Context): Boolean =
         context.packageManager.canRequestPackageInstalls()
 

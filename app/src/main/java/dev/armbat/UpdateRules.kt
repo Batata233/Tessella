@@ -12,7 +12,7 @@ package dev.armbat
  */
 internal object UpdateRules {
 
-    private val assetPattern = Regex("""armbat-(.+)-(\d+)(?:-unsigned)?\.apk""")
+    private val assetPattern = Regex("""(?:tessella|armbat)-(.+)-(\d+)(?:-unsigned)?\.apk""")
     private val buildLine = Regex("""(?m)^[\s\-*]*build:\s*([0-9a-fA-F]{7,40})\s*$""")
 
     /** `0.1.2` and `3` out of `armbat-0.1.2-3.apk`, or null for any other name. */
