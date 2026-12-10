@@ -1,0 +1,193 @@
+# Relatório de validação — Tessella 1.0.0
+
+Data: 2026-12-10. Tudo marcado como **validado** foi executado de verdade no aparelho
+abaixo. O que não foi exercitado aparece em "Pendências e limitações", sem enfeite.
+
+## Ambiente
+
+- Host: CachyOS, JDK 17, AGP 9.0.1, NDK 29.0.14206865, CMake 3.30.3. Detalhes em
+  [ENVIRONMENT.md](ENVIRONMENT.md).
+- **Aparelho único: AYN Odin 2 Mini** (Snapdragon 8 Gen 2, Android 13, 1920×1080 em
+  paisagem), via ADB Wi‑Fi `192.168.1.68:5555`. Nenhum outro aparelho foi tocado e o
+  servidor adb nunca foi reiniciado.
+- Jogo de teste: **Ravensword: Shadowlands 1.26** (`com.crescentmoongames.ravensword2`,
+  só `armeabi-v7a`, Unity 3 + Mono, 554 MB).
+
+## Build e testes (estado final do `master`)
+
+| Etapa | Resultado |
+|---|---|
+| `assembleDebug` do armbat 0.2.1 sem mudanças (baseline) | BUILD SUCCESSFUL |
+| `testDebugUnitTest` | BUILD SUCCESSFUL — **166 testes, 0 falhas** |
+| `lintDebug` | BUILD SUCCESSFUL — **0 erros** (exceções intencionais em `app/lint.xml`) |
+| `assembleRelease` (R8 ligado) | BUILD SUCCESSFUL |
+
+**APK de release:** `build/lab/tessella-1.0.0-100-release.apk` (ignorado pelo git).
+
+- Tamanho: **20.746.231 bytes (19,8 MiB)**.
+- SHA-256: `3cce5b37572cb33da89169d5e2261f5bb956c4d921d9a3ef8af188f51c9de6c0`.
+- Assinado com uma **chave de teste local** (`build/lab/keys/test.jks`, fora do git),
+  não com uma chave de publicação.
+
+## Resultados no Odin 2 Mini
+
+### Motor e modos de execução
+
+| Teste | Resultado | Evidência |
+|---|---|---|
+| Baseline JIT (armbat sem mudanças) | Jogo renderiza | `screenshots/baseline_ravensword_jit_landscape.jpg` |
+| HYBRID_AUTO | Jogo renderiza; o perfil quente é pré-traduzido na sessão seguinte | `screenshots/ingame_ravensword_hybrid_landscape.jpg` |
+| STATIC_RECOMP_FULL (debug) | 993.170 blocos pré-traduzidos (24,96 s de CPU somada), 64.100 no JIT, 135 recusados como inseguros, 0 crashes | `screenshots/ingame_ravensword_static_landscape.jpg`, `data/ravensword_recomp_stats_static.json` |
+| STATIC_RECOMP_FULL (**release R8**) | 995.265 blocos, 61.955 no JIT, 131 recusados, 28,3 s de CPU, 0 crashes | `screenshots/release_r8_ravensword_static_landscape.jpg` |
+| DYNAMIC_JIT (**release R8 final**) | Jogo renderiza com o overlay de controles; `logcat -b crash` vazio, sem ANR | `screenshots/release_r8_ravensword_jit_landscape.jpg` |
+| Game Inspector | 5 libs, 173.947 entradas de código, 4.157 assets, engine `unity`; `tessella_map.json` de 1,17 MB | `data/ravensword_tessella_map.json` |
+
+A tradução estática abortava o processo em ops de coprocessador. Agora o patch do
+Dynarmic (`third_party/patches/dynarmic-tessella-aot.patch`) recusa no nível do IR os
+blocos que o emissor não suporta, e esses blocos ficam para o JIT.
+
+### Mods
+
+| Teste | Resultado | Evidência |
+|---|---|---|
+| Patch binário (JSON por `fileOffset` + IPS) | 3/3 patches aplicados em `libunity.so`; a mensagem alterada aparece no log do jogo | `screenshots/ingame_ravensword_mod_patch_landscape.jpg` |
+| Overlay de assets | Autoverificação OK: um asset que não existe no APK foi servido pelo AssetManager do jogo | log `mods: overlay de assets OK` |
+| Hook por plugin ARM64 (`docs/examples/invoke-counter`) | `mono_runtime_invoke` em `libmono.so`, original preservado, 147.210 chamadas, entradas e saídas balanceadas, jogo renderiza | `screenshots/ingame_ravensword_plugin_hook_landscape.jpg`, `data/ravensword_hooks_report.json` |
+| Ordem de carga e liga/desliga | Mostrados e operáveis na página do jogo | `screenshots/ui_game_page_mods_landscape.jpg` |
+
+### Controles
+
+| Teste | Resultado | Evidência |
+|---|---|---|
+| Overlay de toque sobre o jogo | Renderiza e o toque real continua chegando ao jogo | `screenshots/controls_overlay_ingame_landscape.jpg` |
+| Gamepad → toque | O botão A gera um toque sintético em (400,240) no guest de 800×480 | log `controles: primeiro toque entregue` |
+| Editor visual (SELECT+START) | Abre sobre o jogo em PT-BR; arrastar e salvar grava (0,679, 0,395); depois de reabrir, o A toca em (543,189) | `screenshots/controls_editor_ingame_landscape.jpg` |
+| Tela de controles do jogo | Abre pela página do jogo, na cor do tema; o B volta | `screenshots/ui_controls_game_landscape.jpg` |
+| Teste do controle (assistente) | O botão A acende; START sai | `screenshots/ui_onboarding_controller_test_landscape.jpg` |
+
+### Interface (navegação feita pelo controle sempre que possível)
+
+| Tela | Paisagem 1920×1080 | Retrato (celular 360×640 dp simulado) |
+|---|---|---|
+| Assistente (6 passos) | `ui_onboarding_language_landscape.jpg`, `ui_onboarding_theme_synthwave_landscape.jpg`, `ui_onboarding_mode_landscape.jpg`, `ui_onboarding_controller_test_landscape.jpg` | — |
+| Biblioteca | `ui_library_landscape.jpg`, `ui_library_en_landscape.jpg`, `ui_library_es_landscape.jpg` | `ui_library_portrait.jpg`; paisagem de celular: `ui_library_phone_landscape.jpg` |
+| Página do jogo | `ui_game_page_landscape.jpg`, `ui_game_page_mods_landscape.jpg`, `ui_game_page_session_landscape.jpg` | `ui_game_page_portrait.jpg` |
+| Configurações | `ui_settings_appearance_landscape.jpg`, `ui_settings_engine_landscape.jpg`, `ui_settings_language_en_landscape.jpg` | `ui_settings_portrait.jpg` |
+| Atualização | `ui_update_card_library_landscape.jpg`, `ui_update_sheet_en_tab_landscape.jpg`, `ui_update_sheet_downloading_landscape.jpg` | — |
+
+(Todas as imagens estão em `REPORTS/screenshots/`.)
+
+- **Tema:** Liquid Glass para Synthwave muda o app inteiro na hora, inclusive o overlay
+  dentro do jogo.
+- **Idioma:** PT-BR, inglês e espanhol trocam na hora; "Padrão do sistema" volta para
+  PT-BR.
+- **D-pad/A/B/X/Y/L1/R1:** validados em toda a interface:
+  - foco visível em todos os itens;
+  - X abre a página do jogo;
+  - B volta;
+  - R1 troca a seção nas Configurações e a aba do changelog;
+  - foco restaurado ao voltar para a biblioteca.
+- **Bugs achados no aparelho e corrigidos nesta sessão** (cada um com commit próprio,
+  revalidado no Odin):
+  1. Foco inicial não chegava ao cartão quando o app era aberto por toque.
+  2. L1/R1/X/Y não chegavam às telas depois de um toque.
+  3. O X virava DPAD_CENTER, pela tecla reserva do `Generic.kcm`, e abria o seletor
+     de APK.
+  4. O fundo dos diálogos recebia foco: o A fechava o painel de atualização como
+     "Depois".
+  5. O card "Última sessão" não era alcançável pelo D-pad.
+  6. O modo aparecia cru ("STATIC_RECOMP_FULL").
+  7. A tela de controles e o overlay não usavam a cor do tema.
+  8. No celular em retrato, a grade de 3 colunas quebrava o nome no meio e a marca
+     era cortada.
+  9. No celular em paisagem, o botão de Configurações saía da tela.
+
+### Atualizador
+
+Testado com uma API simulada no formato do GitHub, servida pelo PC e acessada pelo
+`adb reverse`, porque o firewall do PC bloqueia a LAN:
+
+- A checagem ao abrir mostra a notificação "Tessella 1.0.1 disponível" e o cartão na
+  biblioteca.
+- O painel mostra o changelog no idioma ativo, com abas PT/EN/ES.
+- O download mostra o progresso ao vivo ("Baixando… 39%") e confere o SHA-256.
+- Depois vem o instalador do sistema, sem seletor de apps.
+- Instalação real: `lastUpdateTime` mudou de 15:06:14 para 15:07:55 (fluxo antigo).
+- Um download já verificado é reaproveitado sem baixar de novo.
+- Evidências: `updater_dialog_landscape.jpg`, `updater_system_installer_landscape.jpg`,
+  `updater_installed_landscape.jpg` e os três `ui_update_*`.
+- O override de API só existe no build de depuração. Ele foi limpo no fim
+  (`--es updates_api default`).
+
+## Commits (a partir de `794257a`, armbat 0.2.1)
+
+Lista completa: `git log --oneline 794257a..HEAD`.
+
+- **Base e identidade:**
+  - `1f96cdd` baseline
+  - `312fad6` appId `dev.dfd.tessella` e pasta `/sdcard/Tessella`
+  - `257bffd`, `e901d08` ícone adaptativo
+- **Motor:**
+  - `6f0c931` modos de execução
+  - `5b6b280` Inspector + modo estático + recusa segura
+  - `9f6c439`, `c6a883d`, `9af4b2e`, `c6996e2` Game Inspector
+- **Mods:**
+  - `e400bfd` identidade de lib e patch em página só-leitura
+  - `1171663` autoverificação do overlay
+  - `5bf0dde` hooks por plugins ARM64
+  - `09a03bb` guia de modding, mod de exemplo e R8
+- **Tema e UI:**
+  - `a924897`, `341fd70`, `efdb870`, `31e34c9`, `659ca34`, `884f5f9`, `f92eacd` tema,
+    vidro e papéis de parede
+  - `9a3639d`, `8d8fa66`, `0d5149a`, `0664da6`, `51071eb`, `ba72505` telas novas e merge
+- **Controles:** `91db9c1`, `635e23f`, `c50d227`, `02b6dc3`, `ec41c76`
+- **Atualizador e i18n:**
+  - `79b1431` atualizador
+  - `781fdee` API local no debug e instalador explícito
+  - `3159fef` PT-BR/ES
+- **Qualidade e docs:** `c6d5ce3` lint; `069c80e` README e ARCHITECTURE
+- **Correções no aparelho:** `ce7313a`, `bac830f`, `1cff6d8`, `2d6b525`, `34e70a7`
+
+Nada foi enviado ao GitHub (`git push` não foi executado).
+
+## Pendências e limitações (honestas)
+
+1. **Nenhuma release real foi publicada no GitHub.** O atualizador foi validado contra
+   uma API simulada.
+2. **APK assinado só com chave de teste local.** A release pública precisa da chave
+   definitiva.
+3. **Overlay de arquivos (syscalls) não foi exercitado por um jogo real.** O Ravensword
+   lê os dados de dentro do APK. Só o overlay de assets foi provado no aparelho.
+4. **Sem medição de tempo de carga ou FPS entre os modos.** Os marcadores de log não
+   indicam "jogo pronto" de forma confiável, então nenhum ganho de desempenho é
+   afirmado.
+5. **Hooks em funções Thumb** só funcionam como substituição: não há chamada ao
+   original. Em ARM o original é preservado.
+6. **Retrato no Odin:** o firmware da AYN força a rotação em paisagem. O retrato foi
+   validado simulando um celular com `wm size`/`wm density` (restaurados em seguida),
+   não com o aparelho girado.
+7. **Telas sem captura em retrato:** assistente e painel de atualização.
+8. **Tela de lançamento do jogo** (`LaunchScreen`) ainda tem o visual Holo do armbat.
+9. **Navegação no diálogo de atualização:** depois de um toque, o foco inicial vai para
+   a aba "Português", não para "Atualizar".
+10. **Botão B na raiz da biblioteca** sai do app (é o "voltar" do Android).
+11. **Celular em paisagem (640 dp):** o nome do jogo na página do jogo quebra no meio da
+    palavra.
+12. **"Mapear jogo"** em andamento é descartado se você sair da página do jogo.
+13. **Jogo de teste:** o Ravensword registra `NullReferenceException` da GUI em todos os
+    modos. É comportamento do armbat baseline, não regressão.
+14. **Rotação do Odin:** o "lock 1" exibido pelo `cmd window user-rotation` não pôde ser
+    reposto junto com `accelerometer_rotation=1`, porque um anula o outro. Ficaram os
+    valores de `settings` originais (`accelerometer_rotation=1`, `user_rotation=1`) e a
+    tela segue em paisagem.
+
+## Limpeza feita
+
+- Servidores de teste parados e `adb reverse` das portas 8765/8766 removidos.
+- Perfil de controles de teste apagado de `/sdcard/Tessella/controls/`.
+- `build/lab` reduzido ao sysroot (`sdk/`), à chave de teste e ao APK de release.
+- Ficaram no aparelho, de propósito:
+  - o mod de exemplo `log-signature` em
+    `/sdcard/Tessella/mods/com.crescentmoongames.ravensword2/`, documentado no guia;
+  - os dois builds instalados, `dev.dfd.tessella` (release) e
+    `dev.dfd.tessella.debug`.

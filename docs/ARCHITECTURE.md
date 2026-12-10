@@ -104,6 +104,27 @@ essa camada com `RenderEffect` (blur + saturação) recortada ao seu formato. De
 wallpapers em Canvas (cinco animados, cinco estáticos), sem alocação por quadro nos
 caminhos próprios. Navegação completa por D-pad/analógico + A/B.
 
+Telas em `dev.tessella.ui.screens` (sem estado; o `Shell()` do `MainActivity`
+guarda tela, seção e passo do assistente, que sobrevivem à recriação por troca
+de idioma): biblioteca, página do jogo (modo, mapear, mods, última sessão),
+ajustes do jogo, configurações, controles, assistente de primeira execução e o
+painel de atualização.
+
+Quatro detalhes de entrada que valem para qualquer tela nova:
+
+- Itens clicáveis do Compose não aceitam foco em modo toque. Use
+  `InitialFocus(requester, chave)`: ele repete o pedido por alguns quadros e o
+  refaz quando a entrada vira controle/teclado.
+- Aberta por toque, a janela fica em modo toque sem View focada, e só o D-pad
+  sai disso sozinho. `MainActivity.dispatchKeyEvent` (e a janela de cada
+  `TessellaDialog`) chamam `requestFocusFromTouch()` no primeiro botão do
+  controle.
+- O `Generic.kcm` do Android dá tecla reserva a botões não tratados (X/START →
+  DPAD_CENTER, Y → BACK). Fora do jogo, botões do controle que a tela não usou
+  (menos A e B) são consumidos, senão o X clicaria o item focado.
+- Fundo de diálogo clicável ("toque fora fecha") precisa de
+  `focusProperties { canFocus = false }`, ou vira o primeiro alvo do D-pad.
+
 ## Atualizador
 
 `dev.armbat.Updates` consulta a API de releases do GitHub (`dfdx047/Tessella`),
