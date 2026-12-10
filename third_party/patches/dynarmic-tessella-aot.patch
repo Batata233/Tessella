@@ -1,8 +1,17 @@
 diff --git a/src/dynarmic/backend/arm64/a32_interface.cpp b/src/dynarmic/backend/arm64/a32_interface.cpp
-index 6bb24fd8..4e38c559 100644
+index 6bb24fd8..12e54d43 100644
 --- a/src/dynarmic/backend/arm64/a32_interface.cpp
 +++ b/src/dynarmic/backend/arm64/a32_interface.cpp
-@@ -165,6 +165,40 @@ struct Jit::Impl final {
+@@ -16,6 +16,8 @@
+ #include "dynarmic/backend/arm64/a32_jitstate.h"
+ #include "dynarmic/common/atomic.h"
+ #include "dynarmic/interface/A32/a32.h"
++#include "dynarmic/ir/basic_block.h"
++#include "dynarmic/ir/opcodes.h"
+ 
+ namespace Dynarmic::A32 {
+ 
+@@ -165,6 +167,120 @@ struct Jit::Impl final {
          ASSERT_FALSE("Unimplemented");
      }
  
@@ -19,8 +28,88 @@ index 6bb24fd8..4e38c559 100644
 +        if (current_address_space.Get(location)) {
 +            return 0;
 +        }
-+        current_address_space.GetOrEmit(location);
++        // Uma entrada estática pode ser um falso positivo (dado decodificado como
++        // instrução). Alguns ops só têm emissor que aborta o processo (acesso a
++        // coprocessador ausente, ops ainda não implementados no backend ARM64);
++        // na execução real o guest nunca chega lá, mas a tradução antecipada
++        // chegaria. Esses blocos ficam para o JIT sob demanda.
++        IR::Block block = current_address_space.GenerateIR(location);
++        for (const auto& inst : block) {
++            if (UnsafeForPrecompile(inst.GetOpcode())) {
++                return -2;
++            }
++        }
++        current_address_space.EmitPrepared(std::move(block));
 +        return 1;
++    }
++
++    static bool UnsafeForPrecompile(IR::Opcode op) {
++        switch (op) {
++        case IR::Opcode::A32CoprocInternalOperation:
++        case IR::Opcode::A32CoprocSendOneWord:
++        case IR::Opcode::A32CoprocSendTwoWords:
++        case IR::Opcode::A32CoprocGetOneWord:
++        case IR::Opcode::A32CoprocGetTwoWords:
++        case IR::Opcode::A32CoprocLoadWords:
++        case IR::Opcode::A32CoprocStoreWords:
++        case IR::Opcode::FPAbs16:
++        case IR::Opcode::FPHalfToFixedS16:
++        case IR::Opcode::FPHalfToFixedS32:
++        case IR::Opcode::FPHalfToFixedS64:
++        case IR::Opcode::FPHalfToFixedU16:
++        case IR::Opcode::FPHalfToFixedU32:
++        case IR::Opcode::FPHalfToFixedU64:
++        case IR::Opcode::FPMulAdd16:
++        case IR::Opcode::FPMulSub16:
++        case IR::Opcode::FPNeg16:
++        case IR::Opcode::FPRecipEstimate16:
++        case IR::Opcode::FPRecipExponent16:
++        case IR::Opcode::FPRecipStepFused16:
++        case IR::Opcode::FPRoundInt16:
++        case IR::Opcode::FPRSqrtEstimate16:
++        case IR::Opcode::FPRSqrtStepFused16:
++        case IR::Opcode::FPVectorEqual16:
++        case IR::Opcode::FPVectorMulAdd16:
++        case IR::Opcode::FPVectorNeg16:
++        case IR::Opcode::FPVectorRecipEstimate16:
++        case IR::Opcode::FPVectorRecipStepFused16:
++        case IR::Opcode::FPVectorRSqrtEstimate16:
++        case IR::Opcode::FPVectorRSqrtStepFused16:
++        case IR::Opcode::FPVectorToSignedFixed16:
++        case IR::Opcode::FPVectorToUnsignedFixed16:
++        case IR::Opcode::SignedSaturatedAdd8:
++        case IR::Opcode::SignedSaturatedAdd16:
++        case IR::Opcode::SignedSaturatedAdd32:
++        case IR::Opcode::SignedSaturatedAdd64:
++        case IR::Opcode::SignedSaturatedSub8:
++        case IR::Opcode::SignedSaturatedSub16:
++        case IR::Opcode::SignedSaturatedSub32:
++        case IR::Opcode::SignedSaturatedSub64:
++        case IR::Opcode::SignedSaturatedDoublingMultiplyReturnHigh16:
++        case IR::Opcode::SignedSaturatedDoublingMultiplyReturnHigh32:
++        case IR::Opcode::UnsignedSaturatedAdd8:
++        case IR::Opcode::UnsignedSaturatedAdd16:
++        case IR::Opcode::UnsignedSaturatedAdd32:
++        case IR::Opcode::UnsignedSaturatedAdd64:
++        case IR::Opcode::UnsignedSaturatedSub8:
++        case IR::Opcode::UnsignedSaturatedSub16:
++        case IR::Opcode::UnsignedSaturatedSub32:
++        case IR::Opcode::UnsignedSaturatedSub64:
++        case IR::Opcode::SM4AccessSubstitutionBox:
++        case IR::Opcode::VectorEqual128:
++        case IR::Opcode::VectorMaxS64:
++        case IR::Opcode::VectorMaxU64:
++        case IR::Opcode::VectorMinS64:
++        case IR::Opcode::VectorMinU64:
++        case IR::Opcode::VectorSignedMultiply16:
++        case IR::Opcode::VectorSignedMultiply32:
++        case IR::Opcode::VectorSignExtend64:
++        case IR::Opcode::VectorUnsignedMultiply16:
++        case IR::Opcode::VectorUnsignedMultiply32:
++            return true;
++        default:
++            return false;
++        }
 +    }
 +
 +    std::size_t CachedBlockCount() const {
@@ -43,7 +132,7 @@ index 6bb24fd8..4e38c559 100644
  private:
      void PerformRequestedCacheInvalidation(HaltReason hr) {
          if (Has(hr, HaltReason::CacheInvalidation)) {
-@@ -275,4 +309,20 @@ void Jit::DumpDisassembly() const {
+@@ -275,4 +391,20 @@ void Jit::DumpDisassembly() const {
      impl->DumpDisassembly();
  }
  
@@ -77,10 +166,10 @@ index 2c7ae777..d481228d 100644
  
      ASSERT(block_entries.insert({block.Location(), block_info.entry_point}).second);
 diff --git a/src/dynarmic/backend/arm64/address_space.h b/src/dynarmic/backend/arm64/address_space.h
-index 835566bd..ed99dc81 100644
+index 835566bd..a742d9c5 100644
 --- a/src/dynarmic/backend/arm64/address_space.h
 +++ b/src/dynarmic/backend/arm64/address_space.h
-@@ -45,6 +45,17 @@ public:
+@@ -45,6 +45,19 @@ public:
  
      void DumpDisassembly() const;
  
@@ -88,6 +177,8 @@ index 835566bd..ed99dc81 100644
 +    size_t BlockCount() const { return block_entries.size(); }
 +    size_t EmitCount() const { return emit_count; }
 +    size_t RemainingCodeSpace() { return GetRemainingSize(); }
++    // Tessella: emite um bloco cujo IR já foi gerado e inspecionado.
++    CodePtr EmitPrepared(IR::Block block) { return Emit(std::move(block)).entry_point; }
 +    template<typename Fn>
 +    void ForEachBlockLocation(Fn&& fn) const {
 +        for (const auto& entry : block_entries) {
@@ -98,7 +189,7 @@ index 835566bd..ed99dc81 100644
  protected:
      virtual EmitConfig GetEmitConfig() = 0;
      virtual void RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo& block_info) = 0;
-@@ -70,6 +81,7 @@ protected:
+@@ -70,6 +83,7 @@ protected:
      FakeCall FastmemCallback(u64 host_pc);
  
      const size_t code_cache_size;
@@ -107,7 +198,7 @@ index 835566bd..ed99dc81 100644
      oaknut::CodeGenerator code;
  
 diff --git a/src/dynarmic/interface/A32/a32.h b/src/dynarmic/interface/A32/a32.h
-index e1c5b40f..87c956f0 100644
+index e1c5b40f..5cd00cac 100644
 --- a/src/dynarmic/interface/A32/a32.h
 +++ b/src/dynarmic/interface/A32/a32.h
 @@ -7,6 +7,7 @@
@@ -118,16 +209,18 @@ index e1c5b40f..87c956f0 100644
  #include <memory>
  #include <string>
  #include <vector>
-@@ -47,6 +48,24 @@ public:
+@@ -47,6 +48,26 @@ public:
       */
      void InvalidateCacheRange(std::uint32_t start_address, std::size_t length);
  
 +    /**
 +     * Tessella: traduz antecipadamente o bloco que começa em `pc` (bit de estado
 +     * Thumb em `thumb`), com o FPSCR/estado atual do Jit, sem executá-lo.
-+     * Retorna 1 se um bloco novo foi emitido, 0 se já estava em cache e -1 se o
++     * Retorna 1 se um bloco novo foi emitido, 0 se já estava em cache, -1 se o
 +     * espaço restante do cache ficou abaixo de `reserve_bytes` (o resto do cache
-+     * fica para a tradução sob demanda). Não pode ser chamado durante Run.
++     * fica para a tradução sob demanda) e -2 se o bloco contém um op que o
++     * backend só emite abortando (fica para o JIT, que só o traduz se o guest
++     * de fato chegar nele). Não pode ser chamado durante Run.
 +     */
 +    int Precompile(std::uint32_t pc, bool thumb, std::size_t reserve_bytes);
 +

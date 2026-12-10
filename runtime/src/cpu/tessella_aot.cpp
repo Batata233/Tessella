@@ -84,6 +84,7 @@ struct State {
     std::atomic<std::uint64_t> lazy_blocks{0};
     std::atomic<std::uint64_t> precompile_ns{0};
     std::atomic<std::uint64_t> skipped_unmapped{0};
+    std::atomic<std::uint64_t> rejected_unsafe{0};
     std::atomic<std::uint64_t> budget_stops{0};
     std::atomic<std::uint64_t> ui_thread_skips{0};
     std::atomic<std::uint64_t> machines{0};
@@ -526,6 +527,7 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
             const std::int64_t started = NowNs();
             std::uint64_t done = 0;
             std::uint64_t unmapped = 0;
+            std::uint64_t rejected = 0;
             bool stopped = false;
             if (hooks.set_precompiling != nullptr) {
                 hooks.set_precompiling(hooks.callbacks, true);
@@ -539,6 +541,8 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
                 const int result = jit.Precompile(address, (entry & 1u) != 0, reserve);
                 if (result > 0) {
                     ++done;
+                } else if (result == -2) {
+                    ++rejected;  // op que o backend só emite abortando: fica para o JIT
                 } else if (result < 0) {
                     stopped = true;  // orçamento de cache: o resto fica sob demanda
                     break;
@@ -552,6 +556,7 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
             state.precompiled.fetch_add(done);
             state.precompile_ns.fetch_add(static_cast<std::uint64_t>(elapsed));
             state.skipped_unmapped.fetch_add(unmapped);
+            state.rejected_unsafe.fetch_add(rejected);
             if (stopped) {
                 state.budget_stops.fetch_add(1);
             }
@@ -612,7 +617,7 @@ std::string StatsJson() {
     std::snprintf(line, sizeof(line),
                   "  \"schema\": \"tessella-aot-stats/2\",\n  \"mode\": \"%s\",\n"
                   "  \"precompiledBlocks\": %llu,\n  \"precompileMs\": %.1f,\n"
-                  "  \"fallbackJitBlocks\": %llu,\n  \"skippedUnmapped\": %llu,\n"
+                  "  \"fallbackJitBlocks\": %llu,\n  \"skippedUnmapped\": %llu,\n  \"rejectedUnsafe\": %llu,\n"
                   "  \"budgetStops\": %llu,\n  \"uiThreadSkips\": %llu,\n  \"machines\": %llu,\n"
                   "  \"warmedMachines\": %llu,\n  \"staticMachines\": %llu,\n"
                   "  \"profileScans\": %llu,\n  \"libraries\": [",
@@ -621,6 +626,7 @@ std::string StatsJson() {
                   static_cast<double>(state.precompile_ns.load()) / 1e6,
                   static_cast<unsigned long long>(state.lazy_blocks.load()),
                   static_cast<unsigned long long>(state.skipped_unmapped.load()),
+                  static_cast<unsigned long long>(state.rejected_unsafe.load()),
                   static_cast<unsigned long long>(state.budget_stops.load()),
                   static_cast<unsigned long long>(state.ui_thread_skips.load()),
                   static_cast<unsigned long long>(state.machines.load()),

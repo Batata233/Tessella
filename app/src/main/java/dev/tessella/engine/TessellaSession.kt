@@ -29,7 +29,7 @@ object TessellaSession {
 
     /** Preenchido pelo Game Inspector; nulo = sem análise estática (só perfil quente). */
     @Volatile
-    var analyzer: StaticAnalyzer? = null
+    var analyzer: StaticAnalyzer? = InspectorAnalyzer
 
     @Volatile
     var lastMode: ExecutionMode = ExecutionMode.DYNAMIC_JIT

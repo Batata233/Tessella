@@ -1,0 +1,20 @@
+{
+  "schema": "tessella-aot-stats/2",
+  "mode": "STATIC_RECOMP_FULL",
+  "precompiledBlocks": 993170,
+  "precompileMs": 24964.3,
+  "fallbackJitBlocks": 64100,
+  "skippedUnmapped": 0,
+  "rejectedUnsafe": 135,
+  "budgetStops": 0,
+  "uiThreadSkips": 2,
+  "machines": 31,
+  "warmedMachines": 8,
+  "staticMachines": 5,
+  "profileScans": 34,
+  "libraries": [
+    {"file": "lib-ouya-ndk.so", "key": "lib-ouya-ndk.so-3b1f797df040e735", "loaded": true, "bias": "0x200da000", "staticEntries": 175, "hotEntries": 513, "hotFromDisk": 0, "threadRoles": {"FMOD stream thr": 171, "GLThread #": 171, "UnityPreload": 171}},
+    {"file": "libmono.so", "key": "libmono.so-47f0d290ad361800", "loaded": true, "bias": "0x23228000", "staticEntries": 42053, "hotEntries": 227810, "hotFromDisk": 83553, "threadRoles": {"FMOD stream thr": 42035, "GLThread #": 68980, "UnityMain": 58180, "UnityPreload": 58179, "__MONO__": 436}},
+    {"file": "libunity.so", "key": "libunity.so-85626a231f450fe0", "loaded": true, "bias": "0x23640000", "staticEntries": 129647, "hotEntries": 602463, "hotFromDisk": 112138, "threadRoles": {"FMOD file threa": 161, "FMOD stream thr": 130989, "FMODAudioDevice": 968, "GLThread #": 185616, "UnityMain": 141637, "UnityPreload": 141636, "UnityWorker": 205, "asyncProcessor": 25, "lla.debug:guest": 1226}}
+  ]
+}
