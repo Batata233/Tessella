@@ -128,3 +128,23 @@ object AxisMath {
     /** Interpolação linear do swipe, t em 0..1. */
     fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t.coerceIn(0f, 1f)
 }
+
+/**
+ * Encaixe da imagem do jogo no contêiner: mesmo cálculo do GuestFrame (escala
+ * uniforme, centralizado). Puro para poder ser testado.
+ */
+data class GuestFit(val containerW: Float, val containerH: Float, val guestW: Int, val guestH: Int) {
+    val factor: Float = if (guestW <= 0 || guestH <= 0 || containerW <= 0f || containerH <= 0f) {
+        1f
+    } else {
+        min(containerW / guestW, containerH / guestH)
+    }
+    val left: Float = (containerW - guestW * factor) / 2f
+    val top: Float = (containerH - guestH * factor) / 2f
+    val width: Float get() = guestW * factor
+    val height: Float get() = guestH * factor
+
+    fun toGuest(x: Float, y: Float): Vec2 = Vec2((x - left) / factor, (y - top) / factor)
+    fun containsHost(x: Float, y: Float): Boolean =
+        x >= left && y >= top && x < left + width && y < top + height
+}
