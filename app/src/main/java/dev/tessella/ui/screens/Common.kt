@@ -1,6 +1,12 @@
 package dev.tessella.ui.screens
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.input.InputMode
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -84,6 +90,29 @@ fun FocusRequester.tryRequestFocus(): Boolean {
     // também devolve false quando o foco não pôde ser dado.
     val result: Any? = runCatching { requestFocus() }.getOrElse { return false }
     return result != false
+}
+
+/**
+ * Foco inicial de uma tela. Itens clicáveis do Compose não aceitam foco em
+ * modo toque, então uma tela aberta por toque fica sem foco e o primeiro
+ * botão do controle não teria onde cair. O pedido é repetido por alguns
+ * quadros (o alvo pode ainda não estar composto) e refeito quando a entrada
+ * passa a ser controle/teclado, uma vez por [keys].
+ */
+@Composable
+fun InitialFocus(requester: FocusRequester, vararg keys: Any?) {
+    val inputMode = LocalInputModeManager.current.inputMode
+    var settled by remember(*keys) { mutableStateOf(false) }
+    LaunchedEffect(*keys, inputMode) {
+        if (settled) return@LaunchedEffect
+        repeat(30) {
+            withFrameNanos { }
+            if (requester.tryRequestFocus()) {
+                if (inputMode == InputMode.Keyboard) settled = true
+                return@LaunchedEffect
+            }
+        }
+    }
 }
 
 private fun Modifier.optionalFocus(requester: FocusRequester?): Modifier =

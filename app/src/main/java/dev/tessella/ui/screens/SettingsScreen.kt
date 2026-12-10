@@ -143,7 +143,7 @@ fun SettingsScreen(
         val index = sections.indexOf(current)
         onSection(sections[(index + delta + sections.size) % sections.size])
     }
-    LaunchedEffect(Unit) { railFocus.tryRequestFocus() }
+    InitialFocus(railFocus, Unit)
 
     val body: @Composable ColumnScope.() -> Unit = {
         when (current) {

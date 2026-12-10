@@ -66,7 +66,7 @@ fun GameSettingsScreen(
     var resolutionOpen by remember { mutableStateOf(false) }
     var refreshOpen by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(app.path) { firstFocus.tryRequestFocus() }
+    InitialFocus(firstFocus, app.path)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight && maxWidth >= 600.dp
@@ -185,7 +185,7 @@ fun SilenceEditorScreen(
     var text by remember(packageName) { mutableStateOf(initialText) }
     var editorFocused by remember { mutableStateOf(false) }
     val saveFocus = remember { FocusRequester() }
-    LaunchedEffect(packageName) { saveFocus.tryRequestFocus() }
+    InitialFocus(saveFocus, packageName)
     val shape = RoundedCornerShape(tokens.radii.medium)
 
     BoxWithConstraints(modifier.fillMaxSize()) {

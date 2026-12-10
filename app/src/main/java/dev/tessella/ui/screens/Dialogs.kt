@@ -142,7 +142,7 @@ fun MessageDialog(title: String, text: String?, onDismiss: () -> Unit) {
             GlyphButton(stringResource(R.string.ok), null, onDismiss, primary = true, focusRequester = focus)
         }
     }
-    LaunchedEffect(Unit) { focus.tryRequestFocus() }
+    InitialFocus(focus, Unit)
 }
 
 /** Pergunta destrutiva: o foco começa em "cancelar". */
@@ -166,7 +166,7 @@ fun ConfirmDialog(
             GlyphButton(confirm, Glyph.Trash, onConfirm, danger = true)
         }
     }
-    LaunchedEffect(Unit) { focus.tryRequestFocus() }
+    InitialFocus(focus, Unit)
 }
 
 /** Lista de escolhas exclusivas; o foco começa na opção atual. */
@@ -205,7 +205,7 @@ fun <T> ChoiceDialog(
             GlyphButton(stringResource(R.string.ui_cancel), null, onDismiss)
         }
     }
-    LaunchedEffect(Unit) { focus.tryRequestFocus() }
+    InitialFocus(focus, Unit)
 }
 
 /**
@@ -256,7 +256,7 @@ fun GameMenuDialog(
             NavRow(stringResource(R.string.menu_delete), then(onDelete), glyph = Glyph.Trash, danger = true, showChevron = false)
         }
     }
-    LaunchedEffect(Unit) { focus.tryRequestFocus() }
+    InitialFocus(focus, Unit)
 }
 
 /**
@@ -310,7 +310,7 @@ fun DataDialog(
             GlyphButton(stringResource(R.string.ui_add), Glyph.Data, onUnpack, primary = true, enabled = ready)
         }
     }
-    LaunchedEffect(Unit) { focus.tryRequestFocus() }
+    InitialFocus(focus, Unit)
 
     if (chooseTarget) {
         ChoiceDialog(
@@ -368,5 +368,5 @@ fun DataProgressDialog(name: String, percent: Int, onCancel: () -> Unit) {
             GlyphButton(stringResource(R.string.ui_cancel), Glyph.Close, onCancel, focusRequester = focus)
         }
     }
-    LaunchedEffect(Unit) { focus.tryRequestFocus() }
+    InitialFocus(focus, Unit)
 }

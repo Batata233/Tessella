@@ -163,7 +163,7 @@ fun UpdateSheet(
             GlyphButton(stringResource(R.string.ui_update_now), Glyph.Update, onInstall, primary = true, enabled = !busy, focusRequester = installFocus)
         }
     }
-    LaunchedEffect(Unit) { installFocus.tryRequestFocus() }
+    InitialFocus(installFocus, Unit)
 }
 
 /** O markdown simples do changelog: títulos, itens e parágrafos. */

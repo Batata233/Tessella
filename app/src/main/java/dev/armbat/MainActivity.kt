@@ -352,6 +352,14 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // Tessella: o teste de controle observa toda tecla (sem consumir).
         GamepadProbe.dispatchKey(event)
+        // Tessella: aberta por toque, a interface fica em modo toque e sem View
+        // com foco; só o D-pad tira o Android desse modo sozinho. Um botão do
+        // controle (A, B, X, Y, L1, R1...) também tira, para chegar à tela.
+        if (event.action == KeyEvent.ACTION_DOWN && KeyEvent.isGamepadButton(event.keyCode) &&
+            !guest.isRunning() && window.decorView.isInTouchMode
+        ) {
+            findViewById<android.view.ViewGroup>(android.R.id.content)?.getChildAt(0)?.requestFocusFromTouch()
+        }
         // Tessella: remapeamento, gamepad→toque e o atalho do editor de controles
         // (SELECT+START) decidem antes; teclas de sistema nunca são tomadas.
         if (guest.onInputKey(event)) {

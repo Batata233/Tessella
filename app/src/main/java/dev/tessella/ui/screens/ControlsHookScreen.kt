@@ -41,7 +41,7 @@ fun ControlsHookScreen(
 ) {
     val tokens = LocalTessella.current
     val backFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { backFocus.tryRequestFocus() }
+    InitialFocus(backFocus, Unit)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight && maxWidth >= 600.dp
         val pad = if (landscape) tokens.spacing.xl else tokens.spacing.l

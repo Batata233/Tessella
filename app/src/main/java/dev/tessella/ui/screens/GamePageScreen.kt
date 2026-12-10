@@ -88,7 +88,7 @@ fun GamePageScreen(
 ) {
     val tokens = LocalTessella.current
     val playFocus = remember { FocusRequester() }
-    LaunchedEffect(app.path) { playFocus.tryRequestFocus() }
+    InitialFocus(playFocus, app.path)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight && maxWidth >= 600.dp
