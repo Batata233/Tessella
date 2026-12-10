@@ -9,6 +9,7 @@
 
 #include "armbat/tessella_aot.h"
 #include "armbat/tessella_mods.h"
+#include "armbat/tessella_hooks.h"
 
 namespace {
 
@@ -125,4 +126,31 @@ Java_dev_tessella_engine_TessellaNative_statsJson(JNIEnv* env, jobject) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_dev_tessella_engine_TessellaNative_modsReportJson(JNIEnv* env, jobject) {
     return env->NewStringUTF(armbat::tessella::mods::ReportJson().c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_tessella_engine_TessellaNative_loadPlugins(JNIEnv* env, jobject, jobjectArray paths,
+                                                     jstring package_name) {
+    std::vector<std::string> list;
+    const jsize count = paths != nullptr ? env->GetArrayLength(paths) : 0;
+    for (jsize i = 0; i < count; ++i) {
+        auto item = static_cast<jstring>(env->GetObjectArrayElement(paths, i));
+        if (item == nullptr) continue;
+        const char* text = env->GetStringUTFChars(item, nullptr);
+        list.emplace_back(text);
+        env->ReleaseStringUTFChars(item, text);
+        env->DeleteLocalRef(item);
+    }
+    std::string package;
+    if (package_name != nullptr) {
+        const char* text = env->GetStringUTFChars(package_name, nullptr);
+        package = text;
+        env->ReleaseStringUTFChars(package_name, text);
+    }
+    armbat::tessella::hooks::LoadPlugins(list, package);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_tessella_engine_TessellaNative_hooksReportJson(JNIEnv* env, jobject) {
+    return env->NewStringUTF(armbat::tessella::hooks::ReportJson().c_str());
 }

@@ -66,12 +66,21 @@ object TessellaSession {
             patches.map { it.find }.toTypedArray(),
             patches.map { it.replace }.toTypedArray(),
         )
+        // Plugins nativos: uma vez por processo (o init registra hooks globais).
+        val plugins = if (pluginsLoaded) emptyList() else ModManager.plugins(context, packageName)
+        if (plugins.isNotEmpty()) {
+            pluginsLoaded = true
+            TessellaNative.loadPlugins(plugins.map { it.absolutePath }.toTypedArray(), packageName)
+        }
         ArmbatLog.i(
             TAG,
             "sessão pronta em ${(System.nanoTime() - started) / 1_000_000} ms " +
-                "(overlay=${overlay.size} patches=${patches.size})",
+                "(overlay=${overlay.size} patches=${patches.size} plugins=${plugins.size})",
         )
     }
+
+    @Volatile
+    private var pluginsLoaded = false
 
     /** Grava perfil quente, estatísticas do motor e relatório de mods no cache do jogo. */
     fun flush(packageName: String?) {
@@ -79,6 +88,7 @@ object TessellaSession {
             TessellaNative.flush()
             if (!packageName.isNullOrEmpty()) {
                 File(cacheDir(packageName), "mods_report.json").writeText(TessellaNative.modsReportJson())
+                File(cacheDir(packageName), "hooks_report.json").writeText(TessellaNative.hooksReportJson())
             }
         }.onFailure { ArmbatLog.w(TAG, "flush falhou: $it") }
     }

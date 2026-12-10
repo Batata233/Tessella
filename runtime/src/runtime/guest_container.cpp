@@ -1,6 +1,7 @@
 #include "armbat/guest_container.h"
 #include "armbat/tessella_aot.h"
 #include "armbat/tessella_mods.h"
+#include "armbat/tessella_hooks.h"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -71,7 +72,7 @@ namespace {
 // de qualquer bloco dela ser traduzido) e o plano de tradução antecipada recebe
 // as entradas dela.
 void TessellaLibraryLoaded(armbat::GuestArena& arena, armbat::A32Machine* machine,
-                           const std::string& host_path) {
+                           armbat::HleRegistry* hle, const std::string& host_path) {
     armbat::tessella::mods::GuestMemoryAccess access;
     access.read = [&arena](std::uint32_t address, void* out, std::size_t length) {
         if (!arena.IsMapped(address, length)) {
@@ -120,6 +121,9 @@ void TessellaLibraryLoaded(armbat::GuestArena& arena, armbat::A32Machine* machin
         }
     };
     armbat::tessella::mods::ApplyPatches(host_path, access);
+    armbat::tessella::hooks::InstallForLibrary(host_path, access, [hle](std::uint32_t size) {
+        return hle != nullptr ? hle->AllocateData(size) : 0u;
+    });
     armbat::tessella::OnLibraryLoaded(host_path);
 }
 }  // namespace
@@ -345,6 +349,10 @@ struct GuestContainer::Impl {
             return false;
         }
 
+        // Tessella: o tratador dos hooks de plugin entra antes de qualquer thread
+        // do guest existir (as threads copiam os tratadores da máquina principal).
+        tessella::hooks::SetArena(&arena);
+        machine->AddSvcHandler(&tessella::hooks::HandleSvc);
         hle = std::make_unique<HleRegistry>(*machine, arena, kStubAddr);
         RegisterStandardFunctions(*hle);
         heap->RegisterFunctions(*hle);
@@ -2227,7 +2235,7 @@ GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& p
         *error = impl_->bionic->LastError();
         return LoadResult::Failed;
     }
-    TessellaLibraryLoaded(impl_->arena, impl_->machine.get(), path);
+    TessellaLibraryLoaded(impl_->arena, impl_->machine.get(), impl_->hle.get(), path);
     const std::size_t slash = path.find_last_of('/');
     const std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
     const std::uint32_t on_load = impl_->bionic->Dlsym(handle, "JNI_OnLoad");
@@ -2411,7 +2419,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
             *error = library.file + ": " + reason;
             return false;
         }
-        TessellaLibraryLoaded(impl_->arena, impl_->machine.get(), path);
+        TessellaLibraryLoaded(impl_->arena, impl_->machine.get(), impl_->hle.get(), path);
         const std::uint32_t on_load = impl_->bionic->Dlsym(handle, "JNI_OnLoad");
         if (on_load != 0) {
             impl_->on_load.push_back(PendingOnLoad{path, library.file, library.soname, on_load});

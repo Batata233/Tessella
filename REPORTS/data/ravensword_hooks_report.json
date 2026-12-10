@@ -1,0 +1,7 @@
+{
+  "schema": "tessella-hooks/1",
+  "plugins": ["invoke-counter__libinvoke_counter.so: carregado"],
+  "hooks": [
+    {"plugin": "invoke-counter__libinvoke_counter.so", "library": "libmono.so", "symbol": "mono_runtime_invoke", "guestAddress": "0x23428eb4", "original": true, "calls": 147210, "status": "instalado (original preservado)"}
+  ]
+}

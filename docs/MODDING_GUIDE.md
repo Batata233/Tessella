@@ -13,7 +13,8 @@ O Tessella carrega mods por jogo sem tocar no APK original. Tudo fica em
     ├── assets/...            substitui assets do APK (mesmo caminho relativo)
     ├── files/obb/...         substitui arquivos de /sdcard/Tessella/android/obb/<pacote>/
     ├── files/data/...        substitui arquivos de /sdcard/Tessella/android/data/<pacote>/
-    └── patches/<nome>.ips    patches IPS citados no mod.json
+    ├── patches/<nome>.ips    patches IPS citados no mod.json
+    └── plugins/<nome>.so     plugins nativos ARM64 com hooks de função (seção 7)
 ```
 
 ## 2. `mod.json`
@@ -93,13 +94,65 @@ de log do Unity com dois patches JSON e um IPS. Copie a pasta para
 `/sdcard/Tessella/mods/com.crescentmoongames.ravensword2/log-signature/` e rode o jogo:
 o logcat passa a mostrar `(Tessella: ./Runtime/... Line: 54)`.
 
-## 7. Limitações atuais (honestas)
+## 7. Hooks de função (plugins nativos ARM64)
 
-- **Hooks de função por plugin `.so` ARM64** ainda não existem; hoje um mod troca
-  bytes (incluindo instruções ARM/Thumb, ex.: um `BX LR` para desligar uma função).
+Um plugin é uma `.so` **arm64-v8a** em `plugins/` dentro da pasta do mod. O Tessella
+copia o arquivo para a área privada do app (o `/sdcard` não permite executar código),
+faz `dlopen` no processo do jogo e chama `tessella_plugin_init()` antes de o jogo
+carregar as próprias bibliotecas. A API está em
+[`runtime/include/tessella/tessella_plugin.h`](../runtime/include/tessella/tessella_plugin.h).
+
+```c
+#include "tessella/tessella_plugin.h"
+
+static const TessellaPluginApi* api;
+
+static void on_enter(TessellaHookContext* ctx, void* user) {
+    uint32_t arg0 = api->reg(ctx, 0);          /* r0-r3 = argumentos */
+    /* api->set_reg(ctx, 1, ...)  muda um argumento e deixa a original rodar   */
+    /* api->skip(ctx, 0, 0)       não roda a original e devolve 0              */
+}
+
+static void on_leave(TessellaHookContext* ctx, void* user) {
+    uint32_t ret = api->reg(ctx, 0);           /* retorno da original */
+}
+
+int tessella_plugin_init(const TessellaPluginApi* a) {
+    api = a;
+    return a->hook_symbol("libmono.so", "mono_runtime_invoke", on_enter, on_leave, NULL) >= 0 ? 0 : -1;
+}
+```
+
+Como funciona: o início da função do guest vira `SVC #id ; BX R12` (com uma ponte
+`BX PC` para funções Thumb). O SVC chama o `on_enter` no host; depois o `BX R12`
+segue para um trampolim com as duas instruções originais (a função roda normalmente),
+ou volta direto a quem chamou (`skip`). Com `on_leave`, o endereço de retorno passa
+por um stub que chama o callback com o valor de retorno. Nenhuma execução aninhada é
+usada, então exceções do Mono, `longjmp` e sinais atravessam o hook.
+
+Regras:
+- A original só é preservada em funções **ARM** cujas duas primeiras instruções não
+  usam o PC (o caso comum: `push {...}`, `sub sp, ...`). Em Thumb, ou com prólogo que
+  lê o PC, o hook é de **substituição**: `has_original()` devolve 0 e a função retorna
+  o `r0` deixado pelo `on_enter`.
+- A função precisa ter ao menos 8 bytes (ARM) ou 12–14 bytes (Thumb).
+- `call_guest` chama outras funções do jogo numa execução aninhada; não use com código
+  que lança exceções do Mono ou faz `longjmp` para fora.
+- Resultado de cada hook (instalado, original preservada, número de chamadas):
+  `/sdcard/Tessella/cache/<pacote>/hooks_report.json` (esquema `tessella-hooks/1`).
+
+Exemplo completo e validado: `docs/examples/invoke-counter/` (compile com `build.sh`,
+que usa o NDK). No Ravensword ele interceptou 147.210 chamadas de `mono_runtime_invoke`
+numa sessão, com a original rodando e o jogo renderizando normalmente.
+
+## 8. Limitações atuais (honestas)
+
 - A sobreposição de **assets** usa `ResourcesLoader` do Android 11+ no `Resources`
-  do jogo; ela cobre quem lê assets pelo `AssetManager`. Jogos que abrem o próprio
+  do jogo; ela cobre quem lê assets pelo `AssetManager` Java e o `AAssetManager`
+  nativo (que no Tessella é o mesmo objeto da plataforma). Jogos que abrem o próprio
   APK como zip (caso do Unity, que lê `assets/bin/Data` direto do arquivo) não veem
-  essa camada — para eles use patches ou `files/obb`/`files/data`.
-- Patches só valem para bibliotecas carregadas pelo carregador do guest (as `.so`
-  32-bit do jogo).
+  essa camada — para eles use patches, plugins ou `files/obb`/`files/data`.
+- O overlay de **arquivos** (`files/obb`, `files/data`) troca caminhos exatos na
+  camada de syscalls do guest; ainda não foi exercitado por um jogo de teste real.
+- Patches e hooks só valem para bibliotecas carregadas pelo carregador do guest (as
+  `.so` 32-bit do jogo).

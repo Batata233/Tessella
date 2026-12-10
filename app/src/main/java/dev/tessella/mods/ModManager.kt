@@ -71,6 +71,32 @@ object ModManager {
         setOrder(context, packageName, names)
     }
 
+    /**
+     * Plugins nativos ARM64 dos mods ligados (`plugins/<nome>.so`), na ordem de carga.
+     * O armazenamento compartilhado é montado sem permissão de execução, então cada
+     * plugin é copiado para a área privada do app antes do dlopen.
+     */
+    fun plugins(context: Context, packageName: String): List<File> {
+        val target = File(context.codeCacheDir, "tessella_plugins/$packageName").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val out = mutableListOf<File>()
+        for (entry in list(context, packageName).filter { it.enabled }) {
+            val files = File(entry.folder, "plugins").listFiles { file -> file.isFile && file.name.endsWith(".so") }
+                ?.sortedBy { it.name }.orEmpty()
+            for (file in files) {
+                runCatching {
+                    val copy = File(target, "${entry.info.id}__${file.name}")
+                    file.copyTo(copy, overwrite = true)
+                    copy.setReadOnly()
+                    out += copy
+                }.onFailure { ArmbatLog.w(TAG, "mods: plugin ${file.name} de ${entry.info.id} não copiado: $it") }
+            }
+        }
+        return out
+    }
+
     /** Tabela de overlay de arquivos (caminho original -> arquivo do mod), último mod vence. */
     fun fileOverlay(context: Context, packageName: String): Map<String, String> {
         val mapping = LinkedHashMap<String, String>()

@@ -35,6 +35,7 @@ add_library(armbat_core STATIC
     src/runtime/log.cpp
     src/runtime/symbolizer.cpp
     src/runtime/tessella_mods.cpp
+    src/runtime/tessella_hooks.cpp
     src/runtime/guest_container.cpp
 )
 

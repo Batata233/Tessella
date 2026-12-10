@@ -1,0 +1,7 @@
+{
+  "id": "invoke-counter",
+  "name": "Contador de mono_runtime_invoke",
+  "version": "1.0",
+  "author": "Tessella",
+  "description": "Plugin de exemplo: envolve mono_runtime_invoke da libmono.so, conta as chamadas e chama a original."
+}

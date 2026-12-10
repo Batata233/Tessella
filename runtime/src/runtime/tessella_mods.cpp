@@ -160,9 +160,16 @@ bool LoadBias(const std::string& host_path, const std::vector<Segment>& segments
     }
     const std::string file = Basename(host_path);
     std::uint32_t base = 0;
+    // Caminho exato primeiro: um jogo pode carregar duas bibliotecas com o mesmo
+    // nome (o stub de lib/ e a real de assets/libs/, caso do Unity antigo).
     for (const GuestModule& module : GuestModules()) {
-        if (module.path == host_path || Basename(module.path) == file) {
-            if (base == 0 || module.base < base) {
+        if (module.path == host_path && (base == 0 || module.base < base)) {
+            base = module.base;
+        }
+    }
+    if (base == 0) {
+        for (const GuestModule& module : GuestModules()) {
+            if (Basename(module.path) == file && (base == 0 || module.base < base)) {
                 base = module.base;
             }
         }

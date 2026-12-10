@@ -36,4 +36,9 @@ object TessellaNative {
     external fun statsJson(): String
 
     external fun modsReportJson(): String
+
+    /** Carrega plugins nativos ARM64 (cópias privadas) e chama tessella_plugin_init. */
+    external fun loadPlugins(paths: Array<String>, packageName: String)
+
+    external fun hooksReportJson(): String
 }
