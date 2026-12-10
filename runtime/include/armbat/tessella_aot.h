@@ -51,8 +51,10 @@ void Configure(ExecutionMode mode, const std::string& cache_dir);
 ExecutionMode Mode();
 
 // Entradas estáticas de uma biblioteca do jogo, relativas ao espaço de vaddr do
-// ELF, com bit 0 = Thumb. `key` identifica a biblioteca no cache (nome+hash).
-void SetStaticEntries(const std::string& file_name, const std::string& key,
+// ELF, com bit 0 = Thumb. Um jogo pode ter duas bibliotecas com o mesmo nome (o
+// Unity antigo guarda a real em assets/libs e um stub em lib/), então o tamanho
+// do arquivo escolhe qual conjunto vale para a biblioteca que de fato carregou.
+void SetStaticEntries(const std::string& file_name, std::uint64_t file_size,
                       std::vector<std::uint32_t> entries);
 
 // O container mapeou e relocou uma biblioteca do jogo. `host_path` é o caminho

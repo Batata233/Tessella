@@ -13,8 +13,11 @@ object TessellaNative {
     /** [mode]: 0 = JIT dinâmico, 1 = recompilação estática completa, 2 = híbrido. */
     external fun configure(mode: Int, cacheDir: String)
 
-    /** Entradas de código (vaddr relativo ao ELF, bit 0 = Thumb) de uma biblioteca do jogo. */
-    external fun setStaticEntries(file: String, key: String, entries: IntArray)
+    /**
+     * Entradas de código (vaddr relativo ao ELF, bit 0 = Thumb) de uma biblioteca do jogo;
+     * [size] distingue bibliotecas homônimas (ex.: stub em lib/ e real em assets/libs/).
+     */
+    external fun setStaticEntries(file: String, size: Long, entries: IntArray)
 
     external fun setFileOverlay(originals: Array<String>, replacements: Array<String>)
 

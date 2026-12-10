@@ -2,6 +2,12 @@
 #include "armbat/tessella_aot.h"
 #include "armbat/tessella_mods.h"
 
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <cstdio>
+
 #include <chrono>
 #include <algorithm>
 #include <atomic>
@@ -78,7 +84,34 @@ void TessellaLibraryLoaded(armbat::GuestArena& arena, armbat::A32Machine* machin
         if (!arena.IsMapped(address, length)) {
             return false;
         }
-        std::memcpy(arena.Ptr(address), data, length);
+        // O texto e o .rodata da biblioteca ficam só-leitura no host, espelhando a
+        // proteção do guest. A página é aberta para escrita só durante a cópia e
+        // volta à proteção que tinha (lida de /proc/self/maps).
+        const auto host = reinterpret_cast<std::uintptr_t>(arena.Ptr(address));
+        const std::uintptr_t page = 4096;
+        const std::uintptr_t begin = host & ~(page - 1);
+        const std::uintptr_t end = (host + length + page - 1) & ~(page - 1);
+        int original = PROT_READ;
+        if (std::FILE* maps = std::fopen("/proc/self/maps", "re")) {
+            char line[512];
+            while (std::fgets(line, sizeof(line), maps) != nullptr) {
+                unsigned long low = 0;
+                unsigned long high = 0;
+                char perms[8] = {};
+                if (std::sscanf(line, "%lx-%lx %7s", &low, &high, perms) == 3 && begin >= low &&
+                    begin < high) {
+                    original = (perms[0] == 'r' ? PROT_READ : 0) | (perms[1] == 'w' ? PROT_WRITE : 0) |
+                               (perms[2] == 'x' ? PROT_EXEC : 0);
+                    break;
+                }
+            }
+            std::fclose(maps);
+        }
+        if (::mprotect(reinterpret_cast<void*>(begin), end - begin, PROT_READ | PROT_WRITE) != 0) {
+            return false;
+        }
+        std::memcpy(reinterpret_cast<void*>(host), data, length);
+        ::mprotect(reinterpret_cast<void*>(begin), end - begin, original);
         return true;
     };
     access.invalidate = [machine](std::uint32_t address, std::size_t length) {

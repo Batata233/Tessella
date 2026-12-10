@@ -50,14 +50,15 @@ Java_dev_tessella_engine_TessellaNative_configure(JNIEnv* env, jobject, jint mod
 
 extern "C" JNIEXPORT void JNICALL
 Java_dev_tessella_engine_TessellaNative_setStaticEntries(JNIEnv* env, jobject, jstring file,
-                                                       jstring key, jintArray entries) {
+                                                       jlong size, jintArray entries) {
     std::vector<std::uint32_t> values;
     if (entries != nullptr) {
         const jsize length = env->GetArrayLength(entries);
         values.resize(static_cast<std::size_t>(length));
         env->GetIntArrayRegion(entries, 0, length, reinterpret_cast<jint*>(values.data()));
     }
-    armbat::tessella::SetStaticEntries(Utf(env, file), Utf(env, key), std::move(values));
+    armbat::tessella::SetStaticEntries(Utf(env, file), static_cast<std::uint64_t>(size),
+                                       std::move(values));
 }
 
 extern "C" JNIEXPORT void JNICALL

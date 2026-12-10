@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -73,6 +74,8 @@ struct State {
     std::atomic<int> mode{static_cast<int>(ExecutionMode::DynamicJit)};
     std::string cache_dir;
     std::map<std::string, std::unique_ptr<Library>> libraries;  // por nome de arquivo
+    // Entradas estáticas vindas do Game Inspector: nome -> (tamanho -> entradas).
+    std::map<std::string, std::map<std::uint64_t, std::vector<std::uint32_t>>> candidates;
     std::vector<Library*> ordered;  // ordem de registro (índice estável)
     std::vector<Range> ranges;
     std::atomic<std::uint64_t> version{0};  // muda quando uma biblioteca é carregada
@@ -337,26 +340,48 @@ ExecutionMode Mode() {
     return static_cast<ExecutionMode>(Global().mode.load());
 }
 
-void SetStaticEntries(const std::string& file_name, const std::string& key,
+void SetStaticEntries(const std::string& file_name, std::uint64_t file_size,
                       std::vector<std::uint32_t> entries) {
     State& state = Global();
     const std::lock_guard lock(state.mutex);
-    auto& slot = state.libraries[file_name];
-    if (!slot) {
-        slot = std::make_unique<Library>();
-        slot->index = state.ordered.size();
-        state.ordered.push_back(slot.get());
-    }
-    slot->file_name = file_name;
-    slot->key = key;
-    slot->entries = std::move(entries);
-    LoadHot(state, *slot);
-    ARMBAT_LOG_INFO(kTag, "aot: %s entradas estáticas=%zu perfil quente=%zu (%zu papéis de thread)",
-                    file_name.c_str(), slot->entries.size(), slot->hot_loaded, slot->groups.size());
+    ARMBAT_LOG_INFO(kTag, "aot: entradas estáticas de %s (%llu bytes): %zu", file_name.c_str(),
+                    static_cast<unsigned long long>(file_size), entries.size());
+    state.candidates[file_name][file_size] = std::move(entries);
 }
+
+namespace {
+// Identidade do arquivo carregado: FNV-1a 64 do conteúdo (chave do cache).
+bool HashFile(const std::string& path, std::uint64_t* size, std::uint64_t* hash) {
+    std::FILE* file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr) {
+        return false;
+    }
+    std::uint64_t value = 1469598103934665603ull;
+    std::uint64_t total = 0;
+    std::vector<unsigned char> buffer(1 << 16);
+    for (;;) {
+        const std::size_t read = std::fread(buffer.data(), 1, buffer.size(), file);
+        if (read == 0) {
+            break;
+        }
+        for (std::size_t i = 0; i < read; ++i) {
+            value ^= buffer[i];
+            value *= 1099511628211ull;
+        }
+        total += read;
+    }
+    std::fclose(file);
+    *size = total;
+    *hash = value;
+    return true;
+}
+}  // namespace
 
 void OnLibraryLoaded(const std::string& host_path) {
     State& state = Global();
+    if (static_cast<ExecutionMode>(state.mode.load()) == ExecutionMode::DynamicJit) {
+        return;
+    }
     const std::string file = Basename(host_path);
     std::uint32_t base = 0;
     for (const GuestModule& module : GuestModules()) {
@@ -370,28 +395,45 @@ void OnLibraryLoaded(const std::string& host_path) {
     std::uint32_t lo = 0;
     std::uint32_t hi = 0;
     const bool layout = ReadLoadLayout(host_path, &min_vaddr, &lo, &hi);
+    std::uint64_t size = 0;
+    std::uint64_t hash = 0;
+    if (base == 0 || !layout || !HashFile(host_path, &size, &hash)) {
+        ARMBAT_LOG_WARN(kTag, "aot: %s carregada sem base/layout conhecido (base=0x%08x)",
+                        file.c_str(), base);
+        return;
+    }
+    char key[96];
+    std::snprintf(key, sizeof(key), "%s-%016llx", file.c_str(), static_cast<unsigned long long>(hash));
     const std::lock_guard lock(state.mutex);
-    auto found = state.libraries.find(file);
-    if (found == state.libraries.end()) {
-        return;
+    auto& slot = state.libraries[key];
+    if (slot) {
+        return;  // mesma biblioteca carregada duas vezes
     }
-    if (base == 0 || !layout) {
-        ARMBAT_LOG_WARN(kTag, "aot: %s carregada sem base conhecida (base=0x%08x layout=%d)",
-                        file.c_str(), base, layout ? 1 : 0);
-        return;
+    slot = std::make_unique<Library>();
+    Library& library = *slot;
+    library.index = state.ordered.size();
+    state.ordered.push_back(&library);
+    library.file_name = file;
+    library.key = key;
+    const auto named = state.candidates.find(file);
+    if (named != state.candidates.end()) {
+        const auto sized = named->second.find(size);
+        if (sized != named->second.end()) {
+            library.entries = sized->second;
+        }
     }
-    Library& library = *found->second;
-    if (library.loaded) {
-        return;
-    }
+    LoadHot(state, library);
     library.loaded = true;
     library.bias = base - (min_vaddr & ~0xfffu);
     library.lo = lo;
     library.hi = hi;
     state.ranges.push_back(Range{library.bias + lo, library.bias + hi, &library});
     state.version.fetch_add(1);
-    ARMBAT_LOG_INFO(kTag, "aot: %s em 0x%08x (bias 0x%08x, texto 0x%x-0x%x)", file.c_str(), base,
-                    library.bias, lo, hi);
+    ARMBAT_LOG_INFO(kTag,
+                    "aot: %s em 0x%08x (bias 0x%08x, texto 0x%x-0x%x, %llu bytes) estáticas=%zu "
+                    "quentes=%zu (%zu papéis)",
+                    key, base, library.bias, lo, hi, static_cast<unsigned long long>(size),
+                    library.entries.size(), library.hot_loaded, library.groups.size());
 }
 
 void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& hooks) {

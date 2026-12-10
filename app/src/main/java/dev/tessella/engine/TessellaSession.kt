@@ -5,8 +5,6 @@ import dev.armbat.ArmbatLog
 import dev.armbat.GuestStorage
 import dev.tessella.mods.ModManager
 import java.io.File
-import java.security.MessageDigest
-import java.util.zip.ZipFile
 
 /**
  * Preparação de uma sessão de jogo do lado Tessella. Roda na thread de preparo do
@@ -21,9 +19,12 @@ import java.util.zip.ZipFile
 object TessellaSession {
     private const val TAG = "Tessella"
 
-    /** Resultado da análise estática de uma biblioteca: entradas (vaddr | Thumb). */
+    /** Entradas de código de uma biblioteca 32-bit do APK (vaddr relativo | bit Thumb). */
+    class LibraryEntries(val fileName: String, val fileSize: Long, val entries: IntArray)
+
+    /** Análise estática do APK (Game Inspector), que também grava o tessella_map.json. */
     fun interface StaticAnalyzer {
-        fun analyze(context: Context, apk: File, packageName: String, mode: ExecutionMode, cacheDir: File): Map<String, IntArray>
+        fun analyze(context: Context, apk: File, packageName: String, mode: ExecutionMode, cacheDir: File): List<LibraryEntries>
     }
 
     /** Preenchido pelo Game Inspector; nulo = sem análise estática (só perfil quente). */
@@ -44,18 +45,12 @@ object TessellaSession {
         TessellaNative.configure(mode.id, cache.absolutePath)
         ArmbatLog.i(TAG, "sessão: $packageName modo=${mode.key}")
 
-        if (mode != ExecutionMode.DYNAMIC_JIT) {
-            val apk = File(apkPath)
-            val keys = libraryKeys(apk)
-            val entries = if (mode == ExecutionMode.STATIC_RECOMP_FULL) {
-                runCatching { analyzer?.analyze(context, apk, packageName, mode, cache) }
-                    .onFailure { ArmbatLog.e(TAG, "inspector falhou", it) }
-                    .getOrNull().orEmpty()
-            } else {
-                emptyMap()
-            }
-            for ((file, key) in keys) {
-                TessellaNative.setStaticEntries(file, key, entries[file] ?: IntArray(0))
+        if (mode == ExecutionMode.STATIC_RECOMP_FULL) {
+            val analysis = runCatching { analyzer?.analyze(context, File(apkPath), packageName, mode, cache) }
+                .onFailure { ArmbatLog.e(TAG, "inspector falhou", it) }
+                .getOrNull().orEmpty()
+            for (library in analysis) {
+                TessellaNative.setStaticEntries(library.fileName, library.fileSize, library.entries)
             }
         }
 
@@ -86,33 +81,5 @@ object TessellaSession {
                 File(cacheDir(packageName), "mods_report.json").writeText(TessellaNative.modsReportJson())
             }
         }.onFailure { ArmbatLog.w(TAG, "flush falhou: $it") }
-    }
-
-    /** Nome do arquivo -> "nome-sha256[0..16]" para cada .so 32-bit que o container vai usar. */
-    fun libraryKeys(apk: File): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        runCatching {
-            ZipFile(apk).use { zip ->
-                val names = zip.entries().asSequence().map { it.name }.toList()
-                val abi = listOf("lib/armeabi-v7a/", "lib/armeabi/").firstOrNull { prefix ->
-                    names.any { it.startsWith(prefix) && it.endsWith(".so") }
-                } ?: return@use
-                for (name in names.filter { it.startsWith(abi) && it.endsWith(".so") && it.count { c -> c == '/' } == 2 }) {
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    zip.getInputStream(zip.getEntry(name)).use { input ->
-                        val buffer = ByteArray(1 shl 16)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            digest.update(buffer, 0, read)
-                        }
-                    }
-                    val hex = digest.digest().joinToString("") { "%02x".format(it) }
-                    val file = name.substringAfterLast('/')
-                    out[file] = "$file-${hex.take(16)}"
-                }
-            }
-        }.onFailure { ArmbatLog.w(TAG, "hash das bibliotecas falhou: $it") }
-        return out
     }
 }
