@@ -110,6 +110,10 @@ class TessellaInput(
     )
 
     private val chord = ChordDetector(scheduler) { openEditor() }
+    private val cheatsChord = ChordDetector(
+        scheduler,
+        keys = setOf(GamepadCodes.BUTTON_SELECT, GamepadCodes.BUTTON_R1),
+    ) { openCheats() }
     private val nav = StickNavigator(scheduler) { code, down, repeat ->
         val now = SystemClock.uptimeMillis()
         editorKey(
@@ -119,6 +123,12 @@ class TessellaInput(
     }
 
     val editorOpen: Boolean get() = ui.editor != null
+
+    /** Painel de cheats aberto (acorde SELECT+R1, 1 s). */
+    val cheatsOpen: Boolean get() = ui.cheats != null
+
+    /** Algum painel do Tessella cobre o jogo e recebe as teclas. */
+    val panelOpen: Boolean get() = editorOpen || cheatsOpen
 
     // ------------------------------------------------------------------ ciclo de vida
 
@@ -147,9 +157,11 @@ class TessellaInput(
 
     fun detach() {
         if (editorOpen) closeEditor(null)
+        if (cheatsOpen) closeCheats()
         mapper.releaseAll()
         mapper.realCancel()
         chord.reset()
+        cheatsChord.reset()
         nav.reset()
         passedDown.clear()
         host?.let { (it.parent as? ViewGroup)?.removeView(it) }
@@ -177,11 +189,14 @@ class TessellaInput(
     fun onKeyEvent(event: KeyEvent): Boolean {
         if (host == null) return false
         if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
-        if (editorOpen) return editorKey(event)
+        if (panelOpen) return editorKey(event)
         val code = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
         if (event.isSystem) return false
-        if (event.repeatCount == 0) chord.onKey(code, down)
+        if (event.repeatCount == 0) {
+            chord.onKey(code, down)
+            cheatsChord.onKey(code, down)
+        }
         keyDeviceId = event.deviceId
         keySource = event.source
         val consumed = mapper.onButton(code, down, event.repeatCount)
@@ -194,7 +209,7 @@ class TessellaInput(
     fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (host == null || !event.isJoystickMove()) return false
         val state = event.toAxisState()
-        if (editorOpen) {
+        if (panelOpen) {
             editorAxes(state)
             return true
         }
@@ -270,9 +285,26 @@ class TessellaInput(
     // ------------------------------------------------------------------ editor
 
     /** Abre o editor visual sobre o jogo (também pelo acorde SELECT+START, 1 s). */
+    /** Abre o painel de cheats sobre o jogo (também pelo acorde SELECT+R1, 1 s). */
+    fun openCheats() {
+        val h = host ?: return
+        if (panelOpen) return
+        chord.reset()
+        cheatsChord.reset()
+        mapper.releaseAll()
+        ui.cheats = CheatsState(packageName)
+        h.setEditing(true)
+    }
+
+    internal fun closeCheats() {
+        nav.reset()
+        ui.cheats = null
+        host?.setEditing(false)
+    }
+
     fun openEditor() {
         val h = host ?: return
-        if (editorOpen) return
+        if (panelOpen) return
         chord.reset()
         mapper.releaseAll()
         ui.editor = EditorState(profile)
@@ -302,7 +334,7 @@ class TessellaInput(
 
     /** Teclas com o editor aberto: captura, modo mover, voltar e foco do Compose. */
     private fun editorKey(event: KeyEvent): Boolean {
-        val state = ui.editor ?: return false
+        val state = ui.editor ?: return cheatsKey(event)
         val code = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
         // A soltura de uma tecla que o jogo viu descer volta para o jogo.
@@ -349,13 +381,38 @@ class TessellaInput(
         return true
     }
 
+    /** Teclas com o painel de cheats aberto: B/voltar fecha, o resto navega no Compose. */
+    private fun cheatsKey(event: KeyEvent): Boolean {
+        if (!cheatsOpen) return false
+        val code = event.keyCode
+        val down = event.action == KeyEvent.ACTION_DOWN
+        if (!down && passedDown.remove(code)) return false
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            code == KeyEvent.KEYCODE_VOLUME_MUTE || code == KeyEvent.KEYCODE_POWER
+        ) {
+            return false
+        }
+        if (code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+            if (!down) closeCheats()
+            return true
+        }
+        host?.dispatchToCompose(event)
+        return true
+    }
+
     private fun editorBack(state: EditorState) {
         if (state.back()) return
         if (state.dirty) state.dialog = EditorDialog.CONFIRM_EXIT else closeEditor(null)
     }
 
     private fun editorAxes(s: AxisState) {
-        val state = ui.editor ?: return
+        val state = ui.editor
+        if (state == null) {
+            if (cheatsOpen) {
+                nav.update(if (s.hatX != 0f || s.hatY != 0f) Vec2(s.hatX, s.hatY) else Vec2(s.leftX, s.leftY))
+            }
+            return
+        }
         val capture = state.capture
         if (capture != null) {
             if (capture.acceptAxes) {
@@ -400,6 +457,7 @@ internal class OverlayUiState(setup: ControlSetup) {
     var guestW by mutableIntStateOf(1)
     var guestH by mutableIntStateOf(1)
     var editor by mutableStateOf<EditorState?>(null)
+    var cheats by mutableStateOf<CheatsState?>(null)
 }
 
 /**
@@ -504,7 +562,7 @@ internal class OverlayHost(context: Context, private val input: TessellaInput) :
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (input.editorOpen) {
+        if (input.panelOpen) {
             super.dispatchTouchEvent(ev)
             return true
         }
@@ -599,7 +657,10 @@ private class StandaloneOwner : SavedStateRegistryOwner {
 internal fun OverlayRoot(input: TessellaInput, ui: OverlayUiState, accent: Color, onBounds: (String, Rect?) -> Unit) {
     GlassTheme(accent) {
         val editor = ui.editor
-        if (editor != null) {
+        val cheats = ui.cheats
+        if (cheats != null) {
+            CheatsPanel(cheats, onClose = { input.closeCheats() })
+        } else if (editor != null) {
             ControlEditor(
                 editor, ui.guestW, ui.guestH,
                 onSave = { input.closeEditor(it) },

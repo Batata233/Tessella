@@ -52,6 +52,15 @@ fun GameSettingsScreen(
     globalRefreshRate: Int,
     refreshChoices: List<Int>,
     onRefreshRate: (Int?) -> Unit,
+    aspect: GuestScreen.Aspect?,
+    globalAspect: GuestScreen.Aspect,
+    onAspect: (GuestScreen.Aspect?) -> Unit,
+    fpsUnlocked: Boolean,
+    onFpsUnlocked: (Boolean) -> Unit,
+    msaa: Int,
+    onMsaa: (Int) -> Unit,
+    anisotropy: Int,
+    onAnisotropy: (Int) -> Unit,
     networkEnabled: Boolean,
     onNetwork: (Boolean) -> Unit,
     frameworkShown: Boolean,
@@ -65,6 +74,9 @@ fun GameSettingsScreen(
     val tokens = LocalTessella.current
     var resolutionOpen by remember { mutableStateOf(false) }
     var refreshOpen by remember { mutableStateOf(false) }
+    var aspectOpen by remember { mutableStateOf(false) }
+    var msaaOpen by remember { mutableStateOf(false) }
+    var anisoOpen by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
     InitialFocus(firstFocus, app.path)
 
@@ -96,6 +108,29 @@ fun GameSettingsScreen(
                                 ?: stringResource(R.string.display_inherit, refreshLabel(globalRefreshRate)),
                             onClick = { refreshOpen = true },
                         )
+                        NavRow(
+                            title = stringResource(R.string.aspect_title),
+                            summary = aspect?.let { aspectLabel(it) }
+                                ?: stringResource(R.string.display_inherit, aspectLabel(globalAspect)),
+                            onClick = { aspectOpen = true },
+                        )
+                        TessellaSwitchRow(
+                            checked = fpsUnlocked,
+                            onCheckedChange = onFpsUnlocked,
+                            title = stringResource(R.string.fps_unlock),
+                            description = stringResource(R.string.fps_unlock_desc),
+                        )
+                        NavRow(
+                            title = stringResource(R.string.msaa_title),
+                            summary = samplesLabel(msaa, R.string.msaa_value),
+                            onClick = { msaaOpen = true },
+                        )
+                        NavRow(
+                            title = stringResource(R.string.aniso_title),
+                            summary = samplesLabel(anisotropy, R.string.aniso_value),
+                            onClick = { anisoOpen = true },
+                        )
+                        Text(stringResource(R.string.graphics_next_launch), style = tokens.type.bodySmall, color = tokens.textSecondary)
                     }
                     SectionPanel(stringResource(R.string.ui_section_app), glyph = Glyph.Sliders) {
                         TessellaSwitchRow(
@@ -148,6 +183,47 @@ fun GameSettingsScreen(
                 onResolution(it)
             },
             onDismiss = { resolutionOpen = false },
+        )
+    }
+    if (msaaOpen) {
+        val options = GuestScreen.MSAA_CHOICES.map { it to samplesLabel(it, R.string.msaa_value) }
+        ChoiceDialog(
+            title = stringResource(R.string.msaa_title),
+            options = options,
+            selected = msaa,
+            onPick = {
+                msaaOpen = false
+                onMsaa(it)
+            },
+            onDismiss = { msaaOpen = false },
+        )
+    }
+    if (anisoOpen) {
+        val options = GuestScreen.ANISOTROPY_CHOICES.map { it to samplesLabel(it, R.string.aniso_value) }
+        ChoiceDialog(
+            title = stringResource(R.string.aniso_title),
+            options = options,
+            selected = anisotropy,
+            onPick = {
+                anisoOpen = false
+                onAnisotropy(it)
+            },
+            onDismiss = { anisoOpen = false },
+        )
+    }
+    if (aspectOpen) {
+        val options = listOf<Pair<GuestScreen.Aspect?, String>>(
+            null to stringResource(R.string.display_inherit, aspectLabel(globalAspect)),
+        ) + GuestScreen.Aspect.entries.map { it to aspectLabel(it) }
+        ChoiceDialog(
+            title = stringResource(R.string.aspect_title),
+            options = options,
+            selected = aspect,
+            onPick = {
+                aspectOpen = false
+                onAspect(it)
+            },
+            onDismiss = { aspectOpen = false },
         )
     }
     if (refreshOpen) {
@@ -217,3 +293,19 @@ fun SilenceEditorScreen(
         }
     }
 }
+
+/** Nome de uma proporção de tela. */
+@Composable
+fun aspectLabel(aspect: GuestScreen.Aspect): String = stringResource(
+    when (aspect) {
+        GuestScreen.Aspect.ERA -> R.string.aspect_era
+        GuestScreen.Aspect.PANEL -> R.string.aspect_panel
+        GuestScreen.Aspect.WIDE_21_9 -> R.string.aspect_21_9
+        GuestScreen.Aspect.SUPER_32_9 -> R.string.aspect_32_9
+    },
+)
+
+/** "Do jogo" para zero, senão o número no formato dado (4x, 16x). */
+@Composable
+private fun samplesLabel(value: Int, format: Int): String =
+    if (value <= 0) stringResource(R.string.graphics_game_default) else stringResource(format, value)

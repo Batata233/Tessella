@@ -31,6 +31,10 @@ object GuestScreen {
     private const val KEY_WIDESCREEN = "widescreen"
     private const val KEY_RESOLUTION = "resolution"
     private const val KEY_REFRESH = "refresh"
+    private const val KEY_ASPECT = "aspect"
+    private const val KEY_FPS_UNLOCK = "fpsUnlock"
+    private const val KEY_MSAA = "msaa"
+    private const val KEY_ANISO = "anisotropy"
 
     /**
      * The size stored for a virtual screen.
@@ -65,6 +69,74 @@ object GuestScreen {
 
     fun widescreen(context: Context): Boolean =
         prefs(context).getBoolean(KEY_WIDESCREEN, false)
+
+    /**
+     * The aspect of the guest's screen on its long side.
+     *
+     * [ERA] keeps the era's own screen (16:9 or 5:3), [PANEL] takes the
+     * panel's aspect (the global "widescreen" switch), and the fixed ratios
+     * are wider than any phone: the picture is fitted to the panel with bars
+     * above and below, and fills an ultrawide monitor on the video output.
+     * The short side keeps the chosen resolution in every case.
+     */
+    enum class Aspect(val stored: String, val ratio: Float) {
+        ERA("era", 0f),
+        PANEL("panel", 0f),
+        WIDE_21_9("21:9", 21f / 9f),
+        SUPER_32_9("32:9", 32f / 9f),
+        ;
+
+        companion object {
+            fun of(text: String?): Aspect? = entries.firstOrNull { it.stored == text }
+        }
+    }
+
+    /** The aspect a guest gets: its own choice, else the global switch. */
+    fun aspect(context: Context, packageName: String?): Aspect {
+        if (packageName != null) aspectOverride(context, packageName)?.let { return it }
+        return if (widescreen(context)) Aspect.PANEL else Aspect.ERA
+    }
+
+    fun aspectOverride(context: Context, packageName: String): Aspect? =
+        Aspect.of(prefs(context).getString("$KEY_ASPECT.$packageName", null))
+
+    fun setAspect(context: Context, packageName: String, value: Aspect?) {
+        val editor = prefs(context).edit()
+        if (value == null) editor.remove("$KEY_ASPECT.$packageName") else editor.putString("$KEY_ASPECT.$packageName", value.stored)
+        editor.apply()
+    }
+
+    /**
+     * Whether the guest's own frame cap is lifted: an engine that asks EGL
+     * for a swap interval of 2 or more (30 fps or less on a 60 Hz panel) gets
+     * 1, so it presents at the rate chosen above. A cap the engine keeps with
+     * its own timers is not touched.
+     */
+    fun fpsUnlocked(context: Context, packageName: String): Boolean =
+        prefs(context).getBoolean("$KEY_FPS_UNLOCK.$packageName", false)
+
+    fun setFpsUnlocked(context: Context, packageName: String, on: Boolean) {
+        prefs(context).edit().putBoolean("$KEY_FPS_UNLOCK.$packageName", on).apply()
+    }
+
+    /** MSAA forced on the guest's EGL config: 0 (the game's), 2 or 4 samples. */
+    fun msaa(context: Context, packageName: String): Int =
+        prefs(context).getInt("$KEY_MSAA.$packageName", 0)
+
+    fun setMsaa(context: Context, packageName: String, samples: Int) {
+        prefs(context).edit().putInt("$KEY_MSAA.$packageName", samples).apply()
+    }
+
+    /** Anisotropic filtering forced on mipmapped textures: 0 (the game's), 4, 8 or 16. */
+    fun anisotropy(context: Context, packageName: String): Int =
+        prefs(context).getInt("$KEY_ANISO.$packageName", 0)
+
+    fun setAnisotropy(context: Context, packageName: String, level: Int) {
+        prefs(context).edit().putInt("$KEY_ANISO.$packageName", level).apply()
+    }
+
+    val MSAA_CHOICES = listOf(0, 2, 4)
+    val ANISOTROPY_CHOICES = listOf(0, 4, 8, 16)
 
     fun setWidescreen(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_WIDESCREEN, on).apply()

@@ -5,6 +5,8 @@
 #include <android/native_activity.h>
 #include <android/native_window_jni.h>
 
+#include "armbat/tessella_cheats.h"
+#include "armbat/tessella_tweaks.h"
 #include "armbat/log.h"
 
 #include <dirent.h>
@@ -1346,6 +1348,18 @@ Java_dev_armbat_GuestNatives_imageEnhance(JNIEnv* env, jclass /*self*/, jint mod
     armbat::image::ProbeFile(StringOf(env, probe_path).c_str());
 }
 
+// Tessella: "destravar FPS" (GuestScreen.fpsUnlocked), lido pelo HLE de
+// eglSwapInterval.
+// Junto com MSAA e filtro anisotrópico forçados (eglChooseConfig e
+// glTexParameter no HLE).
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_graphicsTweaks(JNIEnv* /*env*/, jclass /*self*/, jboolean fps_unlock,
+                                            jint msaa, jint anisotropy) {
+    armbat::tessella::SetFpsUnlocked(fps_unlock == JNI_TRUE);
+    armbat::tessella::SetMsaa(msaa);
+    armbat::tessella::SetAnisotropy(anisotropy);
+}
+
 // Called from GuestPresent, which the archive's own EGL code reaches through a
 // call injected into its dex. An application that presents from Java has no
 // window this process ever saw, so the finished frame is sharpened here, on the
@@ -1395,3 +1409,60 @@ Java_dev_armbat_GuestNatives_nativeReleaseDirect(JNIEnv* /*env*/, jclass /*self*
     g_container->Imports().ReleaseData(static_cast<std::uint32_t>(address));
 }
 
+
+// Tessella: cheats (busca/edição/congelamento na memória do guest). Ver
+// tessella_cheats.h e dev.armbat.GuestCheats.
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_armbat_GuestCheats_nativeSearch(JNIEnv*, jclass, jint width, jint compare, jlong value) {
+    return armbat::tessella::cheats::Search(width, static_cast<armbat::tessella::cheats::Compare>(compare), value);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_armbat_GuestCheats_nativeRefine(JNIEnv*, jclass, jint compare, jlong value) {
+    return armbat::tessella::cheats::Refine(static_cast<armbat::tessella::cheats::Compare>(compare), value);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestCheats_nativeReset(JNIEnv*, jclass) {
+    armbat::tessella::cheats::Reset();
+}
+
+// Pares (endereço, valor) achatados num long[]: [a0, v0, a1, v1, ...].
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_dev_armbat_GuestCheats_nativeCandidates(JNIEnv* env, jclass, jint max) {
+    const auto list = armbat::tessella::cheats::Candidates(max);
+    jlongArray out = env->NewLongArray(static_cast<jsize>(list.size() * 2));
+    std::vector<jlong> flat;
+    flat.reserve(list.size() * 2);
+    for (const auto& c : list) {
+        flat.push_back(static_cast<jlong>(c.address));
+        flat.push_back(static_cast<jlong>(c.value));
+    }
+    if (!flat.empty()) env->SetLongArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
+    return out;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_armbat_GuestCheats_nativeWrite(JNIEnv*, jclass, jlong address, jint width, jlong value) {
+    return armbat::tessella::cheats::Write(static_cast<std::uint32_t>(address), width, value) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestCheats_nativeFreeze(JNIEnv*, jclass, jlong address, jint width, jlong value, jboolean on) {
+    if (on == JNI_TRUE) {
+        armbat::tessella::cheats::Freeze(static_cast<std::uint32_t>(address), width, value);
+    } else {
+        armbat::tessella::cheats::Unfreeze(static_cast<std::uint32_t>(address));
+    }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_armbat_GuestCheats_nativeDescribe(JNIEnv* env, jclass, jlong address) {
+    return env->NewStringUTF(armbat::tessella::cheats::Describe(static_cast<std::uint32_t>(address)).c_str());
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_armbat_GuestCheats_nativeResolve(JNIEnv* env, jclass, jstring text) {
+    std::uint32_t address = 0;
+    return armbat::tessella::cheats::Resolve(StringOf(env, text), &address) ? static_cast<jlong>(address) : -1;
+}

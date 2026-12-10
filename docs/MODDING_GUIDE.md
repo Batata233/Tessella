@@ -145,6 +145,66 @@ Exemplo completo e validado: `docs/examples/invoke-counter/` (compile com `build
 que usa o NDK). No Ravensword ele interceptou 147.210 chamadas de `mono_runtime_invoke`
 numa sessão, com a original rodando e o jogo renderizando normalmente.
 
+## 7b. Cheats de memória (jogos offline de um jogador)
+
+Durante o jogo, segure **SELECT+R1 por 1 s** para abrir o painel de cheats.
+O painel funciona inteiro pelo controle; B fecha.
+
+1. Escolha a largura do valor: 1 byte, 2 bytes, 4 bytes ou float.
+2. Digite o valor que o jogo mostra (por exemplo, o dinheiro) e use
+   **Nova busca (exato)**. Se o valor não aparece na tela, use **Nova busca
+   (desconhecido)** e depois refine por **Mudou**, **Não mudou**, **Aumentou**
+   ou **Diminuiu**.
+3. Mude o valor no jogo, digite o novo valor e use **Igual a**. Repita até
+   restarem poucos endereços. A lista aparece com 40 ou menos, e os valores
+   são atualizados a cada 0,7 s.
+4. Em cada endereço:
+   - **Escrever** grava o valor do campo;
+   - **Congelar** regrava o valor a cada 30 ms;
+   - **Guardar** salva o cheat em `Tessella/cheats/<pacote>.txt`.
+
+O arquivo de cheats guardados tem uma linha por cheat:
+
+```
+nome|lugar|largura(1,2,4,8=float)|valor|congelado(0/1)
+Dinheiro|libgame.so+0x1a2b40|4|999999|1
+```
+
+O `lugar` pode ser de dois tipos:
+
+| Formato | Onde está o endereço | Validade |
+|---|---|---|
+| `lib.so+0xoffset` | dados estáticos de uma biblioteca do jogo | vale entre aberturas |
+| `0x...` (absoluto) | heap | só na mesma sessão |
+
+Os cheats marcados como congelados são reaplicados sozinhos quando a
+biblioteca deles carrega, por até dois minutos depois da abertura. A busca
+varre só páginas graváveis da memória do guest e para em 8 milhões de
+candidatos.
+
+Não use cheats em jogos online: o Tessella não tenta esconder a edição de
+anticheat nenhum.
+
+## 7c. Ajustes gráficos por jogo
+
+Ficam em **Ajustes do jogo → Tela** e valem na próxima abertura.
+
+- **Proporção da tela**:
+  - *Original*: a da época do jogo;
+  - *Do painel*: widescreen;
+  - *Ultrawide 21:9* e *Super ultrawide 32:9*.
+
+  O lado curto mantém a resolução escolhida. Num painel 16:9, as proporções
+  ultrawide aparecem com faixas em cima e embaixo, e ocupam a tela inteira num
+  monitor ultrawide na saída de vídeo.
+- **Destravar FPS**: um `eglSwapInterval(n>1)` do jogo vira 1. Um limite que o
+  jogo faz com os próprios temporizadores não muda.
+- **Antisserrilhado (MSAA)** 2x/4x: as amostras entram na configuração EGL que
+  o jogo pede. Se o driver não tiver uma configuração com elas, o jogo segue
+  com a original e o log registra a troca.
+- **Filtro anisotrópico** 4x/8x/16x: aplicado às texturas com mipmap quando o
+  jogo define o filtro de minificação, limitado pelo máximo do driver.
+
 ## 8. Limitações atuais (honestas)
 
 - A sobreposição de **assets** usa `ResourcesLoader` do Android 11+ no `Resources`

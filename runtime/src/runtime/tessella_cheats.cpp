@@ -1,0 +1,294 @@
+// Tessella — cheats. Ver tessella_cheats.h.
+#include "armbat/tessella_cheats.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include "armbat/guest_arena.h"
+#include "armbat/guest_modules.h"
+#include "armbat/log.h"
+
+namespace armbat::tessella::cheats {
+namespace {
+
+struct Frozen {
+    int width;
+    long long value;
+};
+
+struct State {
+    std::mutex mutex;
+    GuestArena* arena = nullptr;
+    int width = 4;
+    std::vector<std::uint32_t> addresses;
+    std::vector<long long> values;
+    std::map<std::uint32_t, Frozen> frozen;
+    std::atomic<bool> freezer_running{false};
+};
+
+State& Global() {
+    static State* state = new State();
+    return *state;
+}
+
+int Bytes(int width) { return width == 8 ? 4 : width; }
+
+// Lê sem checar mapeamento: quem chama já conferiu a página.
+long long Load(const std::byte* p, int width) {
+    switch (width) {
+        case 1: return static_cast<long long>(*reinterpret_cast<const std::uint8_t*>(p));
+        case 2: {
+            std::int16_t v;
+            std::memcpy(&v, p, 2);
+            return v;
+        }
+        case 8: {
+            float f;
+            std::memcpy(&f, p, 4);
+            // Float (vida, munição de alguns motores): comparado e mostrado
+            // pela parte inteira.
+            return static_cast<long long>(f);
+        }
+        default: {
+            std::int32_t v;
+            std::memcpy(&v, p, 4);
+            return v;
+        }
+    }
+}
+
+void Store(std::byte* p, int width, long long value) {
+    switch (width) {
+        case 1: {
+            const auto v = static_cast<std::uint8_t>(value);
+            std::memcpy(p, &v, 1);
+            break;
+        }
+        case 2: {
+            const auto v = static_cast<std::int16_t>(value);
+            std::memcpy(p, &v, 2);
+            break;
+        }
+        case 8: {
+            const auto v = static_cast<float>(value);
+            std::memcpy(p, &v, 4);
+            break;
+        }
+        default: {
+            const auto v = static_cast<std::int32_t>(value);
+            std::memcpy(p, &v, 4);
+            break;
+        }
+    }
+}
+
+bool Matches(Compare compare, long long now, long long before, long long value) {
+    switch (compare) {
+        case Compare::kEqual: return now == value;
+        case Compare::kChanged: return now != before;
+        case Compare::kUnchanged: return now == before;
+        case Compare::kIncreased: return now > before;
+        case Compare::kDecreased: return now < before;
+        case Compare::kUnknown: return true;
+    }
+    return false;
+}
+
+void FreezerLoop() {
+    State& s = Global();
+    for (;;) {
+        {
+            std::lock_guard lock(s.mutex);
+            if (s.frozen.empty() || s.arena == nullptr) {
+                s.freezer_running.store(false);
+                return;
+            }
+            for (const auto& [address, entry] : s.frozen) {
+                if (s.arena->IsWritable(address, Bytes(entry.width))) {
+                    Store(s.arena->Ptr(address), entry.width, entry.value);
+                }
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+}
+
+}  // namespace
+
+void SetArena(GuestArena* arena) {
+    std::lock_guard lock(Global().mutex);
+    Global().arena = arena;
+}
+
+long long Search(int width, Compare compare, long long value) {
+    State& s = Global();
+    std::lock_guard lock(s.mutex);
+    if (s.arena == nullptr) return -1;
+    s.width = (width == 1 || width == 2 || width == 8) ? width : 4;
+    s.addresses.clear();
+    s.values.clear();
+    const int bytes = Bytes(s.width);
+    const std::uint64_t page = s.arena->PageBytes();
+    for (const auto& [start, length] : s.arena->MappedRanges()) {
+        const std::uint64_t end = start + length;
+        for (std::uint64_t p = start; p < end; p += page) {
+            const auto page_addr = static_cast<std::uint32_t>(p);
+            // Só páginas de dados: código e somente-leitura não guardam estado.
+            if (!s.arena->IsWritable(page_addr, page)) continue;
+            const std::byte* base = s.arena->Ptr(page_addr);
+            for (std::uint64_t off = 0; off + bytes <= page; off += bytes) {
+                const long long now = Load(base + off, s.width);
+                if (!Matches(compare, now, now, value)) continue;
+                if (s.addresses.size() >= kMaxCandidates) {
+                    ARMBAT_LOG_INFO("Tessella", "cheats: limite de %zu candidatos", kMaxCandidates);
+                    return static_cast<long long>(s.addresses.size());
+                }
+                s.addresses.push_back(page_addr + static_cast<std::uint32_t>(off));
+                s.values.push_back(now);
+            }
+        }
+    }
+    ARMBAT_LOG_INFO("Tessella", "cheats: busca w=%d modo=%d valor=%lld -> %zu", s.width,
+                    static_cast<int>(compare), value, s.addresses.size());
+    return static_cast<long long>(s.addresses.size());
+}
+
+long long Refine(Compare compare, long long value) {
+    State& s = Global();
+    std::lock_guard lock(s.mutex);
+    if (s.arena == nullptr) return -1;
+    const int bytes = Bytes(s.width);
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < s.addresses.size(); ++i) {
+        const std::uint32_t address = s.addresses[i];
+        if (!s.arena->IsWritable(address, bytes)) continue;
+        const long long now = Load(s.arena->Ptr(address), s.width);
+        if (!Matches(compare, now, s.values[i], value)) continue;
+        s.addresses[kept] = address;
+        s.values[kept] = now;
+        ++kept;
+    }
+    s.addresses.resize(kept);
+    s.values.resize(kept);
+    s.addresses.shrink_to_fit();
+    s.values.shrink_to_fit();
+    ARMBAT_LOG_INFO("Tessella", "cheats: refino modo=%d valor=%lld -> %zu", static_cast<int>(compare),
+                    value, kept);
+    return static_cast<long long>(kept);
+}
+
+void Reset() {
+    State& s = Global();
+    std::lock_guard lock(s.mutex);
+    std::vector<std::uint32_t>().swap(s.addresses);
+    std::vector<long long>().swap(s.values);
+}
+
+long long Count() {
+    std::lock_guard lock(Global().mutex);
+    return static_cast<long long>(Global().addresses.size());
+}
+
+std::vector<Candidate> Candidates(int max) {
+    State& s = Global();
+    std::lock_guard lock(s.mutex);
+    std::vector<Candidate> out;
+    if (s.arena == nullptr) return out;
+    const int bytes = Bytes(s.width);
+    for (std::size_t i = 0; i < s.addresses.size() && out.size() < static_cast<std::size_t>(max); ++i) {
+        const std::uint32_t address = s.addresses[i];
+        if (!s.arena->IsWritable(address, bytes)) continue;
+        out.push_back({address, Load(s.arena->Ptr(address), s.width)});
+    }
+    return out;
+}
+
+bool Read(std::uint32_t address, int width, long long* value) {
+    State& s = Global();
+    std::lock_guard lock(s.mutex);
+    if (s.arena == nullptr || !s.arena->IsMapped(address, Bytes(width))) return false;
+    *value = Load(s.arena->Ptr(address), width);
+    return true;
+}
+
+bool Write(std::uint32_t address, int width, long long value) {
+    State& s = Global();
+    std::lock_guard lock(s.mutex);
+    if (s.arena == nullptr || !s.arena->IsWritable(address, Bytes(width))) return false;
+    Store(s.arena->Ptr(address), width, value);
+    auto frozen = s.frozen.find(address);
+    if (frozen != s.frozen.end()) frozen->second.value = value;
+    return true;
+}
+
+void Freeze(std::uint32_t address, int width, long long value) {
+    State& s = Global();
+    {
+        std::lock_guard lock(s.mutex);
+        s.frozen[address] = {width, value};
+    }
+    if (!s.freezer_running.exchange(true)) {
+        std::thread(FreezerLoop).detach();
+    }
+}
+
+void Unfreeze(std::uint32_t address) {
+    std::lock_guard lock(Global().mutex);
+    Global().frozen.erase(address);
+}
+
+void UnfreezeAll() {
+    std::lock_guard lock(Global().mutex);
+    Global().frozen.clear();
+}
+
+std::string Describe(std::uint32_t address) {
+    char text[160];
+    for (const GuestModule& module : GuestModules()) {
+        if (address >= module.base && address < module.end) {
+            const auto slash = module.path.find_last_of('/');
+            const std::string name = slash == std::string::npos ? module.path : module.path.substr(slash + 1);
+            // Base mais baixa da biblioteca: um .so tem várias entradas (uma por
+            // segmento) e o offset é contado da primeira.
+            std::uint32_t lowest = module.base;
+            for (const GuestModule& other : GuestModules()) {
+                if (other.path == module.path) lowest = std::min(lowest, other.base);
+            }
+            std::snprintf(text, sizeof(text), "%s+0x%x", name.c_str(), address - lowest);
+            return text;
+        }
+    }
+    std::snprintf(text, sizeof(text), "0x%08x", address);
+    return text;
+}
+
+bool Resolve(const std::string& text, std::uint32_t* address) {
+    const auto plus = text.find('+');
+    if (plus == std::string::npos) {
+        char* end = nullptr;
+        const unsigned long value = std::strtoul(text.c_str(), &end, 16);
+        if (end == text.c_str()) return false;
+        *address = static_cast<std::uint32_t>(value);
+        return true;
+    }
+    const std::string name = text.substr(0, plus);
+    const auto offset = static_cast<std::uint32_t>(std::strtoul(text.c_str() + plus + 1, nullptr, 16));
+    std::uint32_t lowest = 0;
+    for (const GuestModule& module : GuestModules()) {
+        const auto slash = module.path.find_last_of('/');
+        const std::string file = slash == std::string::npos ? module.path : module.path.substr(slash + 1);
+        if (file == name && (lowest == 0 || module.base < lowest)) lowest = module.base;
+    }
+    if (lowest == 0) return false;
+    *address = lowest + offset;
+    return true;
+}
+
+}  // namespace armbat::tessella::cheats

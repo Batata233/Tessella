@@ -117,6 +117,25 @@ public:
     // address is not mapped. String scans use this to validate a whole run of
     // pages at once instead of asking about every byte.
     std::uint64_t MappedEnd(std::uint32_t addr) const;
+    // Tessella (cheats): whether every page of the range is mapped writable,
+    // and a copy of the mapped ranges (start, length) for a memory scan.
+    bool IsWritable(std::uint32_t addr, std::uint64_t len = 1) const {
+        const std::uint64_t end = static_cast<std::uint64_t>(addr) + len;
+        if (len == 0 || end > size_ || pages_ == nullptr) {
+            return false;
+        }
+        for (std::uint64_t index = addr >> page_shift_; index <= ((end - 1) >> page_shift_); ++index) {
+            if (pages_[index].load(std::memory_order_acquire) != kPageReadWrite) {
+                return false;
+            }
+        }
+        return true;
+    }
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> MappedRanges() const {
+        std::shared_lock lock(ranges_mutex_);
+        return mapped_;
+    }
+    std::uint64_t PageBytes() const { return page_size_; }
 
     std::byte* Ptr(std::uint32_t addr) { return base_ + addr; }
     const std::byte* Ptr(std::uint32_t addr) const { return base_ + addr; }

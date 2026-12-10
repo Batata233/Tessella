@@ -137,6 +137,10 @@ internal fun GameSettingsRoute(
     val pkg = app.packageName
     var resolution by remember(pkg) { mutableStateOf(GuestScreen.resolutionOverride(context, pkg)) }
     var refreshRate by remember(pkg) { mutableStateOf(GuestScreen.refreshOverride(context, pkg)) }
+    var aspect by remember(pkg) { mutableStateOf(GuestScreen.aspectOverride(context, pkg)) }
+    var fpsUnlocked by remember(pkg) { mutableStateOf(GuestScreen.fpsUnlocked(context, pkg)) }
+    var msaa by remember(pkg) { mutableStateOf(GuestScreen.msaa(context, pkg)) }
+    var anisotropy by remember(pkg) { mutableStateOf(GuestScreen.anisotropy(context, pkg)) }
     var networkEnabled by remember(pkg) { mutableStateOf(GuestNetwork.enabled(context, pkg)) }
     var frameworkShown by remember(pkg) { mutableStateOf(GuestServicesFramework.shown(context, pkg)) }
     val silenceState = remember(pkg) { Silence.state(pkg) }
@@ -155,6 +159,27 @@ internal fun GameSettingsRoute(
         onRefreshRate = {
             refreshRate = it
             GuestScreen.setRefreshRate(context, pkg, it)
+        },
+        aspect = aspect,
+        globalAspect = GuestScreen.aspect(context, null),
+        onAspect = {
+            aspect = it
+            GuestScreen.setAspect(context, pkg, it)
+        },
+        fpsUnlocked = fpsUnlocked,
+        onFpsUnlocked = {
+            fpsUnlocked = it
+            GuestScreen.setFpsUnlocked(context, pkg, it)
+        },
+        msaa = msaa,
+        onMsaa = {
+            msaa = it
+            GuestScreen.setMsaa(context, pkg, it)
+        },
+        anisotropy = anisotropy,
+        onAnisotropy = {
+            anisotropy = it
+            GuestScreen.setAnisotropy(context, pkg, it)
         },
         networkEnabled = networkEnabled,
         onNetwork = {

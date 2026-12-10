@@ -271,6 +271,18 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        // Tessella (só depuração): painel de cheats sobre o jogo (SELECT+R1).
+        if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(EXTRA_CHEATS, false)) {
+            intent.removeExtra(EXTRA_CHEATS)
+            guest.openCheats()
+            runCatching {
+                startActivity(
+                    Intent(this, GuestActivity::class.java)
+                        .putExtra(EXTRA_CHEATS, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
         applyShowUpdateExtra(intent)
         intent.getStringExtra(EXTRA_LAUNCH)?.let { target ->
             intent.removeExtra(EXTRA_LAUNCH)
@@ -1510,6 +1522,7 @@ class MainActivity : ComponentActivity() {
 
         /** Tessella (só depuração): abre o editor de controles do jogo em execução. */
         const val EXTRA_CONTROLS_EDITOR = "controls_editor"
+        const val EXTRA_CHEATS = "cheats"
 
         /** Tessella (só depuração): URL de API de releases alternativa, ou "default". */
         const val EXTRA_UPDATES_API = "updates_api"

@@ -31,6 +31,7 @@
 #include "armbat/guest_arena.h"
 #include "armbat/guest_heap.h"
 #include "armbat/guest_input.h"
+#include "armbat/tessella_tweaks.h"
 #include "armbat/guest_kernel.h"
 #include "armbat/guest_memory.h"
 #include "armbat/guest_modules.h"
@@ -1959,18 +1960,50 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         using Function = int (*)(void*, const int*, void**, int, int*);
         const auto function = reinterpret_cast<Function>(EglSymbol("eglChooseConfig"));
         void* display = LookupHostHandle(call.Arg(0));
-        const std::vector<std::int32_t> attribs = ReadInts(call, call.Arg(1), 64);
+        std::vector<std::int32_t> attribs = ReadInts(call, call.Arg(1), 64);
         const int count = static_cast<int>(call.Arg(3));
+        // Tessella: MSAA forçado. As amostras entram na lista do jogo (no lugar
+        // das dele, se pediu alguma) e, se nenhuma configuração atender, a
+        // lista original é usada.
+        const std::vector<std::int32_t> original = attribs;
+        if (const int samples = armbat::tessella::Msaa(); samples > 1) {
+            constexpr std::int32_t kNone = 0x3038, kSamples = 0x3031, kSampleBuffers = 0x3032;
+            std::vector<std::int32_t> forced;
+            for (std::size_t i = 0; i + 1 < attribs.size() && attribs[i] != kNone; i += 2) {
+                if (attribs[i] == kSamples || attribs[i] == kSampleBuffers) continue;
+                forced.push_back(attribs[i]);
+                forced.push_back(attribs[i + 1]);
+            }
+            forced.insert(forced.end(), {kSampleBuffers, 1, kSamples, samples, kNone});
+            attribs = std::move(forced);
+        }
         // Ask for a full page of configs even when the caller only wants the
         // count (config_size == 0); some implementations report zero matches
         // when the output array is too small to hold them.
         const int capacity = std::max(count, 64);
         std::vector<void*> configs(static_cast<std::size_t>(capacity), nullptr);
         int found = 0;
-        const int result =
+        int result =
             (function != nullptr && display != nullptr)
                 ? function(display, attribs.data(), configs.data(), capacity, &found)
                 : 0;
+        if (attribs != original) {
+            if (result == 0 || found == 0) {
+                ARMBAT_LOG_INFO("Tessella", "msaa: nenhuma configuração com %d amostras; usando a do jogo",
+                                armbat::tessella::Msaa());
+                attribs = original;
+                found = 0;
+                result = (function != nullptr && display != nullptr)
+                             ? function(display, attribs.data(), configs.data(), capacity, &found)
+                             : 0;
+            } else {
+                static std::atomic<bool> logged{false};
+                if (!logged.exchange(true)) {
+                    ARMBAT_LOG_INFO("Tessella", "msaa: %d amostras forçadas (%d configurações)",
+                                    armbat::tessella::Msaa(), found);
+                }
+            }
+        }
         if (result != 0 && call.Arg(2) != 0 && count > 0) {
             const int produced = std::min(found, count);
             std::vector<std::uint32_t> handles(static_cast<std::size_t>(produced), 0);
@@ -2126,9 +2159,18 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
     registry.Add("eglSwapInterval", [](HleCall& call) {
         using Function = int (*)(void*, int);
         const auto function = reinterpret_cast<Function>(EglSymbol("eglSwapInterval"));
+        int interval = static_cast<int>(call.Arg(1));
+        // Tessella: "unlock FPS" -- an engine that caps itself with a swap
+        // interval of 2 or more presents every vsync instead.
+        if (interval > 1 && armbat::tessella::FpsUnlocked()) {
+            static std::atomic<bool> logged{false};
+            if (!logged.exchange(true)) {
+                ARMBAT_LOG_INFO("Tessella", "fps: eglSwapInterval(%d) -> 1 (destravado)", interval);
+            }
+            interval = 1;
+        }
         const int result = function != nullptr
-                               ? function(LookupHostHandle(call.Arg(0)),
-                                          static_cast<int>(call.Arg(1)))
+                               ? function(LookupHostHandle(call.Arg(0)), interval)
                                : 0;
         call.Return(static_cast<std::uint32_t>(result));
     });

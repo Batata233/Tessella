@@ -1532,7 +1532,8 @@ class GuestLauncher(private val host: Activity) {
         // launch.
         val landscape = wantsLandscape(activity.screenOrientation)
         val resolution = GuestScreen.resolution(host, archivePackage)
-        val (virtualWidth, virtualHeight) = virtualSize(resolution, targetSdk, landscape)
+        val aspect = GuestScreen.aspect(host, archivePackage)
+        val (virtualWidth, virtualHeight) = virtualSize(resolution, targetSdk, landscape, aspect)
         val densityDpi = virtualDensity(resolution, minOf(virtualWidth, virtualHeight))
         val refreshRate = guestRefreshRate(GuestScreen.refreshRate(host, archivePackage))
         val screen = ApkResources.Screen(virtualWidth, virtualHeight, densityDpi)
@@ -1662,6 +1663,12 @@ class GuestLauncher(private val host: Activity) {
         // The guest's notifications carry icons of its own package; they are
         // drawn into bitmaps before they reach the system (GuestNotifications).
         GuestNotifications.install(host, prepared.resources, prepared.packageName)
+        GuestNatives.graphicsTweaks(
+            GuestScreen.fpsUnlocked(host, prepared.packageName),
+            GuestScreen.msaa(host, prepared.packageName),
+            GuestScreen.anisotropy(host, prepared.packageName),
+        )
+        GuestCheats.applySaved(prepared.packageName)
         // The archive's own network switch. The guest's sockets are answered by
         // the container, so the choice has to be in place before the kernel is
         // built, not when the first request arrives.
@@ -2300,6 +2307,10 @@ class GuestLauncher(private val host: Activity) {
         input?.openEditor()
     }
 
+    fun openCheats() {
+        input?.openCheats()
+    }
+
     /** Puts the activity's decor into the host and makes it the visible one. */
     private fun settle(hosted: Hosted) {
         val frame = hosted.frame
@@ -2848,7 +2859,12 @@ class GuestLauncher(private val host: Activity) {
             return
         }
         val resolution = session.prepared.resolution
-        val (width, height) = virtualSize(resolution, session.prepared.targetSdk, landscape)
+        val (width, height) = virtualSize(
+            resolution,
+            session.prepared.targetSdk,
+            landscape,
+            GuestScreen.aspect(host, session.prepared.packageName),
+        )
         ArmbatLog.i(TAG, "guest screen rotated: ${width}x$height")
         val densityDpi = virtualDensity(resolution, minOf(width, height))
         val metrics = android.util.DisplayMetrics()
@@ -3203,6 +3219,7 @@ class GuestLauncher(private val host: Activity) {
         resolution: GuestScreen.Resolution,
         targetSdk: Int,
         landscape: Boolean,
+        aspect: GuestScreen.Aspect,
     ): Pair<Int, Int> {
         if (resolution == GuestScreen.Resolution.NATIVE) {
             val (short, long) = GuestScreen.panelSize(host)
@@ -3219,13 +3236,18 @@ class GuestLauncher(private val host: Activity) {
                 else -> 1080 to 1920
             }
         }
-        if (!GuestScreen.widescreen(host)) {
-            return if (landscape) long to short else short to long
+        val ratio = when (aspect) {
+            GuestScreen.Aspect.ERA -> return if (landscape) long to short else short to long
+            GuestScreen.Aspect.PANEL -> {
+                val panel = host.resources.displayMetrics
+                maxOf(panel.widthPixels, panel.heightPixels).toFloat() /
+                    minOf(panel.widthPixels, panel.heightPixels)
+            }
+            else -> aspect.ratio
         }
-        val panel = host.resources.displayMetrics
-        val ratio = maxOf(panel.widthPixels, panel.heightPixels).toFloat() /
-            minOf(panel.widthPixels, panel.heightPixels)
-        val wide = (short * ratio).toInt()
+        // Even: a codec or a mip chain the guest builds from the size is
+        // happier with it, and the scaler maps it exactly.
+        val wide = (short * ratio).toInt() and 1.inv()
         return if (landscape) wide to short else short to wide
     }
 

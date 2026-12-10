@@ -274,6 +274,14 @@ internal object GuestNatives {
      */
     external fun imageEnhance(mode: Int, probePath: String)
 
+    /**
+     * Per-game graphics overrides, set before the guest starts: lift the EGL
+     * frame cap (a swap interval above 1 becomes 1), force MSAA samples on the
+     * guest's EGL config, force anisotropic filtering on mipmapped textures.
+     * Zero leaves the guest's own choice. See GuestScreen.
+     */
+    external fun graphicsTweaks(fpsUnlock: Boolean, msaa: Int, anisotropy: Int)
+
     private val directReleases = ReferenceQueue<ByteBuffer>()
     private val directBlocks = HashMap<PhantomReference<ByteBuffer>, Long>()
 

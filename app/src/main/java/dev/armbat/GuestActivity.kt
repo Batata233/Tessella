@@ -143,6 +143,11 @@ class GuestActivity : ComponentActivity() {
             guest.openControlsEditor()
             return
         }
+        if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(MainActivity.EXTRA_CHEATS, false)) {
+            intent.removeExtra(MainActivity.EXTRA_CHEATS)
+            guest.openCheats()
+            return
+        }
         if (intent.action == MainActivity.ACTION_CLOSE) {
             ArmbatLog.i(TAG, "host closed from the notification")
             ArmbatLog.flush()

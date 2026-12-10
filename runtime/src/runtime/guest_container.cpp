@@ -1,6 +1,7 @@
 #include "armbat/guest_container.h"
 #include "armbat/tessella_aot.h"
 #include "armbat/tessella_mods.h"
+#include "armbat/tessella_cheats.h"
 #include "armbat/tessella_hooks.h"
 
 #include <fcntl.h>
@@ -352,6 +353,7 @@ struct GuestContainer::Impl {
         // Tessella: o tratador dos hooks de plugin entra antes de qualquer thread
         // do guest existir (as threads copiam os tratadores da máquina principal).
         tessella::hooks::SetArena(&arena);
+        tessella::cheats::SetArena(&arena);
         machine->AddSvcHandler(&tessella::hooks::HandleSvc);
         hle = std::make_unique<HleRegistry>(*machine, arena, kStubAddr);
         RegisterStandardFunctions(*hle);
