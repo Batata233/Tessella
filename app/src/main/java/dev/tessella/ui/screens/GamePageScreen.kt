@@ -440,7 +440,11 @@ private fun DetailsSection(app: ApkInfo, glApi: String?) {
             }
             if (libraries.size > MAX_LIBRARIES) {
                 Text(
-                    stringResource(R.string.ui_more_items, libraries.size - MAX_LIBRARIES),
+                    androidx.compose.ui.res.pluralStringResource(
+                        R.plurals.ui_more_items,
+                        libraries.size - MAX_LIBRARIES,
+                        libraries.size - MAX_LIBRARIES,
+                    ),
                     style = tokens.type.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

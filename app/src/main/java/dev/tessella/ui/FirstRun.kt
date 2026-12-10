@@ -1,6 +1,7 @@
 package dev.tessella.ui
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * O assistente de primeira execução já foi concluído (ou pulado)?
@@ -17,6 +18,6 @@ object FirstRun {
     fun isDone(context: Context): Boolean = prefs(context).getBoolean(KEY_DONE, false)
 
     fun markDone(context: Context) {
-        prefs(context).edit().putBoolean(KEY_DONE, true).apply()
+        prefs(context).edit { putBoolean(KEY_DONE, true) }
     }
 }

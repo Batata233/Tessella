@@ -83,7 +83,7 @@ fun UpdateSheet(
     val tabs = remember(update.notes, activeTag) { changelogTabs(update.notes, activeTag) }
     var tab by remember(tabs) { mutableIntStateOf(0) }
     val installFocus = remember { FocusRequester() }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.42f).dp
+    val maxHeight = windowHeight() * 0.42f
 
     TessellaDialog(
         onDismiss = { if (!busy) onLater() },

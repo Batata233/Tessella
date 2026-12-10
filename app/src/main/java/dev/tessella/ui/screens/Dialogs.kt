@@ -36,7 +36,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -182,7 +181,7 @@ fun <T> ChoiceDialog(
 ) {
     val tokens = LocalTessella.current
     val focus = remember { FocusRequester() }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
+    val maxHeight = windowHeight() * 0.55f
     TessellaDialog(onDismiss) {
         DialogTitle(title)
         Column(
@@ -227,7 +226,7 @@ fun GameMenuDialog(
 ) {
     val tokens = LocalTessella.current
     val focus = remember { FocusRequester() }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp
+    val maxHeight = windowHeight() * 0.62f
     fun then(action: () -> Unit): () -> Unit = {
         onDismiss()
         action()

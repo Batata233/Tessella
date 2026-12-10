@@ -51,6 +51,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -71,6 +73,10 @@ import dev.tessella.ui.glass.GlassPanel
 import dev.tessella.ui.glass.tessellaClickable
 import dev.tessella.ui.theme.LocalTessella
 import java.util.Locale
+
+/** Altura da janela em dp (limita listas dentro de diálogos). */
+@Composable
+fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
 
 /** Pede foco sem derrubar a tela se o alvo ainda não estiver na composição. */
 fun FocusRequester.tryRequestFocus(): Boolean = runCatching { requestFocus() }.isSuccess

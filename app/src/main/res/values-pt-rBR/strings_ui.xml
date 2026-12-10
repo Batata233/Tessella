@@ -9,7 +9,11 @@
     <string name="ui_options">Opções</string>
     <string name="ui_play">Jogar</string>
     <string name="ui_ellipsis">…</string>
-    <string name="ui_more_items">+%1$d a mais</string>
+    <plurals name="ui_more_items">
+        <item quantity="one">+%d a mais</item>
+        <item quantity="many">+%d a mais</item>
+        <item quantity="other">+%d a mais</item>
+    </plurals>
     <string name="ui_seconds">%1$s s</string>
     <string name="ui_resolution_size">%1$d × %2$d</string>
     <string name="ui_refresh_hz">%1$d Hz</string>
@@ -34,6 +38,7 @@
     <!-- Biblioteca -->
     <plurals name="ui_game_count">
         <item quantity="one">%d jogo</item>
+        <item quantity="many">%d jogos</item>
         <item quantity="other">%d jogos</item>
     </plurals>
     <string name="ui_add_apk">Adicionar jogo</string>
@@ -86,6 +91,7 @@
     <string name="ui_map_time">Tempo</string>
     <plurals name="ui_map_warnings">
         <item quantity="one">%d aviso no log</item>
+        <item quantity="many">%d avisos no log</item>
         <item quantity="other">%d avisos no log</item>
     </plurals>
     <string name="ui_mods_empty">Nenhum mod instalado para este jogo.</string>
