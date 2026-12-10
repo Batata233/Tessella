@@ -1,0 +1,145 @@
+diff --git a/src/dynarmic/backend/arm64/a32_interface.cpp b/src/dynarmic/backend/arm64/a32_interface.cpp
+index 6bb24fd8..4e38c559 100644
+--- a/src/dynarmic/backend/arm64/a32_interface.cpp
++++ b/src/dynarmic/backend/arm64/a32_interface.cpp
+@@ -165,6 +165,40 @@ struct Jit::Impl final {
+         ASSERT_FALSE("Unimplemented");
+     }
+ 
++    int Precompile(std::uint32_t pc, bool thumb, std::size_t reserve_bytes) {
++        ASSERT(!jit_interface->is_executing);
++        if (current_address_space.RemainingCodeSpace() < reserve_bytes) {
++            return -1;
++        }
++        const A32::LocationDescriptor base{current_state.GetLocationDescriptor()};
++        const A32::LocationDescriptor location = base.SetPC(thumb ? (pc & ~u32{1}) : (pc & ~u32{3}))
++                                                     .SetTFlag(thumb)
++                                                     .SetIT(A32::ITState{})
++                                                     .SetSingleStepping(false);
++        if (current_address_space.Get(location)) {
++            return 0;
++        }
++        current_address_space.GetOrEmit(location);
++        return 1;
++    }
++
++    std::size_t CachedBlockCount() const {
++        return current_address_space.BlockCount();
++    }
++
++    std::size_t EmittedBlockCount() const {
++        return current_address_space.EmitCount();
++    }
++
++    void ForEachCachedBlock(const std::function<void(std::uint32_t, bool)>& fn) const {
++        current_address_space.ForEachBlockLocation([&](const IR::LocationDescriptor& descriptor) {
++            const A32::LocationDescriptor location{descriptor};
++            if (!location.SingleStepping()) {
++                fn(location.PC(), location.TFlag());
++            }
++        });
++    }
++
+ private:
+     void PerformRequestedCacheInvalidation(HaltReason hr) {
+         if (Has(hr, HaltReason::CacheInvalidation)) {
+@@ -275,4 +309,20 @@ void Jit::DumpDisassembly() const {
+     impl->DumpDisassembly();
+ }
+ 
++int Jit::Precompile(std::uint32_t pc, bool thumb, std::size_t reserve_bytes) {
++    return impl->Precompile(pc, thumb, reserve_bytes);
++}
++
++std::size_t Jit::CachedBlockCount() const {
++    return impl->CachedBlockCount();
++}
++
++std::size_t Jit::EmittedBlockCount() const {
++    return impl->EmittedBlockCount();
++}
++
++void Jit::ForEachCachedBlock(const std::function<void(std::uint32_t, bool)>& fn) const {
++    impl->ForEachCachedBlock(fn);
++}
++
+ }  // namespace Dynarmic::A32
+diff --git a/src/dynarmic/backend/arm64/address_space.cpp b/src/dynarmic/backend/arm64/address_space.cpp
+index 2c7ae777..d481228d 100644
+--- a/src/dynarmic/backend/arm64/address_space.cpp
++++ b/src/dynarmic/backend/arm64/address_space.cpp
+@@ -114,6 +114,7 @@ EmittedBlockInfo AddressSpace::Emit(IR::Block block) {
+ 
+     UnprotectCodeMemory();
+ 
++    ++emit_count;
+     EmittedBlockInfo block_info = EmitArm64(code, std::move(block), GetEmitConfig(), fastmem_manager);
+ 
+     ASSERT(block_entries.insert({block.Location(), block_info.entry_point}).second);
+diff --git a/src/dynarmic/backend/arm64/address_space.h b/src/dynarmic/backend/arm64/address_space.h
+index 835566bd..ed99dc81 100644
+--- a/src/dynarmic/backend/arm64/address_space.h
++++ b/src/dynarmic/backend/arm64/address_space.h
+@@ -45,6 +45,17 @@ public:
+ 
+     void DumpDisassembly() const;
+ 
++    // Tessella: introspecção do cache para a recompilação antecipada (AOT).
++    size_t BlockCount() const { return block_entries.size(); }
++    size_t EmitCount() const { return emit_count; }
++    size_t RemainingCodeSpace() { return GetRemainingSize(); }
++    template<typename Fn>
++    void ForEachBlockLocation(Fn&& fn) const {
++        for (const auto& entry : block_entries) {
++            fn(entry.first);
++        }
++    }
++
+ protected:
+     virtual EmitConfig GetEmitConfig() = 0;
+     virtual void RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo& block_info) = 0;
+@@ -70,6 +81,7 @@ protected:
+     FakeCall FastmemCallback(u64 host_pc);
+ 
+     const size_t code_cache_size;
++    size_t emit_count = 0;
+     oaknut::CodeBlock mem;
+     oaknut::CodeGenerator code;
+ 
+diff --git a/src/dynarmic/interface/A32/a32.h b/src/dynarmic/interface/A32/a32.h
+index e1c5b40f..87c956f0 100644
+--- a/src/dynarmic/interface/A32/a32.h
++++ b/src/dynarmic/interface/A32/a32.h
+@@ -7,6 +7,7 @@
+ 
+ #include <cstddef>
+ #include <cstdint>
++#include <functional>
+ #include <memory>
+ #include <string>
+ #include <vector>
+@@ -47,6 +48,24 @@ public:
+      */
+     void InvalidateCacheRange(std::uint32_t start_address, std::size_t length);
+ 
++    /**
++     * Tessella: traduz antecipadamente o bloco que começa em `pc` (bit de estado
++     * Thumb em `thumb`), com o FPSCR/estado atual do Jit, sem executá-lo.
++     * Retorna 1 se um bloco novo foi emitido, 0 se já estava em cache e -1 se o
++     * espaço restante do cache ficou abaixo de `reserve_bytes` (o resto do cache
++     * fica para a tradução sob demanda). Não pode ser chamado durante Run.
++     */
++    int Precompile(std::uint32_t pc, bool thumb, std::size_t reserve_bytes);
++
++    /// Tessella: blocos atualmente no cache de código.
++    std::size_t CachedBlockCount() const;
++
++    /// Tessella: blocos emitidos desde a criação do Jit (inclui os descartados).
++    std::size_t EmittedBlockCount() const;
++
++    /// Tessella: percorre os blocos em cache (pc guest e modo Thumb).
++    void ForEachCachedBlock(const std::function<void(std::uint32_t pc, bool thumb)>& fn) const;
++
+     /**
+      * Reset CPU state to state at startup. Does not clear code cache.
+      * Cannot be called from a callback.

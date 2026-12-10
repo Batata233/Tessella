@@ -3,6 +3,7 @@
 #include "armbat/guest_modules.h"
 #include "armbat/guest_signal.h"
 #include "armbat/hle.h"
+#include "armbat/tessella_aot.h"
 #include "armbat/trace.h"
 
 #include <algorithm>
@@ -308,7 +309,20 @@ public:
                             words[0], words[1], words[2], words[3], words[4], words[5]);
     }
 
+    // Tessella: ligado enquanto o Jit traduz blocos antecipadamente. Uma entrada
+    // do plano que caia fora do mapa não é um erro do guest: o bloco só termina
+    // ali, e nada é registrado como falha.
+    bool precompiling = false;
+
     std::optional<std::uint32_t> MemoryReadCode(VAddr addr) override {
+        if (precompiling) {
+            if (!arena_.IsMapped(addr, 4)) {
+                return std::nullopt;
+            }
+            std::uint32_t word;
+            std::memcpy(&word, arena_.Ptr(addr), sizeof(word));
+            return word;
+        }
         if (jit_ != nullptr) {
             recent_pcs_[recent_count_ & (kRecentPcs - 1)] = addr;
             ++recent_count_;
@@ -854,6 +868,9 @@ struct A32Machine::Impl {
             static thread_local bool named = false;
             if (!named) {
                 named = true;
+                // Tessella: o papel da thread (perfil quente) usa o nome que ela
+                // tinha antes de virar "guest-<tid>" (ex.: "GLThread 232").
+                tessella::NoteOriginalThreadName();
                 char label[32];
                 std::snprintf(label, sizeof(label), "guest-%d", static_cast<int>(::gettid()));
                 ARMBAT_THREAD_NAME(label);
@@ -888,6 +905,20 @@ struct A32Machine::Impl {
             }
             for (auto& callbacks : callback_set) {
                 callbacks->SetTickBudget(slice);
+            }
+            // Tessella: fronteira de fatia na própria thread, com o Jit base
+            // parado — onde a tradução antecipada e o perfil quente acontecem.
+            if (&target == base_jit && stack.size() == 1) {
+                tessella::SliceHooks hooks;
+                hooks.callbacks = source;
+                hooks.set_precompiling = [](void* callbacks, bool on) {
+                    static_cast<Callbacks*>(callbacks)->precompiling = on;
+                };
+                hooks.arena = &arena;
+                hooks.is_mapped = [](void* guest_arena, std::uint32_t address) {
+                    return static_cast<GuestArena*>(guest_arena)->IsMapped(address, 4);
+                };
+                tessella::OnSlice(target, aot_state, hooks);
             }
             halt_reason = target.Run();
             if ((static_cast<std::uint32_t>(halt_reason) &
@@ -951,6 +982,8 @@ struct A32Machine::Impl {
     GuestArena& arena;
     Config config;
     A32Machine* owner = nullptr;
+    // Tessella: progresso desta máquina no plano de tradução antecipada.
+    tessella::MachineState aot_state;
     // The base JIT, for halting this machine from another thread.
     Dynarmic::A32::Jit* base_jit = nullptr;
     // Signals queued by other threads, one bit per signal number.

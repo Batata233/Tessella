@@ -1,4 +1,6 @@
 #include "armbat/guest_container.h"
+#include "armbat/tessella_aot.h"
+#include "armbat/tessella_mods.h"
 
 #include <chrono>
 #include <algorithm>
@@ -55,6 +57,39 @@
 #include "guest_attach.h"
 #include "armbat/jni_bridge.h"
 #include "armbat/trace.h"
+
+
+namespace {
+// Tessella: uma biblioteca do jogo acabou de ser mapeada e relocada pelo linker
+// guest. Os patches binários dos mods entram agora (antes do JNI_OnLoad e antes
+// de qualquer bloco dela ser traduzido) e o plano de tradução antecipada recebe
+// as entradas dela.
+void TessellaLibraryLoaded(armbat::GuestArena& arena, armbat::A32Machine* machine,
+                           const std::string& host_path) {
+    armbat::tessella::mods::GuestMemoryAccess access;
+    access.read = [&arena](std::uint32_t address, void* out, std::size_t length) {
+        if (!arena.IsMapped(address, length)) {
+            return false;
+        }
+        std::memcpy(out, arena.Ptr(address), length);
+        return true;
+    };
+    access.write = [&arena](std::uint32_t address, const void* data, std::size_t length) {
+        if (!arena.IsMapped(address, length)) {
+            return false;
+        }
+        std::memcpy(arena.Ptr(address), data, length);
+        return true;
+    };
+    access.invalidate = [machine](std::uint32_t address, std::size_t length) {
+        if (machine != nullptr) {
+            machine->InvalidateCacheRange(address, length);
+        }
+    };
+    armbat::tessella::mods::ApplyPatches(host_path, access);
+    armbat::tessella::OnLibraryLoaded(host_path);
+}
+}  // namespace
 
 namespace armbat {
 namespace {
@@ -2159,6 +2194,7 @@ GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& p
         *error = impl_->bionic->LastError();
         return LoadResult::Failed;
     }
+    TessellaLibraryLoaded(impl_->arena, impl_->machine.get(), path);
     const std::size_t slash = path.find_last_of('/');
     const std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
     const std::uint32_t on_load = impl_->bionic->Dlsym(handle, "JNI_OnLoad");
@@ -2342,6 +2378,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
             *error = library.file + ": " + reason;
             return false;
         }
+        TessellaLibraryLoaded(impl_->arena, impl_->machine.get(), path);
         const std::uint32_t on_load = impl_->bionic->Dlsym(handle, "JNI_OnLoad");
         if (on_load != 0) {
             impl_->on_load.push_back(PendingOnLoad{path, library.file, library.soname, on_load});

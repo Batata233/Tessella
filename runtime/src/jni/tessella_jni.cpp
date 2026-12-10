@@ -1,0 +1,127 @@
+// Tessella — ponte JNI do motor híbrido e da camada de mods.
+// Lado Kotlin: dev.tessella.engine.TessellaNative.
+
+#include <jni.h>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "armbat/tessella_aot.h"
+#include "armbat/tessella_mods.h"
+
+namespace {
+
+std::string Utf(JNIEnv* env, jstring value) {
+    if (value == nullptr) {
+        return {};
+    }
+    const char* chars = env->GetStringUTFChars(value, nullptr);
+    std::string out = chars != nullptr ? chars : "";
+    if (chars != nullptr) {
+        env->ReleaseStringUTFChars(value, chars);
+    }
+    return out;
+}
+
+std::vector<std::uint8_t> Bytes(JNIEnv* env, jbyteArray array) {
+    if (array == nullptr) {
+        return {};
+    }
+    const jsize length = env->GetArrayLength(array);
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(length));
+    env->GetByteArrayRegion(array, 0, length, reinterpret_cast<jbyte*>(out.data()));
+    return out;
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_tessella_engine_TessellaNative_configure(JNIEnv* env, jobject, jint mode, jstring cache_dir) {
+    using armbat::tessella::ExecutionMode;
+    ExecutionMode value = ExecutionMode::DynamicJit;
+    if (mode == 1) {
+        value = ExecutionMode::StaticFull;
+    } else if (mode == 2) {
+        value = ExecutionMode::HybridAuto;
+    }
+    armbat::tessella::Configure(value, Utf(env, cache_dir));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_tessella_engine_TessellaNative_setStaticEntries(JNIEnv* env, jobject, jstring file,
+                                                       jstring key, jintArray entries) {
+    std::vector<std::uint32_t> values;
+    if (entries != nullptr) {
+        const jsize length = env->GetArrayLength(entries);
+        values.resize(static_cast<std::size_t>(length));
+        env->GetIntArrayRegion(entries, 0, length, reinterpret_cast<jint*>(values.data()));
+    }
+    armbat::tessella::SetStaticEntries(Utf(env, file), Utf(env, key), std::move(values));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_tessella_engine_TessellaNative_setFileOverlay(JNIEnv* env, jobject, jobjectArray originals,
+                                                     jobjectArray replacements) {
+    std::vector<std::pair<std::string, std::string>> mapping;
+    const jsize count = originals != nullptr ? env->GetArrayLength(originals) : 0;
+    for (jsize i = 0; i < count; ++i) {
+        auto original = static_cast<jstring>(env->GetObjectArrayElement(originals, i));
+        auto replacement = static_cast<jstring>(env->GetObjectArrayElement(replacements, i));
+        mapping.emplace_back(Utf(env, original), Utf(env, replacement));
+        env->DeleteLocalRef(original);
+        env->DeleteLocalRef(replacement);
+    }
+    armbat::tessella::mods::SetFileOverlay(std::move(mapping));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_tessella_engine_TessellaNative_setPatches(JNIEnv* env, jobject, jobjectArray mods,
+                                                 jobjectArray libraries, jbooleanArray file_offsets,
+                                                 jintArray addresses, jobjectArray finds,
+                                                 jobjectArray replaces) {
+    std::vector<armbat::tessella::mods::Patch> patches;
+    const jsize count = mods != nullptr ? env->GetArrayLength(mods) : 0;
+    std::vector<jboolean> offsets(static_cast<std::size_t>(count));
+    std::vector<jint> where(static_cast<std::size_t>(count));
+    if (count > 0) {
+        env->GetBooleanArrayRegion(file_offsets, 0, count, offsets.data());
+        env->GetIntArrayRegion(addresses, 0, count, where.data());
+    }
+    for (jsize i = 0; i < count; ++i) {
+        armbat::tessella::mods::Patch patch;
+        auto mod = static_cast<jstring>(env->GetObjectArrayElement(mods, i));
+        auto library = static_cast<jstring>(env->GetObjectArrayElement(libraries, i));
+        auto find = static_cast<jbyteArray>(env->GetObjectArrayElement(finds, i));
+        auto replace = static_cast<jbyteArray>(env->GetObjectArrayElement(replaces, i));
+        patch.mod = Utf(env, mod);
+        patch.library = Utf(env, library);
+        patch.file_offset = offsets[static_cast<std::size_t>(i)] != JNI_FALSE;
+        patch.address = static_cast<std::uint32_t>(where[static_cast<std::size_t>(i)]);
+        patch.find = Bytes(env, find);
+        patch.replace = Bytes(env, replace);
+        patches.push_back(std::move(patch));
+        env->DeleteLocalRef(mod);
+        env->DeleteLocalRef(library);
+        if (find != nullptr) {
+            env->DeleteLocalRef(find);
+        }
+        env->DeleteLocalRef(replace);
+    }
+    armbat::tessella::mods::SetPatches(std::move(patches));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_tessella_engine_TessellaNative_flush(JNIEnv*, jobject) {
+    armbat::tessella::Flush();
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_tessella_engine_TessellaNative_statsJson(JNIEnv* env, jobject) {
+    return env->NewStringUTF(armbat::tessella::StatsJson().c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_tessella_engine_TessellaNative_modsReportJson(JNIEnv* env, jobject) {
+    return env->NewStringUTF(armbat::tessella::mods::ReportJson().c_str());
+}

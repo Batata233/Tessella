@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
                 request.action = null
             }
         }
+        applyModeExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
         // Only on a fresh start: after a recreation the view intent is still
         // attached, and importing the same archive twice is exactly what the
@@ -156,6 +157,23 @@ class MainActivity : ComponentActivity() {
             pendingImport = viewArchive(intent)
         }
         setContent { Shell() }
+    }
+
+    /**
+     * Tessella: o gancho de desenvolvimento aceita `--es mode <dynamic_jit|
+     * static_recomp_full|hybrid_auto|default>` junto de `--es launch <pacote>`,
+     * gravando o modo do jogo antes do início (automação da validação via adb).
+     */
+    private fun applyModeExtra(request: Intent?) {
+        val target = request?.getStringExtra(EXTRA_LAUNCH) ?: return
+        val mode = request.getStringExtra(EXTRA_MODE) ?: return
+        request.removeExtra(EXTRA_MODE)
+        dev.tessella.engine.EngineSettings.setGameOverride(
+            this,
+            target,
+            dev.tessella.engine.ExecutionMode.fromKey(mode),
+        )
+        ArmbatLog.i("Tessella", "modo de $target definido por intent: $mode")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -169,6 +187,7 @@ class MainActivity : ComponentActivity() {
         // it already exists; the archive it names is handed to the shell the same
         // way a start from adb is. The extra is taken off the intent after each
         // request, so a recreation does not start the same archive twice.
+        applyModeExtra(intent)
         intent.getStringExtra(EXTRA_LAUNCH)?.let { target ->
             intent.removeExtra(EXTRA_LAUNCH)
             launchRequest = target
@@ -1176,6 +1195,9 @@ class MainActivity : ComponentActivity() {
          * extra and the intent a pinned home-screen shortcut carries.
          */
         const val EXTRA_LAUNCH = "launch"
+
+        /** Tessella: modo de execução pedido junto do gancho de desenvolvimento. */
+        const val EXTRA_MODE = "mode"
 
         /**
          * How much room an expansion file or an archive needs on top of its own

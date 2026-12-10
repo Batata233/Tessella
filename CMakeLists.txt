@@ -65,6 +65,27 @@ set(DYNARMIC_USE_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
 set(DYNARMIC_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
 set(Boost_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost" CACHE PATH "" FORCE)
 set(Boost_NO_SYSTEM_PATHS ON CACHE BOOL "" FORCE)
+# Tessella: o Dynarmic do submódulo recebe um patch versionado (API de tradução
+# antecipada usada pelo modo de recompilação estática). O patch é aplicado uma
+# vez; se já estiver aplicado (checagem reversa) nada muda.
+find_package(Git QUIET)
+set(_tessella_dynarmic_patch "${CMAKE_CURRENT_SOURCE_DIR}/third_party/patches/dynarmic-tessella-aot.patch")
+if(GIT_FOUND AND EXISTS "${_tessella_dynarmic_patch}")
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${_tessella_dynarmic_patch}"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dynarmic"
+        RESULT_VARIABLE _tessella_patch_applied OUTPUT_QUIET ERROR_QUIET)
+    if(NOT _tessella_patch_applied EQUAL 0)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" apply "${_tessella_dynarmic_patch}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dynarmic"
+            RESULT_VARIABLE _tessella_patch_result)
+        if(NOT _tessella_patch_result EQUAL 0)
+            message(FATAL_ERROR "Tessella: falha ao aplicar ${_tessella_dynarmic_patch}")
+        endif()
+        message(STATUS "Tessella: patch AOT aplicado ao Dynarmic")
+    endif()
+endif()
 add_subdirectory(third_party/dynarmic EXCLUDE_FROM_ALL)
 
 # The selftest binary is cross-compiled for the device, so CTest cannot run it;

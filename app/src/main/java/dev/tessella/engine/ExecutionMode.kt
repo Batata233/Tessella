@@ -1,0 +1,58 @@
+package dev.tessella.engine
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/**
+ * Como o código ARM 32-bit do jogo vira código ARM64.
+ *
+ * - [DYNAMIC_JIT]: o Dynarmic traduz cada bloco quando ele roda pela primeira vez
+ *   (comportamento original do armbat, sem nada a mais).
+ * - [STATIC_RECOMP_FULL]: o Game Inspector analisa as bibliotecas do jogo e toda
+ *   entrada de código descoberta é traduzida antes da execução; o que a análise não
+ *   alcança cai no JIT (fallback).
+ * - [HYBRID_AUTO]: só o perfil quente (o que rodou em sessões anteriores) é
+ *   traduzido antes; o resto é JIT. Aprende sozinho a cada sessão.
+ */
+enum class ExecutionMode(val id: Int, val key: String) {
+    DYNAMIC_JIT(0, "dynamic_jit"),
+    STATIC_RECOMP_FULL(1, "static_recomp_full"),
+    HYBRID_AUTO(2, "hybrid_auto");
+
+    companion object {
+        fun fromKey(key: String?): ExecutionMode? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/**
+ * Modo global e sobreposições por jogo. SharedPreferences com applicationContext:
+ * nenhuma referência de Activity fica presa aqui.
+ */
+object EngineSettings {
+    private const val PREFS = "tessella_engine"
+    private const val KEY_GLOBAL = "mode.global"
+    private const val PREFIX_GAME = "mode.game."
+
+    private fun prefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun globalMode(context: Context): ExecutionMode =
+        ExecutionMode.fromKey(prefs(context).getString(KEY_GLOBAL, null)) ?: ExecutionMode.DYNAMIC_JIT
+
+    fun setGlobalMode(context: Context, mode: ExecutionMode) {
+        prefs(context).edit().putString(KEY_GLOBAL, mode.key).apply()
+    }
+
+    /** null = segue o global. */
+    fun gameOverride(context: Context, packageName: String): ExecutionMode? =
+        ExecutionMode.fromKey(prefs(context).getString(PREFIX_GAME + packageName, null))
+
+    fun setGameOverride(context: Context, packageName: String, mode: ExecutionMode?) {
+        prefs(context).edit().apply {
+            if (mode == null) remove(PREFIX_GAME + packageName) else putString(PREFIX_GAME + packageName, mode.key)
+        }.apply()
+    }
+
+    fun modeFor(context: Context, packageName: String): ExecutionMode =
+        gameOverride(context, packageName) ?: globalMode(context)
+}

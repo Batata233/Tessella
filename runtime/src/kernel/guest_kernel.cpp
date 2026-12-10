@@ -1,4 +1,5 @@
 #include "armbat/guest_kernel.h"
+#include "armbat/tessella_mods.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1253,10 +1254,12 @@ bool GuestKernel::WriteGuest(std::uint32_t address, const void* data, std::size_
 
 std::string GuestKernel::MapPath(const std::string& guest_path) const {
     const std::string translated = TranslateProcThreadPath(guest_path);
+    // Tessella: o overlay de arquivos dos mods vem depois do mapeamento do
+    // container, sobre o caminho de host final.
     if (path_mapper_) {
-        return path_mapper_(translated);
+        return tessella::mods::Redirect(path_mapper_(translated));
     }
-    return translated;
+    return tessella::mods::Redirect(translated);
 }
 
 int GuestKernel::ServeMaps() {

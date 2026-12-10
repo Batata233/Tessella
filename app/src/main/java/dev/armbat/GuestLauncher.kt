@@ -1399,6 +1399,10 @@ class GuestLauncher(private val host: Activity) {
             ?.packageName.orEmpty()
         GuestStorage.ensure(archivePackage)
         ArmbatLog.i(TAG, "guest package: $archivePackage")
+        // Tessella: modo de execução, análise estática e mods, antes de qualquer
+        // biblioteca do jogo ser mapeada.
+        currentGuestPackage = archivePackage
+        dev.tessella.engine.TessellaSession.prepare(host, apkPath, archivePackage)
         ArmbatLog.i(TAG, "guest activity: $name theme=0x${archiveTheme(activity).toString(16)}")
         // The window is rotated while the archive is being prepared, not once
         // it starts: mapping its libraries takes seconds and the platform
@@ -1473,6 +1477,8 @@ class GuestLauncher(private val host: Activity) {
         // behind a screen that never loads.
         val resources = ApkResources.of(host, apkPath, screen)
             ?: error("apk resources not attached: $apkPath")
+        // Tessella: assets dos mods ligados por cima dos do APK.
+        dev.tessella.mods.ModManager.attachAssets(host, resources, archivePackage)
         val archivePackageInfo = runCatching {
             host.packageManager.getPackageArchiveInfo(
                 apkPath,
@@ -2576,10 +2582,18 @@ class GuestLauncher(private val host: Activity) {
             windowFocus(hosted, false)
             lifecycle(hosted.activity, "onPause")
             ArmbatLog.i(TAG, "paused: ${hosted.info.name} in ${since(start)} ms")
+            // Tessella: perfil quente, estatísticas do motor e relatório de mods
+            // vão para o disco sempre que o jogo sai de cena.
+            Thread({ dev.tessella.engine.TessellaSession.flush(currentGuestPackage) }, "tessella-flush").start()
         } catch (error: Throwable) {
             ArmbatLog.w(TAG, "paused: ${hosted.info.name} failed in ${since(start)} ms: $error")
         }
     }
+
+    /** Tessella: pacote do jogo em execução (para o flush do motor e dos mods). */
+    @Volatile
+    var currentGuestPackage: String? = null
+        private set
 
     /** Whether an archive is loaded and holding this process's window. */
     fun isRunning(): Boolean = session != null

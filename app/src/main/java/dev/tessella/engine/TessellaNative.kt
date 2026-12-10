@@ -1,0 +1,36 @@
+package dev.tessella.engine
+
+/**
+ * Ponte JNI do motor híbrido e da camada de mods (runtime/src/jni/tessella_jni.cpp).
+ *
+ * A biblioteca é a mesma do container (armbat_jni); carregá-la de novo é no-op.
+ */
+object TessellaNative {
+    init {
+        System.loadLibrary("armbat_jni")
+    }
+
+    /** [mode]: 0 = JIT dinâmico, 1 = recompilação estática completa, 2 = híbrido. */
+    external fun configure(mode: Int, cacheDir: String)
+
+    /** Entradas de código (vaddr relativo ao ELF, bit 0 = Thumb) de uma biblioteca do jogo. */
+    external fun setStaticEntries(file: String, key: String, entries: IntArray)
+
+    external fun setFileOverlay(originals: Array<String>, replacements: Array<String>)
+
+    external fun setPatches(
+        mods: Array<String>,
+        libraries: Array<String>,
+        fileOffsets: BooleanArray,
+        addresses: IntArray,
+        finds: Array<ByteArray?>,
+        replaces: Array<ByteArray>,
+    )
+
+    /** Grava o perfil quente e recomp_stats.json no cache do jogo. */
+    external fun flush()
+
+    external fun statsJson(): String
+
+    external fun modsReportJson(): String
+}
