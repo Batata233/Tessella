@@ -4518,6 +4518,74 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             function(call.Arg(0), call.Arg(1), values);
         }
     });
+    // Tessella: OES_draw_texture, the ES1 way to blit the bound texture's crop
+    // rectangle straight to the window. SDL 1.2's Android port presents every
+    // frame with glDrawTexiOES (OpenTTD and the other pelya ports), and 2D
+    // engines of the ES1 era draw their sprites with it; without it the frame
+    // is swapped, and stays black.
+    registry.Add("glDrawTexiOES", [](HleCall& call) {
+        static const auto function =
+            Gl1<void (*)(int, int, int, int, int)>("glDrawTexiOES");
+        if (function != nullptr) {
+            function(static_cast<int>(call.Arg(0)), static_cast<int>(call.Arg(1)),
+                     static_cast<int>(call.Arg(2)), static_cast<int>(call.Arg(3)),
+                     static_cast<int>(call.Arg(4)));
+        }
+    });
+    registry.Add("glDrawTexxOES", [](HleCall& call) {
+        static const auto function =
+            Gl1<void (*)(int, int, int, int, int)>("glDrawTexxOES");
+        if (function != nullptr) {
+            function(static_cast<int>(call.Arg(0)), static_cast<int>(call.Arg(1)),
+                     static_cast<int>(call.Arg(2)), static_cast<int>(call.Arg(3)),
+                     static_cast<int>(call.Arg(4)));
+        }
+    });
+    registry.Add("glDrawTexsOES", [](HleCall& call) {
+        static const auto function =
+            Gl1<void (*)(short, short, short, short, short)>("glDrawTexsOES");
+        if (function != nullptr) {
+            function(static_cast<short>(call.Arg(0)), static_cast<short>(call.Arg(1)),
+                     static_cast<short>(call.Arg(2)), static_cast<short>(call.Arg(3)),
+                     static_cast<short>(call.Arg(4)));
+        }
+    });
+    registry.Add("glDrawTexfOES", [](HleCall& call) {
+        static const auto function =
+            Gl1<void (*)(float, float, float, float, float)>("glDrawTexfOES");
+        if (function != nullptr) {
+            function(FloatArg(call, 0), FloatArg(call, 1), FloatArg(call, 2), FloatArg(call, 3),
+                     FloatArg(call, 4));
+        }
+    });
+    registry.Add("glDrawTexivOES", [](HleCall& call) {
+        static const auto function = Gl1<void (*)(const int*)>("glDrawTexivOES");
+        const int* values = ArrayArg<int, 5>(call, call.Arg(0), "glDrawTexivOES");
+        if (function != nullptr && values != nullptr) {
+            function(values);
+        }
+    });
+    registry.Add("glDrawTexxvOES", [](HleCall& call) {
+        static const auto function = Gl1<void (*)(const int*)>("glDrawTexxvOES");
+        const int* values = ArrayArg<int, 5>(call, call.Arg(0), "glDrawTexxvOES");
+        if (function != nullptr && values != nullptr) {
+            function(values);
+        }
+    });
+    registry.Add("glDrawTexsvOES", [](HleCall& call) {
+        static const auto function = Gl1<void (*)(const short*)>("glDrawTexsvOES");
+        const short* values = ArrayArg<short, 5>(call, call.Arg(0), "glDrawTexsvOES");
+        if (function != nullptr && values != nullptr) {
+            function(values);
+        }
+    });
+    registry.Add("glDrawTexfvOES", [](HleCall& call) {
+        static const auto function = Gl1<void (*)(const float*)>("glDrawTexfvOES");
+        const float* values = ArrayArg<float, 5>(call, call.Arg(0), "glDrawTexfvOES");
+        if (function != nullptr && values != nullptr) {
+            function(values);
+        }
+    });
     registry.Add("glTexEnvi", [](HleCall& call) {
         static const auto function =
             Gl1<void (*)(unsigned int, unsigned int, int)>("glTexEnvi");
