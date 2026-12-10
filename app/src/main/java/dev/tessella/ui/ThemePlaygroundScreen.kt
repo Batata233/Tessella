@@ -104,7 +104,7 @@ private fun PlaygroundHeader() {
     GlassPanel(Modifier.fillMaxWidth()) {
         Column {
             Text(stringResource(R.string.theme_playground_subtitle).uppercase(), style = tokens.type.overline, color = tokens.accentText)
-            Text(stringResource(R.string.theme_playground_title), style = tokens.type.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.theme_playground_title), style = tokens.type.headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
