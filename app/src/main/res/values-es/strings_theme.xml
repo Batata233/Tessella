@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aparência do Tessella: tema, papéis de parede e seletores (espanhol). -->
+<resources>
+    <string name="theme_title">Apariencia</string>
+    <string name="theme_preview">Vista previa en vivo</string>
+    <string name="theme_reset">Restablecer valores</string>
+
+    <string name="theme_section_style">Estilo visual</string>
+    <string name="theme_style_liquid">Liquid Glass</string>
+    <string name="theme_style_liquid_desc">Cristal transparente que refracta el fondo</string>
+    <string name="theme_style_frosted">Frosted Glass</string>
+    <string name="theme_style_frosted_desc">Cristal esmerilado denso, el más fácil de leer</string>
+    <string name="theme_style_synthwave">Synthwave</string>
+    <string name="theme_style_synthwave_desc">Paneles oscuros con bordes de neón en dos colores</string>
+
+    <string name="theme_section_colors">Colores</string>
+    <string name="theme_accent">Color de acento</string>
+    <string name="theme_synth_primary">Neón principal</string>
+    <string name="theme_synth_secondary">Neón secundario</string>
+    <string name="theme_synth_pairs">Pares seleccionados</string>
+    <string name="theme_custom_color">Color personalizado</string>
+
+    <string name="theme_section_glass">Cristal y luz</string>
+    <string name="theme_glass_opacity">Opacidad del cristal</string>
+    <string name="theme_glow_intensity">Intensidad del brillo</string>
+    <string name="theme_blur">Desenfoque del fondo</string>
+    <string name="theme_blur_desc">Desenfoca en tiempo real el fondo detrás de los paneles</string>
+    <string name="theme_percent">%1$d%%</string>
+
+    <string name="theme_section_wallpaper">Fondo de pantalla</string>
+    <string name="theme_animate_wallpaper">Fondo animado</string>
+    <string name="theme_animate_wallpaper_desc">El movimiento se pausa solo en ahorro de batería</string>
+    <string name="theme_badge_dynamic">Dinámico</string>
+    <string name="theme_badge_static">Estático</string>
+    <string name="theme_selected">Seleccionado</string>
+
+    <string name="theme_preview_body">El texto sobre el cristal sigue legible sobre cualquier fondo.</string>
+    <string name="theme_preview_action">Jugar</string>
+    <string name="theme_preview_focused">Enfocado</string>
+    <string name="theme_preview_selected">Seleccionado</string>
+
+    <string name="theme_picker_title">Elige un color</string>
+    <string name="theme_picker_hue">Tono</string>
+    <string name="theme_picker_saturation">Saturación</string>
+    <string name="theme_picker_brightness">Brillo</string>
+    <string name="theme_picker_hex">Código hex</string>
+    <string name="theme_picker_hex_invalid">Usa seis dígitos hex, como #3EE6D6</string>
+    <string name="theme_picker_presets">Predefinidos</string>
+    <string name="theme_picker_current">Actual</string>
+    <string name="theme_picker_new">Nuevo</string>
+    <string name="theme_picker_apply">Aplicar</string>
+    <string name="theme_picker_cancel">Cancelar</string>
+    <string name="theme_picker_field">Campo de saturación y brillo</string>
+    <string name="theme_picker_field_hint">Pulsa A para ajustar con la cruceta</string>
+    <string name="theme_picker_field_editing">Ajustando: pulsa A o B para terminar</string>
+
+    <string name="theme_playground_title">Laboratorio de tema</string>
+    <string name="theme_playground_subtitle">Geometría, luz y cristal</string>
+    <string name="theme_playground_library">Biblioteca</string>
+    <string name="theme_playground_library_body">Tus juegos de 32 bits, listos para jugar</string>
+    <string name="theme_playground_controller">Mando</string>
+    <string name="theme_playground_controller_body">Navega con la cruceta y confirma con A</string>
+    <string name="theme_playground_performance">Rendimiento</string>
+    <string name="theme_playground_performance_body">El desenfoque del cristal corre en la GPU</string>
+
+    <string name="wallpaper_tessella_lattice">Tessella Lattice</string>
+    <string name="wallpaper_tessella_lattice_desc">Una malla viva de triángulos que llega hasta el horizonte</string>
+    <string name="wallpaper_hyperbolic_grid">Hyperbolic Grid</string>
+    <string name="wallpaper_hyperbolic_grid_desc">Una cáscara de paraboloide hiperbólico hecha de rectas</string>
+    <string name="wallpaper_voronoi_prism">Voronoi Prism</string>
+    <string name="wallpaper_voronoi_prism_desc">Celdas de Voronoi de cristal cruzadas por un haz de luz lento</string>
+    <string name="wallpaper_orbital_monolith">Orbital Monolith</string>
+    <string name="wallpaper_orbital_monolith_desc">Un monolito rodeado de sólidos platónicos en órbita</string>
+    <string name="wallpaper_synth_horizon">Synth Horizon</string>
+    <string name="wallpaper_synth_horizon_desc">Sol rebanado, cordilleras matemáticas y una cuadrícula infinita</string>
+    <string name="wallpaper_golden_ratio_blueprint">Golden Ratio Blueprint</string>
+    <string name="wallpaper_golden_ratio_blueprint_desc">La espiral áurea en un plano técnico</string>
+    <string name="wallpaper_obsidian_facets">Obsidian Facets</string>
+    <string name="wallpaper_obsidian_facets_desc">Obsidiana tallada con aristas que atrapan la luz</string>
+    <string name="wallpaper_catenary_arch">Catenary Arch</string>
+    <string name="wallpaper_catenary_arch_desc">Una columnata de arcos catenarios reales</string>
+    <string name="wallpaper_isometric_megastructure">Isometric Megastructure</string>
+    <string name="wallpaper_isometric_megastructure_desc">Una megaciudad en proyección isométrica</string>
+    <string name="wallpaper_euclid_horizon">Euclid Horizon</string>
+    <string name="wallpaper_euclid_horizon_desc">La primera proposición de Euclides sobre un degradado doble</string>
+</resources>
