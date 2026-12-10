@@ -119,6 +119,19 @@ Testado com uma API simulada no formato do GitHub, servida pelo PC e acessada pe
 - O override de API só existe no build de depuração. Ele foi limpo no fim
   (`--es updates_api default`).
 
+### Jogos extras do desenvolvedor (repacotes "64-bit")
+
+Os quatro APKs são jogos 32-bit reembalados por terceiros para rodar em aparelhos
+só-64-bit. O código ARM 32-bit original fica nos assets, e o APK declara stubs ou um
+tradutor próprio em arm64.
+
+| Jogo | Formato | Resultado no Tessella |
+|---|---|---|
+| NFS Most Wanted 1.3.128 | `libapp.so` arm64 com ponte ARM32 própria (Dynarmic) que carrega `assets/guest_libs/` | **Roda dentro do jogo**, já em corrida (`screenshots/ingame_nfs_most_wanted_repack_landscape.jpg`), sem crash. Antes falhava no Tessella (`mResources` da atividade do jogo escondia o campo do Android). Corrigido no `GuestLauncher.field()`. A tradução é feita pela ponte do repacote, não pelo motor do Tessella: modos e mods não se aplicam. |
+| Spider-Man 2 1.2.8d | amr64, com libs `armeabi-v7a` | O **motor do Tessella** carrega e executa o código 32-bit (`JNI_OnLoad`, threads, GL). O jogo para no `GameInstaller` da Gameloft, num círculo de carregamento: a licença da Play não conecta (`LicenseChecker: Could not bind`). Mesmo com os OBBs na pasta padrão, não avançou. |
+| Gangstar Rio 1.2.2b | amr64 só arm64 (tradutor próprio + `assets/guest/`) | A atividade do jogo abre. O tradutor do amr64 cai em `GL2JNILib.step` ("Guest memory read fault at 48"). Rodar com o motor do Tessella exigiria imitar as funções nativas do runtime amr64 (`prepare`, `prepareRioResources`, `verifyRuntime`). |
+| FIFA 14 1.3.6 | Empacotador ofuscado que decifra o dex real dos assets em memória | `ClassNotFoundException: Fifa14Activity`. Não suportado: o empacotador troca o class loader do processo. |
+
 ## Commits (a partir de `794257a`, armbat 0.2.1)
 
 Lista completa: `git log --oneline 794257a..HEAD`.

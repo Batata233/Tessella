@@ -3635,16 +3635,27 @@ class GuestLauncher(private val host: Activity) {
     }
 
     private fun field(target: Any, name: String, value: Any?) {
+        // A guest class may declare a field with the same name as the
+        // framework's (NFS Most Wanted's activity has its own `mResources`, a
+        // Map). It hides the framework field by name only: skip any field that
+        // is static or cannot hold the value and keep walking up to the one
+        // the framework reads.
         var type: Class<*>? = target.javaClass
         while (type != null) {
-            try {
-                val field = type.getDeclaredField(name)
+            val field = try {
+                type.getDeclaredField(name)
+            } catch (missing: NoSuchFieldException) {
+                null
+            }
+            if (field != null &&
+                !java.lang.reflect.Modifier.isStatic(field.modifiers) &&
+                (value == null || field.type.isPrimitive || field.type.isInstance(value))
+            ) {
                 field.isAccessible = true
                 field.set(target, value)
                 return
-            } catch (missing: NoSuchFieldException) {
-                type = type.superclass
             }
+            type = type.superclass
         }
         throw NoSuchFieldException("${target.javaClass.simpleName}.$name")
     }
