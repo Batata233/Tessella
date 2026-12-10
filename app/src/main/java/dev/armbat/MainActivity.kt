@@ -48,6 +48,7 @@ import dev.tessella.ui.screens.ControlsHookScreen
 import dev.tessella.ui.screens.DataDialog
 import dev.tessella.ui.screens.DataProgressDialog
 import dev.tessella.ui.screens.GameMenuDialog
+import dev.tessella.ui.screens.Glyph
 import dev.tessella.ui.screens.GamepadProbe
 import dev.tessella.ui.screens.LibraryScreen
 import dev.tessella.ui.screens.MessageDialog
@@ -570,6 +571,7 @@ class MainActivity : ComponentActivity() {
         var menuApp by remember { mutableStateOf<ApkInfo?>(null) }
         // The archive a confirmation is being asked about; null is no question.
         var deleteApp by remember { mutableStateOf<ApkInfo?>(null) }
+        var warn64Bit by remember { mutableStateOf<ApkInfo?>(null) }
         var launchError by remember { mutableStateOf("") }
         var waitingForPermission by remember { mutableStateOf<ApkInfo?>(null) }
         var localeTag by remember { mutableStateOf(AppLocale.current(context)) }
@@ -758,8 +760,14 @@ class MainActivity : ComponentActivity() {
             return false
         }
 
-        fun run(app: ApkInfo) {
+        fun run(app: ApkInfo, accepted64Bit: Boolean = false) {
             if (!requireStorage()) {
+                return
+            }
+            // A 64-bit-only archive is outside what the container translates:
+            // say so before it fails, and let the player go on if they insist.
+            if (app.only64Bit && !accepted64Bit) {
+                warn64Bit = app
                 return
             }
             val missing = missingPermissions(app.path)
@@ -889,6 +897,12 @@ class MainActivity : ComponentActivity() {
                 is Library.Import.Added -> {
                     screen = Screen.Home
                     refresh()
+                    if (result.app.only64Bit) {
+                        notice = Notice(
+                            title = context.getString(R.string.only_64bit_title),
+                            text = context.getString(R.string.only_64bit_import, result.app.label),
+                        )
+                    }
                 }
 
                 is Library.Import.Duplicate -> notice = Notice(
@@ -1393,6 +1407,20 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onDismiss = { deleteApp = null },
+                )
+            }
+
+            warn64Bit?.let { app ->
+                ConfirmDialog(
+                    title = context.getString(R.string.only_64bit_title),
+                    text = context.getString(R.string.only_64bit_launch, app.label),
+                    confirm = context.getString(R.string.only_64bit_open_anyway),
+                    confirmGlyph = Glyph.Play,
+                    onConfirm = {
+                        warn64Bit = null
+                        run(app, accepted64Bit = true)
+                    },
+                    onDismiss = { warn64Bit = null },
                 )
             }
 

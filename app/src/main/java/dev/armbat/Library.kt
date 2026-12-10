@@ -21,7 +21,16 @@ data class ApkInfo(
     val armV6: List<String>,
     val arm64: List<String>,
     val iconPath: String?,
-)
+) {
+    /**
+     * Only 64-bit native code: the container is built to translate 32-bit ARM
+     * games, so such an archive runs on the platform's linker, outside the
+     * translator, its modes and its mods, and most of them do not start.
+     * An archive with both halves takes the 32-bit one and is not this case.
+     */
+    val only64Bit: Boolean
+        get() = arm64.isNotEmpty() && armV7.isEmpty() && armV6.isEmpty()
+}
 
 /**
  * The library on disk: armbat on the shared storage holds the archives, and a

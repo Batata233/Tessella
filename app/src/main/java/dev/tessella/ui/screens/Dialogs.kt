@@ -159,6 +159,8 @@ fun ConfirmDialog(
     confirm: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    confirmGlyph: Glyph = Glyph.Trash,
+    danger: Boolean = true,
 ) {
     val tokens = LocalTessella.current
     val focus = remember { FocusRequester() }
@@ -169,7 +171,7 @@ fun ConfirmDialog(
         }
         DialogButtons {
             GlyphButton(stringResource(R.string.ui_cancel), null, onDismiss, focusRequester = focus)
-            GlyphButton(confirm, Glyph.Trash, onConfirm, danger = true)
+            GlyphButton(confirm, confirmGlyph, onConfirm, danger = danger)
         }
     }
     InitialFocus(focus, Unit)

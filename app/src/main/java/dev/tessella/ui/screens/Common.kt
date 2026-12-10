@@ -401,22 +401,44 @@ fun NavRow(
 
 /** Etiqueta pequena em pílula. */
 @Composable
-fun Pill(text: String, modifier: Modifier = Modifier, emphasized: Boolean = false, glyph: Glyph? = null) {
+fun Pill(
+    text: String,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+    glyph: Glyph? = null,
+    warning: Boolean = false,
+) {
     val tokens = LocalTessella.current
+    val error = MaterialTheme.colorScheme.error
+    val background = when {
+        warning -> error.copy(alpha = 0.16f)
+        emphasized -> tokens.accent.copy(alpha = 0.18f)
+        else -> tokens.textPrimary.copy(alpha = 0.08f)
+    }
+    val outline = when {
+        warning -> error.copy(alpha = 0.6f)
+        emphasized -> tokens.accent.copy(alpha = 0.55f)
+        else -> tokens.textPrimary.copy(alpha = 0.10f)
+    }
+    val content = when {
+        warning -> error
+        emphasized -> tokens.accentText
+        else -> tokens.textSecondary
+    }
     Row(
         modifier
             .clip(RoundedCornerShape(tokens.radii.pill))
-            .background(if (emphasized) tokens.accent.copy(alpha = 0.18f) else tokens.textPrimary.copy(alpha = 0.08f))
-            .border(1.dp, if (emphasized) tokens.accent.copy(alpha = 0.55f) else tokens.textPrimary.copy(alpha = 0.10f), RoundedCornerShape(tokens.radii.pill))
+            .background(background)
+            .border(1.dp, outline, RoundedCornerShape(tokens.radii.pill))
             .padding(horizontal = tokens.spacing.s + tokens.spacing.xxs, vertical = tokens.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
     ) {
-        if (glyph != null) GlyphIcon(glyph, size = 12.dp, color = if (emphasized) tokens.accentText else tokens.textSecondary)
+        if (glyph != null) GlyphIcon(glyph, size = 12.dp, color = content)
         Text(
             text,
             style = tokens.type.overline.copy(letterSpacing = 0.08.em),
-            color = if (emphasized) tokens.accentText else tokens.textSecondary,
+            color = content,
             maxLines = 1,
         )
     }

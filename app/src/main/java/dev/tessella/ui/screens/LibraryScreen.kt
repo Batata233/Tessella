@@ -478,6 +478,8 @@ private fun GameCard(
             Spacer(Modifier.height(tokens.spacing.s))
             if (launching) {
                 Pill(stringResource(R.string.ui_launching), emphasized = true)
+            } else if (app.only64Bit) {
+                Pill(stringResource(R.string.ui_only_64bit), warning = true, glyph = Glyph.Info)
             } else {
                 ModeBadge(mode)
             }
@@ -503,6 +505,7 @@ private fun HeroPanel(app: ApkInfo, mode: ExecutionMode, launching: Boolean, mod
                 horizontalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
                 verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
             ) {
+                if (app.only64Bit) Pill(stringResource(R.string.ui_only_64bit), warning = true, glyph = Glyph.Info)
                 ModeBadge(mode)
                 if (app.version.isNotBlank()) Pill(app.version)
                 Pill(sizeLabel(app.sizeBytes))

@@ -187,4 +187,10 @@
     <string name="ui_update_later">Más tarde</string>
     <string name="ui_update_now">Actualizar</string>
     <string name="ui_wordmark">Tessella</string>
+    <string name="ui_only_64bit">Solo 64 bits</string>
+    <string name="ui_only_64bit_detail">Este APK solo tiene código nativo de 64 bits. Tessella está hecho para juegos ARM de 32 bits: los modos de ejecución, los mods y el mapeo de controles no se aplican, y lo más probable es que el juego no arranque. Busca el APK original con bibliotecas armeabi-v7a.</string>
+    <string name="only_64bit_title">APK de 64 bits</string>
+    <string name="only_64bit_import">Se añadió %1$s, pero solo tiene código de 64 bits. Tessella está hecho para juegos de 32 bits, así que lo más probable es que no funcione.</string>
+    <string name="only_64bit_launch">%1$s solo tiene código de 64 bits. Tessella está hecho para juegos de 32 bits: este se ejecuta fuera del traductor y lo más probable es que no arranque.</string>
+    <string name="only_64bit_open_anyway">Abrir de todos modos</string>
 </resources>

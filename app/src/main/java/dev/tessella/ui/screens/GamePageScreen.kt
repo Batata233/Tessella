@@ -190,12 +190,20 @@ private fun GameHero(
                         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
                         verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
                     ) {
+                        if (app.only64Bit) Pill(stringResource(R.string.ui_only_64bit), warning = true, glyph = Glyph.Info)
                         ModeBadge(modeOverride ?: globalMode, overridden = modeOverride != null)
                         if (app.version.isNotBlank()) Pill(app.version)
                         Pill(sizeLabel(app.sizeBytes))
                         abiLabels(app).forEach { Pill(it) }
                     }
                 }
+            }
+            if (app.only64Bit) {
+                Text(
+                    stringResource(R.string.ui_only_64bit_detail),
+                    style = tokens.type.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
             GlyphButton(
                 text = stringResource(if (launching) R.string.ui_launching else R.string.ui_play),
