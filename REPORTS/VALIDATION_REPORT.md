@@ -230,6 +230,20 @@ alterado. O ASHM fica com as threads esperando, sem falha.
   ficam fora do escopo. ASHM é um pacote de terceiros com uma camada de autenticação
   (`com.byfen.authentication`) e não foi alterado.
 
+- `59bd002`: o carregador do jogo consulta a plataforma, depois a dex do jogo, e
+  o container só por último (androidx/Kotlin do container substituíam os do jogo).
+  Arx Libertatis (VerifyError) e Unciv (lateinit) passaram a abrir.
+- `63b806c`: GLES 3.0 núcleo completo (34 funções sem handler); `eglGetProcAddress`
+  nulo aparece no log.
+- `8132f74`: fontes com callback no looper da thread principal vão para o Looper
+  real do Android. Flutter (Zoysii) passou a desenhar.
+- `ad0a3ac`: AAsset_seek64 com o par de registradores certo (SDL3): Principia chega ao menu.
+- Novos jogos do F-Droid na bancada (2026-12-11): Shattered Pixel Dungeon, Unciv,
+  Pixel Wheels, Pocket Broomball (Godot), TheXTech, EasyRPG (pede os jogos),
+  FLARE (só o motor, sem dados: o erro de mod é o mesmo de um aparelho), Arx
+  Libertatis (lançador; pede os dados do jogo), Zoysii (Flutter), Principia e
+  Endless Sky. Todos abrem no JIT.
+
 Regressão depois dessas mudanças: STK, Mindustry, Wesnoth, HyperRogue, Ravensword,
 Avengers, Iron Man 3, MC4, OpenTTD, Freedoom e Luanti abrem como antes.
 
