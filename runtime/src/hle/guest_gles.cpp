@@ -2186,6 +2186,278 @@ void MatchUniformPrecision(unsigned int program, void (*link)(unsigned int)) {
     }
 }
 
+// Tessella: the OpenGL ES 3.0 entry points that had no handler. GL_VERSION
+// says 3.0, and eglGetProcAddress answered null for these: Skia (Flutter's
+// renderer) validates its whole function table and refused the context over
+// glDrawElementsInstanced, glCopyBufferSubData and glSamplerParameteriv, so a
+// Flutter application never drew a frame. Everything here is a plain
+// forward with the guest's pointers checked, except where a comment says
+// otherwise. glDrawElementsInstanced and glGetInteger64v live next to their
+// siblings in RegisterGlesFunctions, because they share its state.
+void RegisterGles3Completion(HleRegistry& registry, const std::shared_ptr<GlesState>& state) {
+    // A getter that writes `count` values of type T through the last argument.
+    // `count` is a window: the arena commits whole pages, so a value the driver
+    // does not write costs nothing.
+    const auto getter3 = [&registry](const char* name, std::size_t bytes) {
+        using Function = void (*)(unsigned int, unsigned int, void*);
+        const Function function = Gl<Function>(name);
+        registry.Add(name, [name, function, bytes](HleCall& call) {
+            if (function == nullptr) {
+                return;
+            }
+            void* out = call.Mapped(call.Arg(2), bytes);
+            if (out == nullptr) {
+                RejectBuffer(name, call.Arg(2), bytes);
+                return;
+            }
+            function(call.Arg(0), call.Arg(1), out);
+        });
+    };
+    // glSamplerParameter{iv,fv}, glGetSamplerParameter{iv,fv}: four values for
+    // GL_TEXTURE_BORDER_COLOR, one for everything else.
+    getter3("glGetSamplerParameteriv", 4 * sizeof(int));
+    getter3("glGetSamplerParameterfv", 4 * sizeof(float));
+    getter3("glGetQueryiv", sizeof(int));
+    getter3("glGetQueryObjectuiv", sizeof(unsigned int));
+    getter3("glGetBufferParameteri64v", sizeof(std::int64_t));
+    getter3("glGetVertexAttribIiv", 4 * sizeof(int));
+    getter3("glGetVertexAttribIuiv", 4 * sizeof(unsigned int));
+    getter3("glGetUniformuiv", 16 * sizeof(unsigned int));
+    getter3("glGetIntegeri_v", sizeof(int));
+    getter3("glGetInteger64i_v", sizeof(std::int64_t));
+    getter3("glGetBooleani_v", sizeof(unsigned char));
+    const auto sampler_setter = [&registry](const char* name, bool floats) {
+        using Function = void (*)(unsigned int, unsigned int, const void*);
+        const Function function = Gl<Function>(name);
+        registry.Add(name, [name, function, floats](HleCall& call) {
+            static const auto set = Gl<AnisotropySetter>("glSamplerParameterf");
+            if (function == nullptr) {
+                return;
+            }
+            const unsigned pname = call.Arg(1);
+            const std::size_t length = (pname == 0x1004 ? 4 : 1) * 4;  // GL_TEXTURE_BORDER_COLOR
+            const Buffer values = GuestBuffer(call, call.Arg(2), length);
+            if (values.bytes == nullptr || !CheckBuffer(name, call.Arg(2), values, length)) {
+                return;
+            }
+            function(call.Arg(0), pname, values.bytes);
+            int first = 0;
+            if (floats) {
+                float value = 0.0f;
+                std::memcpy(&value, values.bytes, sizeof(value));
+                first = static_cast<int>(value);
+            } else {
+                std::memcpy(&first, values.bytes, sizeof(first));
+            }
+            ForceAnisotropy(call.Arg(0), pname, first, set);
+        });
+    };
+    sampler_setter("glSamplerParameteriv", false);
+    sampler_setter("glSamplerParameterfv", true);
+
+    // Unsigned and non-square uniform arrays, the ES 3.0 additions to the
+    // uniform_vector family in RegisterGlesFunctions.
+    const auto uniform_array = [&registry](const char* name, std::size_t elements,
+                                           bool matrix) {
+        using Vector = void (*)(int, int, const void*);
+        using Matrix = void (*)(int, int, unsigned char, const void*);
+        void* const raw = Gl<void*>(name);
+        registry.Add(name, [name, raw, elements, matrix](HleCall& call) {
+            if (raw == nullptr) {
+                return;
+            }
+            const int count = static_cast<int>(call.Arg(1));
+            if (count < 0 || count > 65536) {
+                return;
+            }
+            const std::size_t length = static_cast<std::size_t>(count) * elements * 4;
+            const std::size_t argument = matrix ? 3 : 2;
+            const Buffer values = GuestBuffer(call, call.Arg(argument), length);
+            if (!CheckBuffer(name, call.Arg(argument), values, length)) {
+                return;
+            }
+            if (matrix) {
+                reinterpret_cast<Matrix>(raw)(static_cast<int>(call.Arg(0)), count,
+                                              static_cast<unsigned char>(call.Arg(2)), values.bytes);
+            } else {
+                reinterpret_cast<Vector>(raw)(static_cast<int>(call.Arg(0)), count, values.bytes);
+            }
+        });
+    };
+    uniform_array("glUniform1uiv", 1, false);
+    uniform_array("glUniform2uiv", 2, false);
+    uniform_array("glUniform3uiv", 3, false);
+    uniform_array("glUniform4uiv", 4, false);
+    uniform_array("glUniformMatrix2x3fv", 6, true);
+    uniform_array("glUniformMatrix3x2fv", 6, true);
+    uniform_array("glUniformMatrix2x4fv", 8, true);
+    uniform_array("glUniformMatrix4x2fv", 8, true);
+    uniform_array("glUniformMatrix3x4fv", 12, true);
+    uniform_array("glUniformMatrix4x3fv", 12, true);
+
+    const auto attribute4 = [&registry](const char* name) {
+        using Function = void (*)(unsigned int, const void*);
+        const Function function = Gl<Function>(name);
+        registry.Add(name, [name, function](HleCall& call) {
+            if (function == nullptr) {
+                return;
+            }
+            const Buffer values = GuestBuffer(call, call.Arg(1), 16);
+            if (values.bytes == nullptr || !CheckBuffer(name, call.Arg(1), values, 16)) {
+                return;
+            }
+            function(call.Arg(0), values.bytes);
+        });
+    };
+    attribute4("glVertexAttribI4iv");
+    attribute4("glVertexAttribI4uiv");
+
+    registry.Add("glGetFragDataLocation", [](HleCall& call) {
+        static const auto function =
+            Gl<int (*)(unsigned int, const char*)>("glGetFragDataLocation");
+        std::string name;
+        if (function == nullptr || !call.ReadCString(call.Arg(1), name, 1024)) {
+            call.Return(0xffffffffu);
+            return;
+        }
+        call.Return(static_cast<std::uint32_t>(function(call.Arg(0), name.c_str())));
+    });
+
+    // Uniform blocks. GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES writes one index
+    // per active uniform of the block, so the window is sized from that count.
+    registry.Add("glGetActiveUniformBlockiv", [](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, unsigned int, unsigned int, int*)>(
+                "glGetActiveUniformBlockiv");
+        if (function == nullptr || MissingObject(call, call.Arg(0), "glGetActiveUniformBlockiv")) {
+            return;
+        }
+        std::size_t count = 1;
+        if (call.Arg(2) == 0x8a43) {  // GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES
+            int active = 0;
+            function(call.Arg(0), call.Arg(1), 0x8a42, &active);  // ..._ACTIVE_UNIFORMS
+            count = active > 0 ? static_cast<std::size_t>(active) : 1;
+        }
+        int* out = reinterpret_cast<int*>(call.Mapped(call.Arg(3), count * sizeof(int)));
+        if (out == nullptr) {
+            RejectBuffer("glGetActiveUniformBlockiv", call.Arg(3), count * sizeof(int));
+            return;
+        }
+        function(call.Arg(0), call.Arg(1), call.Arg(2), out);
+    });
+    registry.Add("glGetActiveUniformBlockName", [](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, unsigned int, int, int*, char*)>(
+                "glGetActiveUniformBlockName");
+        const int size = static_cast<int>(call.Arg(2));
+        if (function == nullptr || size < 0) {
+            return;
+        }
+        int* length =
+            call.Arg(3) != 0 ? reinterpret_cast<int*>(call.Mapped(call.Arg(3), sizeof(int))) : nullptr;
+        const Buffer name = GuestBuffer(call, call.Arg(4), static_cast<std::size_t>(size));
+        if ((call.Arg(3) != 0 && length == nullptr) ||
+            !CheckBuffer("glGetActiveUniformBlockName", call.Arg(4), name,
+                         static_cast<std::size_t>(size))) {
+            return;
+        }
+        if (MissingObject(call, call.Arg(0), "glGetActiveUniformBlockName")) {
+            if (length != nullptr) *length = 0;
+            if (name.bytes != nullptr && size > 0) static_cast<char*>(name.bytes)[0] = '\0';
+            return;
+        }
+        function(call.Arg(0), call.Arg(1), size, length, static_cast<char*>(name.bytes));
+    });
+    registry.Add("glGetActiveUniformsiv", [](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, int, const unsigned int*, unsigned int, int*)>(
+                "glGetActiveUniformsiv");
+        const int count = static_cast<int>(call.Arg(1));
+        if (function == nullptr || count < 0 || count > 65536) {
+            return;
+        }
+        const std::size_t length = static_cast<std::size_t>(count) * 4;
+        const Buffer indices = GuestBuffer(call, call.Arg(2), length);
+        const Buffer out = GuestBuffer(call, call.Arg(4), length);
+        if (!CheckBuffer("glGetActiveUniformsiv", call.Arg(2), indices, length) ||
+            !CheckBuffer("glGetActiveUniformsiv", call.Arg(4), out, length) ||
+            MissingObject(call, call.Arg(0), "glGetActiveUniformsiv")) {
+            return;
+        }
+        function(call.Arg(0), count, static_cast<const unsigned int*>(indices.bytes), call.Arg(3),
+                 static_cast<int*>(out.bytes));
+    });
+    // The names are an array of guest pointers: each string is read on its own.
+    registry.Add("glGetUniformIndices", [](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, int, const char* const*, unsigned int*)>(
+                "glGetUniformIndices");
+        const int count = static_cast<int>(call.Arg(1));
+        if (function == nullptr || count < 0 || count > 65536) {
+            return;
+        }
+        const std::size_t length = static_cast<std::size_t>(count) * 4;
+        const Buffer pointers = GuestBuffer(call, call.Arg(2), length);
+        const Buffer out = GuestBuffer(call, call.Arg(3), length);
+        if (!CheckBuffer("glGetUniformIndices", call.Arg(2), pointers, length) ||
+            !CheckBuffer("glGetUniformIndices", call.Arg(3), out, length) ||
+            pointers.bytes == nullptr || out.bytes == nullptr) {
+            return;
+        }
+        std::vector<std::string> names(static_cast<std::size_t>(count));
+        std::vector<const char*> raw(static_cast<std::size_t>(count));
+        for (int i = 0; i < count; ++i) {
+            std::uint32_t address = 0;
+            std::memcpy(&address, static_cast<const std::byte*>(pointers.bytes) + i * 4, 4);
+            if (!call.ReadCString(address, names[static_cast<std::size_t>(i)], 1024)) {
+                names[static_cast<std::size_t>(i)].clear();
+            }
+            raw[static_cast<std::size_t>(i)] = names[static_cast<std::size_t>(i)].c_str();
+        }
+        function(call.Arg(0), count, raw.data(), static_cast<unsigned int*>(out.bytes));
+    });
+
+    // A GPU-side copy can write into an element buffer, whose largest index the
+    // container keeps from the guest's uploads to bound client-array draws. The
+    // copy's contents are not seen here, so that buffer loses its record and its
+    // draws go unbounded, as for any buffer the container knows nothing about.
+    registry.Add("glCopyBufferSubData", [state](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, unsigned int, std::intptr_t, std::intptr_t, std::intptr_t)>(
+                "glCopyBufferSubData");
+        if (function == nullptr) {
+            return;
+        }
+        {
+            const std::lock_guard lock(state->mutex);
+            state->index_max.erase(TrackedBinding(*state, call.Arg(1)));
+        }
+        function(call.Arg(0), call.Arg(1),
+                 static_cast<std::intptr_t>(static_cast<std::int32_t>(call.Arg(2))),
+                 static_cast<std::intptr_t>(static_cast<std::int32_t>(call.Arg(3))),
+                 static_cast<std::intptr_t>(static_cast<std::int32_t>(call.Arg(4))));
+    });
+    // The pointer of a mapped range is the staging cell glMapBufferRange gave
+    // the guest, not the driver's.
+    registry.Add("glGetBufferPointerv", [state](HleCall& call) {
+        auto* out = reinterpret_cast<std::uint32_t*>(call.Mapped(call.Arg(2), sizeof(std::uint32_t)));
+        if (out == nullptr) {
+            RejectBuffer("glGetBufferPointerv", call.Arg(2), sizeof(std::uint32_t));
+            return;
+        }
+        *out = 0;
+        if (call.Arg(1) != 0x88bd) {  // GL_BUFFER_MAP_POINTER
+            return;
+        }
+        const std::lock_guard lock(state->mutex);
+        GlesState::Mapping mapping;
+        unsigned int owner = 0;
+        if (FindMapping(*state, call.Arg(0), &mapping, &owner)) {
+            *out = mapping.cell;
+        }
+    });
+}
+
 void RegisterGlesFunctions(HleRegistry& registry) {
     auto state = std::make_shared<GlesState>();
 
@@ -2211,6 +2483,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         function(call.Arg(0), call.Arg(1), FloatArg(call, 2));
         ForceAnisotropy(call.Arg(0), call.Arg(1), static_cast<int>(FloatArg(call, 2)), function);
     });
+    RegisterGles3Completion(registry, state);
 
     // ---- strings and errors ------------------------------------------------
 
@@ -2331,7 +2604,79 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
         call.Return(state->pending_error.value.exchange(0));
     });
-    registry.Add("glGetIntegerv", [state](HleCall& call) {
+    // The answers glGetIntegerv gives in place of the driver's, shared with
+    // glGetInteger64v so that both widths agree. False for a name the driver
+    // answers itself.
+    const auto guest_integer = [state](unsigned pname, int* out) -> bool {
+        static const auto function = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+        // These three answer for the surface the container serves, the way a
+        // driver does, and not for the host context the driver happens to run.
+        // They have to agree with GL_VERSION and GL_SHADING_LANGUAGE_VERSION
+        // above: an engine reads all of them into the caps it validates itself
+        // against, and a mismatch sends Unity 5.3 down a path its context does
+        // not support (it printed "GPU not supported" and exited on the reverse
+        // mismatch).
+        const int context_version = CurrentContextVersion();
+        switch (pname) {
+            case 0x8ca6:  // GL_FRAMEBUFFER_BINDING
+                // The container may serve the window from an offscreen frame.
+                // The guest bound zero and has to keep hearing zero, or the
+                // next engine that asks will treat the window as a foreign
+                // target and stop drawing to it.
+                function(pname, out);
+                if (image::IsInternalFramebuffer(static_cast<unsigned>(*out))) {
+                    *out = 0;
+                }
+                return true;
+            case 0x0d33: {  // GL_MAX_TEXTURE_SIZE
+                // The guest sizes its pages from this answer, and every ETC1 page
+                // is decoded here on the CPU: a limit above the decoder's own
+                // would let an engine pick a page that is then refused. Advertise
+                // the one value both halves can honour.
+                function(pname, out);
+                const int limit = Etc1MaxDimension();
+                if (*out > limit) {
+                    *out = limit;
+                }
+                return true;
+            }
+            case 0x821b:  // GL_MAJOR_VERSION
+                *out = context_version == 1 ? 1 : 3;
+                return true;
+            case 0x821c:  // GL_MINOR_VERSION
+                *out = 0;
+                return true;
+            case 0x821d:  // GL_NUM_EXTENSIONS
+                // The count has to match what glGetStringi enumerates and what
+                // the single-string query returns, or an engine that probes the
+                // enumerated path sees no extensions at all.
+                *out = static_cast<int>(AdvertisedExtensions().size());
+                return true;
+            case 0x86a2: {  // GL_NUM_COMPRESSED_TEXTURE_FORMATS
+                // Same reason as the list below: the count has to include the
+                // ETC1 entry this container adds when the driver omits it, and
+                // it must be the same number the list can actually hold.
+                *out = AdvertisedCompressedFormatCount(state->pending_error);
+                return true;
+            }
+            case 0x86a3: {  // GL_COMPRESSED_TEXTURE_FORMATS
+                if (out == nullptr) {
+                    return true;
+                }
+                // The same vector the count above was derived from, so the guest
+                // that sizes its buffer from the count always finds exactly that
+                // many entries here, ETC1 included.
+                const std::vector<int> formats = AdvertisedCompressedFormats(state->pending_error);
+                for (std::size_t i = 0; i < formats.size(); ++i) {
+                    out[i] = formats[i];
+                }
+                return true;
+            }
+            default:
+                return false;
+        }
+    };
+    registry.Add("glGetIntegerv", [state, guest_integer](HleCall& call) {
         static const auto function = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
         if (function == nullptr) {
             return;
@@ -2344,73 +2689,33 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             RejectBuffer("glGetIntegerv", call.Arg(1), length);
             return;
         }
-        // These three answer for the surface the container serves, the way a
-        // driver does, and not for the host context the driver happens to run.
-        // They have to agree with GL_VERSION and GL_SHADING_LANGUAGE_VERSION
-        // above: an engine reads all of them into the caps it validates itself
-        // against, and a mismatch sends Unity 5.3 down a path its context does
-        // not support (it printed "GPU not supported" and exited on the reverse
-        // mismatch).
-        const int context_version = CurrentContextVersion();
-        switch (call.Arg(0)) {
-            case 0x8ca6:  // GL_FRAMEBUFFER_BINDING
-                // The container may serve the window from an offscreen frame.
-                // The guest bound zero and has to keep hearing zero, or the
-                // next engine that asks will treat the window as a foreign
-                // target and stop drawing to it.
-                function(call.Arg(0), out);
-                if (image::IsInternalFramebuffer(static_cast<unsigned>(*out))) {
-                    *out = 0;
-                }
-                return;
-            case 0x0d33: {  // GL_MAX_TEXTURE_SIZE
-                // The guest sizes its pages from this answer, and every ETC1 page
-                // is decoded here on the CPU: a limit above the decoder's own
-                // would let an engine pick a page that is then refused. Advertise
-                // the one value both halves can honour.
-                function(call.Arg(0), out);
-                const int limit = Etc1MaxDimension();
-                if (*out > limit) {
-                    *out = limit;
-                }
-                return;
-            }
-            case 0x821b:  // GL_MAJOR_VERSION
-                *out = context_version == 1 ? 1 : 3;
-                return;
-            case 0x821c:  // GL_MINOR_VERSION
-                *out = 0;
-                return;
-            case 0x821d:  // GL_NUM_EXTENSIONS
-                // The count has to match what glGetStringi enumerates and what
-                // the single-string query returns, or an engine that probes the
-                // enumerated path sees no extensions at all.
-                *out = static_cast<int>(AdvertisedExtensions().size());
-                return;
-            case 0x86a2: {  // GL_NUM_COMPRESSED_TEXTURE_FORMATS
-                // Same reason as the list below: the count has to include the
-                // ETC1 entry this container adds when the driver omits it, and
-                // it must be the same number the list can actually hold.
-                *out = AdvertisedCompressedFormatCount(state->pending_error);
-                return;
-            }
-            case 0x86a3: {  // GL_COMPRESSED_TEXTURE_FORMATS
-                if (out == nullptr) {
-                    return;
-                }
-                // The same vector the count above was derived from, so the guest
-                // that sizes its buffer from the count always finds exactly that
-                // many entries here, ETC1 included.
-                const std::vector<int> formats = AdvertisedCompressedFormats(state->pending_error);
-                for (std::size_t i = 0; i < formats.size(); ++i) {
-                    out[i] = formats[i];
-                }
-                return;
-            }
-            default:
-                function(call.Arg(0), out);
-                return;
+        if (!guest_integer(call.Arg(0), out)) {
+            function(call.Arg(0), out);
         }
+    });
+    // The 64-bit twin answers the container's names through the same table as
+    // glGetIntegerv, and only the rest from the driver.
+    registry.Add("glGetInteger64v", [state, guest_integer](HleCall& call) {
+        static const auto function = Gl<void (*)(unsigned int, std::int64_t*)>("glGetInteger64v");
+        if (function == nullptr) {
+            return;
+        }
+        const std::size_t count = ValueCountQuery(state->pending_error, call.Arg(0));
+        auto* out = count != 0 ? reinterpret_cast<std::int64_t*>(
+                                     call.Mapped(call.Arg(1), count * sizeof(std::int64_t)))
+                               : nullptr;
+        if (count != 0 && out == nullptr) {
+            RejectBuffer("glGetInteger64v", call.Arg(1), count * sizeof(std::int64_t));
+            return;
+        }
+        std::vector<int> narrow(count != 0 ? count : 1, 0);
+        if (guest_integer(call.Arg(0), narrow.data())) {
+            for (std::size_t i = 0; i < count; ++i) {
+                out[i] = narrow[i];
+            }
+            return;
+        }
+        function(call.Arg(0), out);
     });
     registry.Add("glGetFloatv", [state](HleCall& call) {
         static const auto function = Gl<void (*)(unsigned int, float*)>("glGetFloatv");
@@ -4047,6 +4352,23 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             return;
         }
         function(call.Arg(0), call.Arg(1), call.Arg(2), count, call.Arg(4), indices);
+    });
+    // glDrawElementsInstanced(mode, count, type, indices, instancecount), ES 3.0:
+    // the indices are read and bounded exactly as glDrawElements reads them.
+    registry.Add("glDrawElementsInstanced", [prepare_elements](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, int, unsigned int, const void*, int)>(
+                "glDrawElementsInstanced");
+        if (function == nullptr) {
+            return;
+        }
+        const int count = static_cast<int>(call.Arg(1));
+        void* indices = nullptr;
+        if (!prepare_elements(call, count, call.Arg(2), call.Arg(3), "glDrawElementsInstanced",
+                              &indices)) {
+            return;
+        }
+        function(call.Arg(0), count, call.Arg(2), indices, static_cast<int>(call.Arg(4)));
     });
 
     // ---- fixed-function pipeline (GLES 1.x) --------------------------------
