@@ -66,6 +66,8 @@ fun GameSettingsScreen(
     onDevice: (GuestDevice.Profile?) -> Unit,
     networkEnabled: Boolean,
     onNetwork: (Boolean) -> Unit,
+    offlineLicense: Boolean,
+    onOfflineLicense: (Boolean) -> Unit,
     frameworkShown: Boolean,
     onFramework: (Boolean) -> Unit,
     silenceState: Silence.State,
@@ -142,6 +144,12 @@ fun GameSettingsScreen(
                             onCheckedChange = onNetwork,
                             title = stringResource(R.string.network),
                             description = stringResource(if (networkEnabled) R.string.network_on else R.string.network_off),
+                        )
+                        TessellaSwitchRow(
+                            checked = offlineLicense,
+                            onCheckedChange = onOfflineLicense,
+                            title = stringResource(R.string.license_compat),
+                            description = stringResource(if (offlineLicense) R.string.license_compat_on else R.string.license_compat_off),
                         )
                         TessellaSwitchRow(
                             checked = frameworkShown,

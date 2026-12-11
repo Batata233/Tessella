@@ -1,0 +1,196 @@
+# Baseline DRM/license — Gangstar Rio (com.gameloft.android.ANMP.GloftG4HM 1.2.2b repack 5play/apkaward)
+# Aparelho: AYN Thor (kalama, Android 13, arm64-v8a+armeabi-v7a) — 192.168.1.198:5555, adb Wi-Fi
+# Data: 2026-12-11 ~21:08 — Tessella dev.dfd.tessella.debug (app-debug.apk build 12/11 12:33), modo dynamic_jit
+# Comando: am start -n dev.dfd.tessella.debug/dev.armbat.MainActivity --es launch com.gameloft.android.ANMP.GloftG4HM --es mode dynamic_jit
+# APK: /sdcard/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk (941773313 bytes; lib/ só arm64-v8a; engine 32-bit em assets/guest/libgl2jni.so)
+#
+# BLOQUEIO OBSERVADO (nesta ordem):
+#  1. bindService refused: com.android.vending is not part of this device  (LVL/Play licensing — ABSENT_PACKAGES do GuestPackageManager)
+#  2. bindService/startService refused: com.bda.controller.IControllerService
+#  3. FATAL: java.lang.UnsatisfiedLinkError: Java_com_gameloft_android_ANMP_GloftG4HM_GL2JNILib_step:
+#     Guest memory read fault at 48 library=libgl2jni.so (GLThread 95) -> processo :guest morreu.
+#     (null-deref no engine ARM32 traduzido; ANTES de qualquer tela de licença aparecer.)
+#
+## logcat (filtrado)
+12-11 21:08:07.211 31872 31872 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:07.213 31872 31900 I Armbat  : permissions not declared by the container: [com.android.vending.CHECK_LICENSE, com.qti.permission.PROFILER, com.android.vending.BILLING, android.permission.WRITE_EXTERNAL_STORAGE, android.permission.NFC, android.launcher.permission.INSTALL_SHORTCUT, android.permission.RECEIVE_BOOT_COMPLETED, com.google.android.c2dm.permission.RECEIVE, android.permission.ACCESS_MEDIA_LOCATION]
+12-11 21:08:07.216  2190  2545 E ActivityTaskManager: START u0 {flg=0x10000000 cmp=dev.dfd.tessella.debug/dev.armbat.GuestActivity (has extras)} from uid 10135
+12-11 21:08:07.224  2190  2627 D CoreBackPreview: Window{d9b19b9 u0 dev.dfd.tessella.debug/dev.armbat.MainActivity}: Setting back callback null
+12-11 21:08:07.229  2190  2627 W InputManager-JNI: Input channel object 'd9b19b9 dev.dfd.tessella.debug/dev.armbat.MainActivity (client)' was disposed without first being removed with the input manager!
+12-11 21:08:07.233  2190  2238 I ActivityManager: Start proc 1499:dev.dfd.tessella.debug:guest/u0a135 for next-top-activity {dev.dfd.tessella.debug/dev.armbat.GuestActivity}
+12-11 21:08:07.237 31872 31900 I Armbat  : host pause
+12-11 21:08:07.252 31872 31900 I Armbat  : host focus: false
+12-11 21:08:07.348  1499  1525 I Armbat  : host resume
+12-11 21:08:07.351  1499  1499 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:07.353  1499  1525 I Armbat  : permissions not declared by the container: [com.android.vending.CHECK_LICENSE, com.qti.permission.PROFILER, com.android.vending.BILLING, android.permission.WRITE_EXTERNAL_STORAGE, android.permission.NFC, android.launcher.permission.INSTALL_SHORTCUT, android.permission.RECEIVE_BOOT_COMPLETED, com.google.android.c2dm.permission.RECEIVE, android.permission.ACCESS_MEDIA_LOCATION]
+12-11 21:08:07.354  1499  1525 I Armbat  : standalone launch: /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk
+12-11 21:08:07.354  1499  1525 I Armbat  : launch stage: PREPARE
+12-11 21:08:07.359  1499  1530 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.gameloft.android.ANMP.GloftG4HM.GloftG4HM
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.gameloft.android.ANMP.GloftG4HM.PackageUtils.PermissionActivity
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.gameloft.android.ANMP.GloftG4HM.installer.GameInstaller
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.gameloft.android.ANMP.GloftG4HM.iab.GMPActivity
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.gameloft.android.ANMP.GloftG4HM.GLiveHTML.GLLiveActivity
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.gameloft.android.ANMP.GloftG4HM.GLCustomBrowser
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.gameloft.android.ANMP.GloftG4HM.SplashScreenActivity
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.gameloft.android.ANMP.GloftG4HM.InGameBrowser
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.google.android.gms.auth.api.signin.internal.SignInHubActivity
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.google.android.gms.common.api.GoogleApiActivity
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: com.google.android.gms.tagmanager.TagManagerPreviewActivity
+12-11 21:08:07.360  1499  1525 I Armbat  : activity in manifest: org.amr64.probe.BootstrapActivity
+12-11 21:08:07.362  2190  3492 D CoreBackPreview: Window{ffec4fc u0 dev.dfd.tessella.debug/dev.armbat.GuestActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@55279da, mPriority=0}
+12-11 21:08:07.367  1499  1530 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:07.370  1499  1525 I Armbat  : guest package: com.gameloft.android.ANMP.GloftG4HM
+12-11 21:08:07.372  1499  1525 I Tessella: aot: modo de execução DYNAMIC_JIT, cache /storage/emulated/0/Tessella/cache/com.gameloft.android.ANMP.GloftG4HM
+12-11 21:08:07.372  1499  1525 I Tessella: sessão: com.gameloft.android.ANMP.GloftG4HM modo=dynamic_jit
+12-11 21:08:07.375  1499  1525 I Armbat  : guest activity: org.amr64.probe.BootstrapActivity theme=0x1030007
+12-11 21:08:07.375  1499  1525 I Armbat  : guest requests orientation 0
+12-11 21:08:07.378  1499  1525 I Armbat  : launch stage: DEX
+12-11 21:08:07.408  1499  1525 I Armbat  : launch stage: DEX_READ
+12-11 21:08:07.440  2190  2227 E ActivityTaskManager: Displayed dev.dfd.tessella.debug/dev.armbat.GuestActivity: +218ms
+12-11 21:08:07.450  1499  1525 I Armbat  : host focus: true
+12-11 21:08:07.470  1499  1525 I Armbat  : launch stage: DEX_REWRITE
+12-11 21:08:13.049  1499  1525 I Armbat  : launch stage: DEX_WRITE
+12-11 21:08:13.050  1499  1525 I Armbat  : dex paths: classes.dex rewritten
+12-11 21:08:13.051  1499  1525 I Armbat  : launch stage: DEX_READ
+12-11 21:08:13.052  1499  1525 I Armbat  : launch stage: DEX_REWRITE
+12-11 21:08:13.071  1499  1525 I Armbat  : launch stage: DEX_WRITE
+12-11 21:08:13.071  1499  1525 I Armbat  : dex paths: classes2.dex rewritten
+12-11 21:08:13.071  1499  1525 I Armbat  : dex cache: built 2 files in 5693 ms
+12-11 21:08:13.074  1499  1525 I Armbat  : launch stage: NATIVE
+12-11 21:08:13.099  1499  1530 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:13.100  1499  1525 I Armbat  : native: 64-bit archive without a native activity image
+12-11 21:08:13.111  1499  1525 I Armbat  : launch stage: RESOURCES
+12-11 21:08:13.114  1499  1530 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:13.117  1499  1525 I Armbat  : notifications: guest icons are drawn before posting
+12-11 21:08:13.120  1499  1525 I Armbat  : guest process: com.gameloft.android.ANMP.GloftG4HM
+12-11 21:08:13.123  1499  1525 I Armbat  : launch stage: SURFACE
+12-11 21:08:13.123  1499  1525 I Armbat  : guest orientation 0 landscape=true
+12-11 21:08:13.124  1499  1525 I Armbat  : guest screen 1920x1080 at 480dpi for targetSdk 26, AUTO 60.0Hz
+12-11 21:08:13.125  2190  5368 I DisplayDeviceRepository: Display device added: DisplayDeviceInfo{"armbat-guest": uniqueId="virtual:dev.dfd.tessella.debug,10135,armbat-guest,0", 1920 x 1080, modeId 5, defaultModeId 5, supportedModes [{id=5, width=1920, height=1080, fps=60.0, alternativeRefreshRates=[]}], colorMode 0, supportedColorModes [0], hdrCapabilities null, allmSupported false, gameContentTypeSupported false, density 480, 480.0 x 480.0 dpi, appVsyncOff 0, presDeadline 16666666, touch NONE, rotation 0, type VIRTUAL, deviceProductInfo null, state ON, committedState UNKNOWN, owner dev.dfd.tessella.debug (uid 10135), frameRateOverride , brightnessMinimum 0.0, brightnessMaximum 0.0, brightnessDefault 0.0, FLAG_PRIVATE, FLAG_NEVER_BLANK, FLAG_OWN_CONTENT_ONLY, installOrientation 0}
+12-11 21:08:13.126  2190  5368 I LogicalDisplayMapper: Adding new display: 5: DisplayInfo{"armbat-guest", displayId 5", displayGroupId -1, FLAG_PRIVATE, real 1080 x 1920, largest app 1920 x 1080, smallest app 1920 x 1080, appVsyncOff 0, presDeadline 16666666, mode 5, defaultMode 5, modes [{id=5, width=1920, height=1080, fps=60.0, alternativeRefreshRates=[]}], hdrCapabilities null, userDisabledHdrTypes [], minimalPostProcessingSupported false, rotation 0, state ON, committedState UNKNOWN, type VIRTUAL, uniqueId "virtual:dev.dfd.tessella.debug,10135,armbat-guest,0", app 1920 x 1080, density 480 (480.0 x 480.0) dpi, layerStack 5, colorMode 0, supportedColorModes [0], deviceProductInfo null, owner dev.dfd.tessella.debug (uid 10135), removeMode 1, refreshRateOverride 0.0, brightnessMinimum 0.0, brightnessMaximum 0.0, brightnessDefault 0.0, installOrientation ROTATION_0}
+12-11 21:08:13.131  1499  1525 I Armbat  : guest display real size: 1080x1920 -> 1080x1920
+12-11 21:08:13.134  1499  1525 I Armbat  : kernel helpers: barrier, cmpxchg and tls at 0xffff0000
+12-11 21:08:13.136  1499  1525 I Armbat  : loader 0xb4000074e05a7fa0: pushed 'libarmbat_unwind.so' base=0x06000000 n=1
+12-11 21:08:13.136  1499  1525 I Armbat  : exidx: 'libarmbat_unwind.so' base=0x06000000 size=0x00006135 table=0x06000858 entries=47 (n=1)
+12-11 21:08:13.136  1499  1525 I Armbat  : network: guest sockets allowed
+12-11 21:08:13.136  1499  1525 I Armbat  : jni: trampolines at 0x744271d000 (2048 x 4096 bytes)
+12-11 21:08:13.136  1499  1525 I Armbat  : arena: base=0x72cc589000 size=0x100000000 heap=0x02000000
+12-11 21:08:13.137  1499  1525 I Armbat  : apk: /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk
+12-11 21:08:13.137  1499  1525 I Armbat  : entries: 189
+12-11 21:08:13.137  1499  1525 I Armbat  : classes.dex: 5269 KB
+12-11 21:08:13.137  1499  1525 I Armbat  : arm32 libraries: 0
+12-11 21:08:13.137  1499  1525 I Armbat  : no lib/armeabi-v7a or lib/armeabi entries
+12-11 21:08:13.138  1499  1525 I Armbat  : startup: natives registered at 0 ms
+12-11 21:08:13.138  1499  1525 I Armbat  : natives: 0 registered, 0 skipped
+12-11 21:08:13.139  1499  1525 I Armbat  : application: org.amr64.probe.RioApplication
+12-11 21:08:13.140  2190  2228 I DisplayDevice: [5] Layerstack set to 5 for virtual:dev.dfd.tessella.debug,10135,armbat-guest,0
+12-11 21:08:13.144  1499  1499 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:13.145  1499  1525 I Armbat  : guest providers: 1 installed for com.gameloft.android.ANMP.GloftG4HM
+12-11 21:08:13.152  1265  1701 I libdisplayconfigqti: Register client id: 10 name: armbat-guest2320 device client: 0xb400007a486a2ae0
+12-11 21:08:13.154  1499  1499 W lla.debug:guest: type=1400 audit(0.0:43560): avc: granted { execute } for path="/data/data/dev.dfd.tessella.debug/code_cache/native-host/com.gameloft.android.ANMP.GloftG4HM-1.2.2b/libamr64game.so" dev="dm-21" ino=1402526 scontext=u:r:untrusted_app:s0:c135,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c135,c256,c512,c768 tclass=file app=dev.dfd.tessella.debug
+12-11 21:08:13.173  1499  1525 I Armbat  : launch stage: ACTIVITY
+12-11 21:08:13.175  1499  1499 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:13.181  1499  1525 I Armbat  : lifecycle: onCreate returned
+12-11 21:08:13.182  1499  1525 I Armbat  : lifecycle: onStart returned
+12-11 21:08:13.182  1499  1525 I Armbat  : lifecycle: onResume returned
+12-11 21:08:13.183  1499  1525 I Armbat  : window focus: org.amr64.probe.BootstrapActivity waits for its window
+12-11 21:08:13.184  1499  1525 I Armbat  : launch stage: READY
+12-11 21:08:13.195  1499  1525 I Armbat  : guest activity shown: org.amr64.probe.BootstrapActivity
+12-11 21:08:13.200  1499  1525 I Armbat  : guest surface 1920x1080 at 1.0x, shift 0.0,0.0
+12-11 21:08:13.207  1499  1525 I Armbat  : window focus: true delivered
+12-11 21:08:20.442  1499  1596 I RioEmbeddedCache: Installed and SHA256 verified: main.12030.com.gameloft.android.ANMP.GloftG4HM.obb bytes=2119380688 ms=7257
+12-11 21:08:20.597  1499  1596 I RioEmbeddedCache: Installed and SHA256 verified: patch.12221.com.gameloft.android.ANMP.GloftG4HM.obb bytes=22356724 ms=129
+12-11 21:08:20.642  1499  1499 W RioLoader: type=1400 audit(0.0:43569): avc: granted { execute } for path="/data/data/dev.dfd.tessella.debug/code_cache/native-host/com.gameloft.android.ANMP.GloftG4HM-1.2.2b/libgenerator.so" dev="dm-21" ino=1402423 scontext=u:r:untrusted_app:s0:c135,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c135,c256,c512,c768 tclass=file app=dev.dfd.tessella.debug
+12-11 21:08:20.714  1499  1499 W RioLoader: type=1400 audit(0.0:43570): avc: granted { execute } for path="/data/data/dev.dfd.tessella.debug/code_cache/native-host/com.gameloft.android.ANMP.GloftG4HM-1.2.2b/libgl2jni.so" dev="dm-21" ino=1402674 scontext=u:r:untrusted_app:s0:c135,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c135,c256,c512,c768 tclass=file app=dev.dfd.tessella.debug
+12-11 21:08:20.819  1499  1525 I Armbat  : guest activity requested: com.gameloft.android.ANMP.GloftG4HM.GloftG4HM
+12-11 21:08:20.819  1499  1525 I Armbat  : window focus: false delivered
+12-11 21:08:20.823  1499  1499 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:21.099  1499  1525 I Armbat  : bindService refused: com.android.vending is not part of this device
+12-11 21:08:21.101  1499  1525 I Armbat  : startService refused: com.bda.controller.IControllerService is not part of this device
+12-11 21:08:21.101  1499  1525 I Armbat  : bindService refused: com.bda.controller.IControllerService is not part of this device
+12-11 21:08:21.117  1499  1525 I Armbat  : lifecycle: onCreate returned
+12-11 21:08:21.125  1499  1691 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:21.131  1499  1499 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:21.136  1499  1525 I Armbat  : lifecycle: onStart returned
+12-11 21:08:21.137  1499  1525 I Armbat  : lifecycle: onResume returned
+12-11 21:08:21.137  1499  1525 I Armbat  : window focus: com.gameloft.android.ANMP.GloftG4HM.GloftG4HM waits for its window
+12-11 21:08:21.137  1499  1525 I Armbat  : launch stage: READY
+12-11 21:08:21.144  1499  1525 I Armbat  : guest activity shown: com.gameloft.android.ANMP.GloftG4HM.GloftG4HM
+12-11 21:08:21.144  1499  1525 I Armbat  : destroy: destroyed org.amr64.probe.BootstrapActivity
+12-11 21:08:21.152  1499  1525 I Armbat  : guest surface 1920x1080 at 1.0x, shift 0.0,0.0
+12-11 21:08:21.162  1499  1525 I Armbat  : window focus: true delivered
+12-11 21:08:23.182  1499  1499 W PackageParser: Unknown element under <manifest>: supports-gl-texture at /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk Binary XML file line #21
+12-11 21:08:24.440  1499  1690 I RioFS   : Guest cwd: /storage/emulated/0/Tessella/android/data/com.gameloft.android.ANMP.GloftG4HM/files/resources
+12-11 21:08:24.456  1499  1690 E AMR64   : Java_com_gameloft_android_ANMP_GloftG4HM_GL2JNILib_step: Guest memory read fault at 48 library=libgl2jni.so PRIVATE GUEST CONTEXT cpsr=0x20000010 r0=0x30 r1=0x10d2d1a4 r2=0x3 r3=0x10e9cd8c r4=0x10e854ac r5=0x0 r6=0x19f8 r7=0x10d2a198 r8=0x4038 r9=0x0 r10=0x110e8880 r11=0x429c r12=0x10e8569c r13=0x4fffe220 r14=0x103b63d4 r15=0x103f80a8
+12-11 21:08:24.459  1499  1690 E AndroidRuntime: FATAL EXCEPTION: GLThread 95
+12-11 21:08:24.459  1499  1690 E AndroidRuntime: Process: com.gameloft.android.ANMP.GloftG4HM, PID: 1499
+12-11 21:08:24.459  1499  1690 E AndroidRuntime: java.lang.UnsatisfiedLinkError: Java_com_gameloft_android_ANMP_GloftG4HM_GL2JNILib_step: Guest memory read fault at 48 library=libgl2jni.so PRIVATE GUEST CONTEXT cpsr=0x20000010 r0=0x30 r1=0x10d2d1a4 r2=0x3 r3=0x10e9cd8c r4=0x10e854ac r5=0x0 r6=0x19f8 r7=0x10d2a198 r8=0x4038 r9=0x0 r10=0x110e8880 r11=0x429c r12=0x10e8569c r13=0x4fffe220 r14=0x103b63d4 r15=0x103f80a8
+12-11 21:08:24.459  1499  1690 E AndroidRuntime: 	at com.gameloft.android.ANMP.GloftG4HM.GL2JNILib.step(Native Method)
+12-11 21:08:24.459  1499  1690 E AndroidRuntime: 	at com.gameloft.android.ANMP.GloftG4HM.c$f.a(Unknown Source:132)
+12-11 21:08:24.459  1499  1690 E AndroidRuntime: 	at com.gameloft.android.ANMP.GloftG4HM.GLSurfaceView$i.l(Unknown Source:415)
+12-11 21:08:24.459  1499  1690 E AndroidRuntime: 	at com.gameloft.android.ANMP.GloftG4HM.GLSurfaceView$i.run(Unknown Source:24)
+12-11 21:08:24.460  1499  1525 E Java    : java.lang.UnsatisfiedLinkError: Java_com_gameloft_android_ANMP_GloftG4HM_GL2JNILib_step: Guest memory read fault at 48 library=libgl2jni.so PRIVATE GUEST CONTEXT cpsr=0x20000010 r0=0x30 r1=0x10d2d1a4 r2=0x3 r3=0x10e9cd8c r4=0x10e854ac r5=0x0 r6=0x19f8 r7=0x10d2a198 r8=0x4038 r9=0x0 r10=0x110e8880 r11=0x429c r12=0x10e8569c r13=0x4fffe220 r14=0x103b63d4 r15=0x103f80a8
+12-11 21:08:24.460  1499  1525 E Java    : 	at com.gameloft.android.ANMP.GloftG4HM.GL2JNILib.step(Native Method)
+12-11 21:08:24.460  1499  1525 E Java    : 	at com.gameloft.android.ANMP.GloftG4HM.c$f.a(Unknown Source:132)
+12-11 21:08:24.460  1499  1525 E Java    : 	at com.gameloft.android.ANMP.GloftG4HM.GLSurfaceView$i.l(Unknown Source:415)
+12-11 21:08:24.460  1499  1525 E Java    : 	at com.gameloft.android.ANMP.GloftG4HM.GLSurfaceView$i.run(Unknown Source:24)
+12-11 21:08:24.462  2190 12090 W ActivityTaskManager:   Force finishing activity dev.dfd.tessella.debug/dev.armbat.GuestActivity
+12-11 21:08:24.475  1499  1525 I Armbat  : host pause
+12-11 21:08:24.475  1499  1525 I Armbat  : window focus: false delivered
+12-11 21:08:24.517  2190  7401 I WindowManager: WIN DEATH: Window{ffec4fc u0 dev.dfd.tessella.debug/dev.armbat.GuestActivity}
+12-11 21:08:24.517  2190  7401 W InputManager-JNI: Input channel object 'ffec4fc dev.dfd.tessella.debug/dev.armbat.GuestActivity (client)' was disposed without first being removed with the input manager!
+12-11 21:08:24.522  2190  2230 I DisplayDeviceRepository: Display device removed: DisplayDeviceInfo{"armbat-guest": uniqueId="virtual:dev.dfd.tessella.debug,10135,armbat-guest,0", 1920 x 1080, modeId 5, defaultModeId 5, supportedModes [{id=5, width=1920, height=1080, fps=60.0, alternativeRefreshRates=[]}], colorMode 0, supportedColorModes [0], hdrCapabilities null, allmSupported false, gameContentTypeSupported false, density 480, 480.0 x 480.0 dpi, appVsyncOff 0, presDeadline 16666666, touch NONE, rotation 0, type VIRTUAL, deviceProductInfo null, state ON, committedState UNKNOWN, owner dev.dfd.tessella.debug (uid 10135), frameRateOverride , brightnessMinimum 0.0, brightnessMaximum 0.0, brightnessDefault 0.0, FLAG_PRIVATE, FLAG_NEVER_BLANK, FLAG_OWN_CONTENT_ONLY, installOrientation 0}
+12-11 21:08:24.544  1647  1647 I AndroidRuntime: VM exiting with result code 0, cleanup skipped.
+12-11 21:08:24.560 31872 31900 I Armbat  : host resume
+12-11 21:08:24.594  2190  2231 W WindowManager: Failed to deliver inset state change to w=Window{ffec4fc u0 dev.dfd.tessella.debug/dev.armbat.GuestActivity EXITING}
+12-11 21:08:24.594  2190  2231 W WindowManager: 	at com.android.server.wm.InsetsStateController.lambda$notifyPendingInsetsControlChanged$4(InsetsStateController.java:351)
+12-11 21:08:24.594  2190  2231 W WindowManager: 	at com.android.server.wm.InsetsStateController.$r8$lambda$An2IoiA3BeA5IWc6QwBOjKArM80(Unknown Source:0)
+12-11 21:08:24.594  2190  2231 W WindowManager: 	at com.android.server.wm.InsetsStateController$$ExternalSyntheticLambda3.run(Unknown Source:2)
+12-11 21:08:24.594  2190  2231 W WindowManager: 	at com.android.server.wm.WindowAnimator.lambda$new$1(WindowAnimator.java:106)
+12-11 21:08:24.594  2190  2231 W WindowManager: 	at com.android.server.wm.WindowAnimator.$r8$lambda$fo2Nk5bb9hY3lvmHsTnTEwtZMbI(Unknown Source:0)
+12-11 21:08:24.594  2190  2231 W WindowManager: 	at com.android.server.wm.WindowAnimator$$ExternalSyntheticLambda1.doFrame(Unknown Source:2)
+12-11 21:08:24.617  2190  2231 W WindowManager: Exception thrown during dispatchAppVisibility Window{ffec4fc u0 dev.dfd.tessella.debug/dev.armbat.GuestActivity EXITING}
+12-11 21:08:24.642 31872 31900 I Armbat  : host focus: true
+
+## log do container (/sdcard/Tessella/logs/current.log, trecho)
+2026-12-11 21:08:13.136 I/Armbat     tid=1499  lla.debug:guest exidx: 'libarmbat_unwind.so' base=0x06000000 size=0x00006135 table=0x06000858 entries=47 (n=1)
+2026-12-11 21:08:13.136 I/Armbat     tid=1499  lla.debug:guest network: guest sockets allowed
+2026-12-11 21:08:13.136 I/Armbat     tid=1499  lla.debug:guest jni: trampolines at 0x744271d000 (2048 x 4096 bytes)
+2026-12-11 21:08:13.136 I/Armbat     tid=1499  lla.debug:guest arena: base=0x72cc589000 size=0x100000000 heap=0x02000000
+2026-12-11 21:08:13.137 I/Armbat     tid=1499  lla.debug:guest apk: /storage/emulated/0/Tessella/com.gameloft.android.ANMP.GloftG4HM-1.2.2b.apk
+2026-12-11 21:08:13.137 I/Armbat     tid=1499  lla.debug:guest entries: 189
+2026-12-11 21:08:13.137 I/Armbat     tid=1499  lla.debug:guest classes.dex: 5269 KB
+2026-12-11 21:08:13.137 I/Armbat     tid=1499  lla.debug:guest arm32 libraries: 0
+2026-12-11 21:08:13.137 I/Armbat     tid=1499  lla.debug:guest no lib/armeabi-v7a or lib/armeabi entries
+2026-12-11 21:08:13.138 I/Armbat     tid=1499  lla.debug:guest startup: natives registered at 0 ms
+2026-12-11 21:08:13.138 I/Armbat     tid=1499  lla.debug:guest natives: 0 registered, 0 skipped
+2026-12-11 21:08:13.139 I/Armbat     tid=1499  lla.debug:guest application: org.amr64.probe.RioApplication
+2026-12-11 21:08:13.145 I/Armbat     tid=1499  lla.debug:guest guest providers: 1 installed for com.gameloft.android.ANMP.GloftG4HM
+2026-12-11 21:08:13.172 I/Armbat     tid=1499  lla.debug:guest launch stage: ACTIVITY
+2026-12-11 21:08:13.181 I/Armbat     tid=1499  lla.debug:guest lifecycle: onCreate returned
+2026-12-11 21:08:13.182 I/Armbat     tid=1499  lla.debug:guest lifecycle: onStart returned
+2026-12-11 21:08:13.182 I/Armbat     tid=1499  lla.debug:guest lifecycle: onResume returned
+2026-12-11 21:08:13.183 I/Armbat     tid=1499  lla.debug:guest window focus: org.amr64.probe.BootstrapActivity waits for its window
+2026-12-11 21:08:13.184 I/Armbat     tid=1499  lla.debug:guest launch stage: READY
+2026-12-11 21:08:13.195 I/Armbat     tid=1499  lla.debug:guest guest activity shown: org.amr64.probe.BootstrapActivity
+2026-12-11 21:08:13.200 I/Armbat     tid=1499  lla.debug:guest guest surface 1920x1080 at 1.0x, shift 0.0,0.0
+2026-12-11 21:08:13.207 I/Armbat     tid=1499  lla.debug:guest window focus: true delivered
+2026-12-11 21:08:20.819 I/Armbat     tid=1499  lla.debug:guest guest activity requested: com.gameloft.android.ANMP.GloftG4HM.GloftG4HM
+2026-12-11 21:08:20.819 I/Armbat     tid=1499  lla.debug:guest window focus: false delivered
+2026-12-11 21:08:21.099 I/Armbat     tid=1689  Thread-15  bindService refused: com.android.vending is not part of this device
+2026-12-11 21:08:21.101 I/Armbat     tid=1499  lla.debug:guest startService refused: com.bda.controller.IControllerService is not part of this device
+2026-12-11 21:08:21.101 I/Armbat     tid=1499  lla.debug:guest bindService refused: com.bda.controller.IControllerService is not part of this device
+2026-12-11 21:08:21.117 I/Armbat     tid=1499  lla.debug:guest lifecycle: onCreate returned
+2026-12-11 21:08:21.136 I/Armbat     tid=1499  lla.debug:guest lifecycle: onStart returned
+2026-12-11 21:08:21.137 I/Armbat     tid=1499  lla.debug:guest lifecycle: onResume returned
+2026-12-11 21:08:21.137 I/Armbat     tid=1499  lla.debug:guest window focus: com.gameloft.android.ANMP.GloftG4HM.GloftG4HM waits for its window
+2026-12-11 21:08:21.137 I/Armbat     tid=1499  lla.debug:guest launch stage: READY
+2026-12-11 21:08:21.144 I/Armbat     tid=1499  lla.debug:guest guest activity shown: com.gameloft.android.ANMP.GloftG4HM.GloftG4HM
+2026-12-11 21:08:21.144 I/Armbat     tid=1499  lla.debug:guest destroy: destroyed org.amr64.probe.BootstrapActivity
+2026-12-11 21:08:21.152 I/Armbat     tid=1499  lla.debug:guest guest surface 1920x1080 at 1.0x, shift 0.0,0.0
+2026-12-11 21:08:21.159 I/Armbat     tid=1499  lla.debug:guest window focus: true delivered
+2026-12-11 21:08:24.474 I/Armbat     tid=1499  lla.debug:guest host pause
+2026-12-11 21:08:24.474 I/Armbat     tid=1499  lla.debug:guest window focus: false delivered
+2026-12-11 21:08:24.559 I/Armbat     tid=31872 .tessella.debug host resume
+2026-12-11 21:08:24.642 I/Armbat     tid=31872 .tessella.debug host focus: true

@@ -2028,6 +2028,34 @@ std::int32_t GuestKernel::DispatchPrivate(std::uint32_t number, const std::uint3
                 return -EHOSTUNREACH;
             }
         }
+        // The Gameloft license, IGP and live-service endpoints are dead: the
+        // servers were retired years ago, and a game that dials one waits for
+        // a reply that never comes -- The Amazing Spider-Man 2 sat exactly
+        // there, at "Could not bind to service". Refuse them like the ad
+        // hosts so the license check fails fast and the offline answer
+        // (GuestLicense) takes over. www.gameloft.com stays reachable: it is
+        // the live site, and the privacy notice some games open lives there.
+        static constexpr const char* kDeadLicenseHosts[] = {
+            "201205igp.gameloft.com", "3201205igp.gameloft.com",
+            "gllive.gameloft.com", "gllive-beta.gameloft.com",
+            "livewebapp.gameloft.com", "secure.gameloft.com",
+            "dl.gameloft.com", "eve.gameloft.com", "wapshop.gameloft.com",
+        };
+        for (const char* host : kDeadLicenseHosts) {
+            const std::size_t length = std::strlen(host);
+            if (lower.size() < length ||
+                lower.compare(lower.size() - length, length, host) != 0) {
+                continue;
+            }
+            if (lower.size() == length || lower[lower.size() - length - 1] == '.') {
+                static std::atomic<unsigned> refused{0};
+                if (refused.fetch_add(1) < 8) {
+                    ARMBAT_LOG_INFO(
+                        "Armbat", "dns: dead license host %s refused", name.c_str());
+                }
+                return -EHOSTUNREACH;
+            }
+        }
         if (args[2] < 4 || !arena_.IsMapped(args[1], args[2])) {
             return -EFAULT;
         }

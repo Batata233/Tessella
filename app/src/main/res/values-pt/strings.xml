@@ -116,6 +116,9 @@
     <string name="network">Rede</string>
     <string name="network_on">Internet</string>
     <string name="network_off">Offline</string>
+    <string name="license_compat">Compatibilidade de licença</string>
+    <string name="license_compat_on">Verificação respondida offline</string>
+    <string name="license_compat_off">Verificação oficial</string>
     <string name="services_framework_hidden">Oculto</string>
     <string name="services_framework_shown">Visível</string>
     <string name="silence_hint">Uma entrada por linha. Vazio desliga.</string>

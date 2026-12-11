@@ -1827,6 +1827,12 @@ class GuestLauncher(private val host: Activity) {
         // the container, so the choice has to be in place before the kernel is
         // built, not when the first request arrives.
         GuestNatives.network(GuestNetwork.bind(host, prepared.packageName))
+        // The archive's license switch. The dex rewrite already answered the
+        // license checks (see GuestDex.licenseCompat); this records the answer
+        // for the launch diagnostics.
+        if (GuestLicense.bind(host, prepared.packageName)) {
+            ArmbatLog.i("Armbat", "offlineLicenseCompat: active for ${prepared.packageName}")
+        }
         // How the finished frame is treated on its way to the panel. The mode
         // is read here and nowhere else: the guest's context is created later,
         // and the native side takes it before that happens. The path is where

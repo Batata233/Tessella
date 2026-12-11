@@ -160,6 +160,9 @@
     <string name="network">Red</string>
     <string name="network_on">Internet</string>
     <string name="network_off">Sin conexión</string>
+    <string name="license_compat">Compatibilidad de licencia</string>
+    <string name="license_compat_on">Verificación respondida sin conexión</string>
+    <string name="license_compat_off">Verificación oficial</string>
     <string name="services_framework_hidden">Oculto</string>
     <string name="services_framework_shown">Visible</string>
 </resources>

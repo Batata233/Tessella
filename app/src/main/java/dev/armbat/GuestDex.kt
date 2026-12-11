@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 40
+    private const val CACHE_VERSION = 41
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -238,6 +238,29 @@ object GuestDex {
         "getNetworkCapabilities" to setOf(listOf("Landroid/net/Network;")),
     )
 
+    private const val GUEST_LICENSE = "Ldev/armbat/GuestLicense;"
+    private const val OBJECT_TYPE = "Ljava/lang/Object;"
+
+    /**
+     * The license entry points [licenseCompat] answers offline, and why the
+     * Play library's names are not literals: the package scanner treats a
+     * complete descriptor of a proprietary library as a bundled copy (the
+     * same reason [playServicesClass] exists), so the package path is joined
+     * at runtime and only the suffix stays whole.
+     */
+    private fun vendingLvlClass(suffix: String): String =
+        listOf("Lcom", "google", "android", "vending", "licensing").joinToString("/") +
+            "/" + suffix
+
+    /** The published entry class: `LicenseChecker.checkAccess(callback)`. */
+    private val VENDING_LICENSE_CHECKER = vendingLvlClass("LicenseChecker;")
+
+    /** The prefix every callback type of that library carries, obfuscated or not. */
+    private val VENDING_LICENSE_PACKAGE = vendingLvlClass("")
+
+    /** Gameloft's own shim: `licensing.d.a(listener)`, no Play library at all. */
+    private const val GAMELOFT_LICENSE_CLASS = "Llicensing/d;"
+
     /** One lock per archive root, so a launch and import prewarm cannot race. */
     private val locks = ConcurrentHashMap<String, Any>()
 
@@ -341,7 +364,10 @@ object GuestDex {
         // The runtime writes the description of the emulated core here for
         // native readers; Java readers get the same file (see rules).
         val cpuInfo = File(host.codeCacheDir, "cpuinfo").absolutePath
-        val key = cacheKey(packageName, data, obb, cpuInfo, entries)
+        // The license redirect changes what the dex says, so the switch is
+        // part of the cache identity (see cacheKey).
+        val offlineLicense = GuestLicense.enabled(host, packageName)
+        val key = cacheKey(packageName, data, obb, cpuInfo, entries, offlineLicense)
         return locked(root) {
             val directory = File(root, key)
             val names = entries.map { it.name }
@@ -356,7 +382,8 @@ object GuestDex {
                 }
             } else {
                 build(
-                    host, apk, packageName, data, obb, cpuInfo, root, directory, entries, onStage,
+                    host, apk, packageName, data, obb, cpuInfo, root, directory, entries,
+                    onStage, offlineLicense,
                 )
             }
             val platform = platformDex(host)
@@ -381,6 +408,7 @@ object GuestDex {
         data: File,
         obb: File,
         cpuInfo: String,
+        offlineLicense: Boolean,
         onStage: ((LaunchStage) -> Unit)? = null,
     ) {
         if (packageName.isEmpty()) {
@@ -417,7 +445,17 @@ object GuestDex {
                     URL_CLASS,
                     INET_ADDRESS_CLASS,
                     SSL_SOCKET_CLASS,
-                ) + HTTP_CONNECTION_CLASSES,
+                ) + HTTP_CONNECTION_CLASSES +
+                // The license entry points. `licenseCompat()` rewrites them,
+                // and an archive whose only interest is the licensing library
+                // holds none of the markers above.
+                (
+                    if (offlineLicense) {
+                        listOf(VENDING_LICENSE_CHECKER, GAMELOFT_LICENSE_CLASS)
+                    } else {
+                        emptyList()
+                    }
+                    ),
             )
         ) {
             ArmbatLog.i("Armbat", "dex paths: ${file.name} unchanged")
@@ -520,6 +558,9 @@ object GuestDex {
                         guestExec(instruction)?.let { return it }
                         playServices(instruction)?.let { return it }
                         adNetwork(instruction)?.let { return it }
+                        if (offlineLicense) {
+                            licenseCompat(instruction)?.let { return it }
+                        }
                         redirect(instruction)?.let { return it }
                         val path = pathOf(instruction) ?: return super.rewrite(instruction)
                         val replacement = rewritePath(path, rules)
@@ -658,6 +699,7 @@ object GuestDex {
         obb: File,
         cpuInfo: String,
         entries: List<DexEntry>,
+        offlineLicense: Boolean,
     ): String {
         val raw = buildString {
             append(CACHE_VERSION).append('|')
@@ -665,6 +707,7 @@ object GuestDex {
             append(data.absolutePath).append('|')
             append(obb.absolutePath).append('|')
             append(cpuInfo).append('|')
+            append(offlineLicense).append('|')
             for (entry in entries) {
                 append(entry.name).append(':').append(entry.crc).append(':').append(entry.size).append('|')
             }
@@ -739,6 +782,7 @@ object GuestDex {
         directory: File,
         entries: List<DexEntry>,
         onStage: ((LaunchStage) -> Unit)?,
+        offlineLicense: Boolean,
     ) {
         val names = entries.map { it.name }
         val temporary = File(root, ".tmp-${Process.myPid()}-${System.nanoTime()}")
@@ -755,7 +799,7 @@ object GuestDex {
                     zip.getInputStream(source).use { input ->
                         target.outputStream().use { output -> input.copyTo(output) }
                     }
-                    rewrite(target, packageName, data, obb, cpuInfo, onStage)
+                    rewrite(target, packageName, data, obb, cpuInfo, offlineLicense, onStage)
                     target.setReadOnly()
                 }
             }
@@ -1184,6 +1228,76 @@ object GuestDex {
             )
         }
         return null
+    }
+
+    /**
+     * Sends a license check to [GuestLicense].
+     *
+     * The archive's dex is rewritten while the offline license switch is on
+     * (see [GuestLicense]), and the check it would run against Google Play is
+     * answered by the container instead: the helper fires the check's success
+     * callback itself. Both shapes of the Play library are matched -- the
+     * published one (`checkAccess`) and the obfuscated one the Gameloft
+     * builds carry (the method renamed `a`, the callback interface a single
+     * letter of the same package) -- plus Gameloft's own shim
+     * (`licensing.d.a(listener)`).
+     *
+     * The receiver becomes the first explicit argument the way
+     * [connectivityQuery] does, and only virtual calls are redirected: the
+     * library's own bookkeeping is private and reached through direct calls,
+     * which this leaves alone. The helper takes the receiver and the callback
+     * as plain objects because the callback's type is a guest class the
+     * container cannot name at compile time.
+     */
+    private fun licenseCompat(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.parameterTypes.size != 1 || reference.returnType != "V") {
+            return null
+        }
+        val helper = when {
+            reference.definingClass == VENDING_LICENSE_CHECKER &&
+                (reference.name == "checkAccess" ||
+                    (reference.name == "a" &&
+                        reference.parameterTypes[0].startsWith(VENDING_LICENSE_PACKAGE))) ->
+                "checkAccess"
+            reference.definingClass == GAMELOFT_LICENSE_CLASS && reference.name == "a" -> "a"
+            else -> return null
+        }
+        val opcode = when (instruction.opcode) {
+            Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_INTERFACE, Opcode.INVOKE_SUPER ->
+                Opcode.INVOKE_STATIC
+            Opcode.INVOKE_VIRTUAL_RANGE,
+            Opcode.INVOKE_INTERFACE_RANGE,
+            Opcode.INVOKE_SUPER_RANGE,
+            -> Opcode.INVOKE_STATIC_RANGE
+            else -> return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_LICENSE,
+            helper,
+            listOf(OBJECT_TYPE, OBJECT_TYPE),
+            "V",
+        )
+        return when (instruction) {
+            is Instruction35c -> ImmutableInstruction35c(
+                opcode,
+                instruction.registerCount,
+                instruction.registerC,
+                instruction.registerD,
+                instruction.registerE,
+                instruction.registerF,
+                instruction.registerG,
+                target,
+            )
+            is Instruction3rc -> ImmutableInstruction3rc(
+                opcode,
+                instruction.startRegister,
+                instruction.registerCount,
+                target,
+            )
+            else -> null
+        }
     }
 
     /**

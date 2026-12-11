@@ -143,6 +143,7 @@ internal fun GameSettingsRoute(
     var anisotropy by remember(pkg) { mutableStateOf(GuestScreen.anisotropy(context, pkg)) }
     var device by remember(pkg) { mutableStateOf(GuestDevice.override(context, pkg)) }
     var networkEnabled by remember(pkg) { mutableStateOf(GuestNetwork.enabled(context, pkg)) }
+    var offlineLicense by remember(pkg) { mutableStateOf(GuestLicense.enabled(context, pkg)) }
     var frameworkShown by remember(pkg) { mutableStateOf(GuestServicesFramework.shown(context, pkg)) }
     val silenceState = remember(pkg) { Silence.state(pkg) }
 
@@ -191,6 +192,11 @@ internal fun GameSettingsRoute(
         onNetwork = {
             networkEnabled = it
             GuestNetwork.setEnabled(context, pkg, it)
+        },
+        offlineLicense = offlineLicense,
+        onOfflineLicense = {
+            offlineLicense = it
+            GuestLicense.setEnabled(context, pkg, it)
         },
         frameworkShown = frameworkShown,
         onFramework = {

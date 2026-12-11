@@ -190,6 +190,7 @@ class MainActivity : ComponentActivity() {
         applyWallpaperExtra(intent)
         applyModeExtra(intent)
         applyNetworkExtra(intent)
+        applyLicenseExtra(intent)
         applyGraphicsExtras(intent)
         applyShowUpdateExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
@@ -260,6 +261,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Só depuração: `--es license on|off` junto com `--es launch` liga ou
+     * desliga a compatibilidade offline de licença do jogo (testes pelo adb).
+     */
+    private fun applyLicenseExtra(request: Intent?) {
+        if (BuildConfig.BUILD_TYPE != "debug") return
+        val target = request?.getStringExtra(EXTRA_LAUNCH) ?: return
+        val license = request.getStringExtra(EXTRA_LICENSE) ?: return
+        request.removeExtra(EXTRA_LICENSE)
+        GuestLicense.setEnabled(this, target, license == "on")
+        ArmbatLog.i("Tessella", "offlineLicenseCompat de $target definida por intent: $license")
+    }
+
+    /**
      * Tessella: com `--es launch <pacote>`, o build de depuração aceita
      * `--es aspect era|panel|21:9|32:9|default`, `--es fps on|off`,
      * `--ei msaa 0|2|4` e `--ei aniso 0|4|8|16`, gravados no jogo antes do
@@ -300,6 +314,7 @@ class MainActivity : ComponentActivity() {
         // request, so a recreation does not start the same archive twice.
         applyModeExtra(intent)
         applyNetworkExtra(intent)
+        applyLicenseExtra(intent)
         // Tessella (só depuração): abre o editor de controles sobre o jogo em
         // execução, o mesmo que segurar SELECT+START no gamepad.
         if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(EXTRA_CONTROLS_EDITOR, false)) {
@@ -1575,6 +1590,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CONTROLS_EDITOR = "controls_editor"
         const val EXTRA_CHEATS = "cheats"
         const val EXTRA_NETWORK = "network"
+        const val EXTRA_LICENSE = "license"
         const val EXTRA_ASPECT = "aspect"
         const val EXTRA_FPS = "fps"
         const val EXTRA_MSAA = "msaa"

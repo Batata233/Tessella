@@ -643,6 +643,37 @@ std::int32_t GuestTimerDelete(std::int32_t id) {
 }
 
 bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {
+    // Tessella (diagnóstico): um fault que o handler do próprio guest assume
+    // nunca chega ao relatório da entrega falha, então um guest que morre
+    // dentro do handler de crash não deixa pc nenhum. Loga o contexto
+    // interrompido uma vez por site distinto, com teto global: um loop de
+    // null-check fica quieto e um fault fatal ganha os registradores que
+    // resolvem pc e endereço contra os símbolos da biblioteca.
+    {
+        static std::atomic<int> reported{0};
+        static thread_local std::uint32_t last_pc = 0;
+        static thread_local std::uint32_t last_address = 0;
+        const std::uint32_t pc = machine.Reg(15);
+        if (pc != last_pc || address != last_address) {
+            last_pc = pc;
+            last_address = address;
+            if (reported.fetch_add(1, std::memory_order_relaxed) < 64) {
+                const char* hle = machine.HleCallName();
+                ARMBAT_LOG_ERROR(
+                    "Armbat",
+                    "fault delivered: sig=%d addr=%s pc=%s lr=%s sp=0x%08x fp=0x%08x "
+                    "r0=%08x r1=%08x r2=%08x r3=%08x r4=%08x r5=%08x r6=%08x r7=%08x "
+                    "r8=%08x hle=%s",
+                    signal, armbat::DescribeGuestAddress(address).c_str(),
+                    armbat::DescribeGuestAddress(pc).c_str(),
+                    armbat::DescribeGuestAddress(machine.Reg(14)).c_str(),
+                    machine.Reg(13), machine.Reg(11), machine.Reg(0), machine.Reg(1),
+                    machine.Reg(2), machine.Reg(3), machine.Reg(4), machine.Reg(5),
+                    machine.Reg(6), machine.Reg(7), machine.Reg(8),
+                    hle != nullptr ? hle : "-");
+            }
+        }
+    }
     // A guest access the arena could not serve: how long the guest's own handler
     // runs on it is part of the timeline, not an invisible detour.
     ARMBAT_ZONE("guest.fault");
