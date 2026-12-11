@@ -122,8 +122,34 @@ class GuestLauncher(private val host: Activity) {
             if (name == NVSI_UTIL && !hostImage) {
                 runCatching { findClass(name) }.getOrNull()?.let { return it }
             }
-            return super.loadClass(name, resolve)
+            if (name.startsWith(CONTAINER_PACKAGE)) {
+                return super.loadClass(name, resolve)
+            }
+            // An installed application's loader has only the platform above
+            // it. The container's loader, the parent here, also carries the
+            // container's own androidx, Kotlin and Compose, and asking it first
+            // handed the guest those copies in place of the ones in its dex:
+            // R8 had made SoftwareKeyboardControllerCompat$Impl30 a subclass of
+            // androidx.transition.Transition$1 in Arx Libertatis, the
+            // container's copy is not, and the verifier rejected the guest's
+            // class. The platform answers first, then the archive, and the
+            // container last, for the classes the dex rewrite points the
+            // guest at and for shared libraries it does not carry.
+            findLoadedClass(name)?.let { return it }
+            try {
+                return platformLoader.loadClass(name)
+            } catch (_: ClassNotFoundException) {
+            }
+            try {
+                return findClass(name)
+            } catch (_: ClassNotFoundException) {
+            }
+            return parent.loadClass(name)
         }
+
+        /** The boot class loader: the last ancestor of the container's loader. */
+        private val platformLoader: ClassLoader =
+            generateSequence(parent) { it.parent }.last()
 
         /**
          * Every file entry of the archive, read once. Class-path resources are
@@ -3844,6 +3870,10 @@ class GuestLauncher(private val host: Activity) {
         // carries a copy (see NvSecureInterfaceUtil), and an archive that ships
         // its own keeps that one.
         const val NVSI_UTIL = "com.nvidia.nvsi.NvSecureInterfaceUtil"
+
+        /** Classes of the container itself, which a guest reaches only through the dex rewrite. */
+        const val CONTAINER_PACKAGE = "dev.armbat."
+
         const val STUB_LIBRARY = "libguestsdk.so"
         // The directory an archive's 64-bit images live in. This process's core
         // is the architecture they were built for, so they need no emulation.
