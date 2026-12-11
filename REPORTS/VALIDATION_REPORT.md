@@ -144,10 +144,10 @@ confere crash e se o processo segue vivo).
 | SuperTuxKart | tela de escolha do controle | tela de escolha do controle |
 | Wesnoth | "Tap to Start" | "Tap to Start" |
 | HyperRogue | menu | menu |
-| Luanti | menu com texto (após `7e74468`) | não revalidado |
-| DCSS | menu do jogo (dynamic_jit, após `d34565a`/`e89264a`) | não revalidado |
-| OpenTTD | menu principal em PT-BR | não revalidado |
-| Freedoom (GZDoom) | lançador com abas e tela título | não revalidado |
+| Luanti | menu com texto (após `7e74468`) | menu com texto |
+| DCSS | menu do jogo (após `d34565a`/`e89264a`) | lançador; sem falha |
+| OpenTTD | menu principal em PT-BR | menu principal (após `180e051`) |
+| Freedoom (GZDoom) | lançador com abas e tela título | lançador com abas |
 
 O modo estático só chegou a esses resultados depois de duas correções no Dynarmic
 (`cc78b57`): um desvio longo em `EmitA32CheckMemoryAbort` (blocos grandes) e LDC/STC
@@ -218,6 +218,17 @@ Gameloft enviados em pacote de terceiros: o GGHM agora mostra conteúdo. O Batma
 uma classe injetada (`android.support.v4.os.UnityPlayerup`) que busca JSON na rede e
 recebe HTML. Não é falha de renderização do container, e esse código injetado não foi
 alterado. O ASHM fica com as threads esperando, sem falha.
+
+- `9c01b66`: `ApplicationInfo.dataDir` é a pasta de dados do jogo, não a pasta
+  privada do container; o fragmento `/data/data` montado em tempo de execução também
+  é mapeado. Saves gravados antes pelo `dataDir` antigo não são migrados.
+- `ec92bad`: removida a subclasse de `WindowManagerImpl` que nunca carregava
+  (o `VerifyError` em todo lançamento).
+- `180e051`: a pré-compilação do modo estático recusa blocos com terminal `Interpret` e
+  trata MRRC Thumb com PC como UNPREDICTABLE (OpenTTD abortava no modo estático).
+- FIFA 14, NFS13 e Gangstar Rio (G4HM) são pacotes só 64-bit: o aviso aparece e eles
+  ficam fora do escopo. ASHM é um pacote de terceiros com uma camada de autenticação
+  (`com.byfen.authentication`) e não foi alterado.
 
 Regressão depois dessas mudanças: STK, Mindustry, Wesnoth, HyperRogue, Ravensword,
 Avengers, Iron Man 3, MC4, OpenTTD, Freedoom e Luanti abrem como antes.
