@@ -145,7 +145,9 @@ confere crash e se o processo segue vivo).
 | Wesnoth | "Tap to Start" | "Tap to Start" |
 | HyperRogue | menu | menu |
 | Luanti | menu (abas sem texto) | menu (abas sem texto) |
-| DCSS | volta para a biblioteca | volta para a biblioteca |
+| DCSS | menu do jogo (dynamic_jit, após `d34565a`/`e89264a`) | não revalidado |
+| OpenTTD | menu principal em PT-BR | não revalidado |
+| Freedoom (GZDoom) | lançador com abas e tela título | não revalidado |
 
 O modo estático só chegou a esses resultados depois de duas correções no Dynarmic
 (`cc78b57`): um desvio longo em `EmitA32CheckMemoryAbort` (blocos grandes) e LDC/STC
@@ -189,6 +191,27 @@ Extras de depuração para repetir esses testes (só no build debug, junto de
   função sem implementação.
 - `eb9b331`: recursos do classpath (Mindustry), notificações com ícone do jogo e
   broadcasts endereçados ao pacote do jogo (Luanti saía do "Carregando…").
+
+### Correções da rodada de 2026-12-11 (todas no Odin 2 Mini, `dynamic_jit`)
+
+- `7b59af0`: a `libapplication` das portas SDL 1.2 só carrega no `System.loadLibrary`
+  do jogo; arrays críticos do JNI ficam válidos até o método nativo voltar (OpenTTD:
+  "LZMA error 9").
+- `b7011cb`: instrução indefinida vira SIGILL entregue ao handler do jogo, e handlers
+  que saem por `siglongjmp` funcionam (sonda de CPU do OpenSSL travava o `dlopen`).
+- `81579b7`: `glDrawTex*OES` no ES1 (SDL 1.2 do OpenTTD ficava preto).
+- `b94114a`: `getActionBar()` real para activities hospedadas; `settle()` não refaz
+  `setContentView` (deadlock do GLSurfaceView).
+- `63839db`: `timer_create`/`timer_settime`/... e `rt_sigtimedwait`; sinal bloqueado no
+  alvo fica pendente; thread nova herda a máscara (GZDoom fechava no limitador de FPS).
+- `d34565a`: blocos A32 limitados a 256 instruções. Funções lineares gigantes com o
+  GetSetElimination davam código errado no backend arm64 (DCSS perdia o sp). A causa
+  exata no alocador de registradores não foi achada; o limite tira o gatilho.
+- `e89264a`: `createConfigurationContext` devolve os recursos do jogo. Activities com
+  AppCompat recebiam o AssetManager do container (DCSS não achava seus dados).
+
+Regressão depois dessas mudanças: STK, Mindustry, Wesnoth, HyperRogue, Ravensword,
+Avengers, Iron Man 3, MC4, OpenTTD, Freedoom e Luanti abrem como antes.
 
 ## Commits (a partir de `794257a`, armbat 0.2.1)
 
