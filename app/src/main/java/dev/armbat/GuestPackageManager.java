@@ -53,12 +53,15 @@ final class GuestPackageManager extends PackageManager {
     private volatile ArchiveComponents archiveComponents;
     /** Whether this archive is shown the phone's Google Services Framework. */
     private final boolean servicesFrameworkShown;
+    // The guest's own data folder: what dataDir answers for the archive's package.
+    private final String guestDataDir;
 
     @SuppressWarnings("deprecation")
     GuestPackageManager(PackageManager base, ApplicationInfo archive, String archivePath,
                         android.content.res.Resources archiveResources, String nativeLibraryDir,
-                        String hostPackage, boolean servicesFrameworkShown) {
+                        String hostPackage, boolean servicesFrameworkShown, String guestDataDir) {
         this.base = base;
+        this.guestDataDir = guestDataDir;
         this.servicesFrameworkShown = servicesFrameworkShown;
         this.archive = archive;
         this.archivePath = archivePath;
@@ -136,6 +139,9 @@ final class GuestPackageManager extends PackageManager {
             copy.theme = archive.theme;
             copy.sourceDir = archivePath;
             copy.publicSourceDir = archivePath;
+            if (guestDataDir != null) {
+                copy.dataDir = guestDataDir;
+            }
             if (presentedNativeLibraryDir != null) {
                 copy.nativeLibraryDir = presentedNativeLibraryDir;
             }
@@ -279,7 +285,7 @@ final class GuestPackageManager extends PackageManager {
         // application it runs is a debug build.
         copy.flags &= ~ApplicationInfo.FLAG_DEBUGGABLE;
         copy.uid = installed.uid;
-        copy.dataDir = installed.dataDir;
+        copy.dataDir = guestDataDir != null ? guestDataDir : installed.dataDir;
         copy.sourceDir = archivePath;
         copy.publicSourceDir = archivePath;
         if (presentedNativeLibraryDir != null) {

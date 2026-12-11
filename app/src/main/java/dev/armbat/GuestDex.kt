@@ -83,7 +83,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 31
+    private const val CACHE_VERSION = 32
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -1380,6 +1380,7 @@ object GuestDex {
         // inside the folder is matched first and left alone, or it would end up
         // nested inside itself.
         val external = GuestStorage.root().absolutePath
+        val dataParent = java.io.File(data).parent ?: data
         return listOf(
             // A guest that asks the kernel what its CPU can do from Java reads
             // this process's /proc/cpuinfo, which describes the phone's AArch64
@@ -1398,6 +1399,13 @@ object GuestDex {
             "/storage/emulated/0/Android/obb/$packageName" to obb,
             "/mnt/sdcard/Android/obb/$packageName" to obb,
             "/sdcard/Android/obb/$packageName" to obb,
+            // The data folder composed at runtime: "/data/data/" + getPackageName()
+            // + "/shared_prefs/...", the way old games and their SDKs build save and
+            // preference paths. Only the fragment is a constant, so it is mapped to
+            // the folder that holds every guest's data folder, and the composed path
+            // lands in this guest's own. The package-specific rules above come first.
+            "/data/user/0" to dataParent,
+            "/data/data" to dataParent,
             // The Play expansion downloader builds the path at runtime as
             // <external root> + this fragment + package, so the full-path rules
             // never see it: only the fragment is a constant. The root handed to

@@ -223,6 +223,7 @@ class GuestLauncher(private val host: Activity) {
                 guestLibraryDir,
                 baseContext.packageName,
                 GuestServicesFramework.shown(baseContext, guestPackage),
+                GuestStorage.dataDir(guestPackage).absolutePath,
             )
         }
 
@@ -405,6 +406,12 @@ class GuestLauncher(private val host: Activity) {
             }
             info.sourceDir = guestApkPath
             info.publicSourceDir = guestApkPath
+            // The guest's own data folder, the one getFilesDir() and the native
+            // /data/data/<package> already answer with. The container's private
+            // folder was here before: an engine that takes dataDir over JNI for its
+            // saves wrote them there, shared by every guest and outside the
+            // folder the library exports and clears.
+            info.dataDir = GuestStorage.dataDir(guestPackage).absolutePath
             // The directory a device installs an application's libraries into,
             // not the container's own: the runtime answers that path from the
             // directory the archive's libraries were unpacked into.
