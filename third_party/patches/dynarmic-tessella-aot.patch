@@ -1,17 +1,18 @@
 diff --git a/src/dynarmic/backend/arm64/a32_interface.cpp b/src/dynarmic/backend/arm64/a32_interface.cpp
-index 6bb24fd8..12e54d43 100644
+index 6bb24fd8..3a3613a3 100644
 --- a/src/dynarmic/backend/arm64/a32_interface.cpp
 +++ b/src/dynarmic/backend/arm64/a32_interface.cpp
-@@ -16,6 +16,8 @@
+@@ -16,6 +16,9 @@
  #include "dynarmic/backend/arm64/a32_jitstate.h"
  #include "dynarmic/common/atomic.h"
  #include "dynarmic/interface/A32/a32.h"
 +#include "dynarmic/ir/basic_block.h"
 +#include "dynarmic/ir/opcodes.h"
++#include "dynarmic/ir/terminal.h"
  
  namespace Dynarmic::A32 {
  
-@@ -165,6 +167,120 @@ struct Jit::Impl final {
+@@ -165,6 +168,143 @@ struct Jit::Impl final {
          ASSERT_FALSE("Unimplemented");
      }
  
@@ -39,8 +40,31 @@ index 6bb24fd8..12e54d43 100644
 +                return -2;
 +            }
 +        }
++        // O terminal Interpret (instrução que o tradutor deixa para o
++        // interpretador) também só tem emissor que aborta no backend arm64. O
++        // OpenTTD no modo estático caía nele numa entrada que era dado.
++        if (TerminalUnsafeForPrecompile(block.GetTerminal())) {
++            return -2;
++        }
 +        current_address_space.EmitPrepared(std::move(block));
 +        return 1;
++    }
++
++    static bool TerminalUnsafeForPrecompile(const IR::Term::Terminal& terminal) {
++        if (boost::get<IR::Term::Interpret>(&terminal) != nullptr ||
++            boost::get<IR::Term::Invalid>(&terminal) != nullptr) {
++            return true;
++        }
++        if (const auto* branch = boost::get<IR::Term::If>(&terminal)) {
++            return TerminalUnsafeForPrecompile(branch->then_) || TerminalUnsafeForPrecompile(branch->else_);
++        }
++        if (const auto* check = boost::get<IR::Term::CheckBit>(&terminal)) {
++            return TerminalUnsafeForPrecompile(check->then_) || TerminalUnsafeForPrecompile(check->else_);
++        }
++        if (const auto* halt = boost::get<IR::Term::CheckHalt>(&terminal)) {
++            return TerminalUnsafeForPrecompile(halt->else_);
++        }
++        return false;
 +    }
 +
 +    static bool UnsafeForPrecompile(IR::Opcode op) {
@@ -132,7 +156,7 @@ index 6bb24fd8..12e54d43 100644
  private:
      void PerformRequestedCacheInvalidation(HaltReason hr) {
          if (Has(hr, HaltReason::CacheInvalidation)) {
-@@ -275,4 +391,20 @@ void Jit::DumpDisassembly() const {
+@@ -275,4 +415,20 @@ void Jit::DumpDisassembly() const {
      impl->DumpDisassembly();
  }
  
@@ -220,10 +244,22 @@ index 5d275341..b4d86ff5 100644
      code.MOV(Wscratch0, current_location.PC());
      code.STR(Wscratch0, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
 diff --git a/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp b/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp
-index ab7c5399..a5788e08 100644
+index ab7c5399..cdab3575 100644
 --- a/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp
 +++ b/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp
-@@ -20,6 +20,12 @@ bool TranslatorVisitor::thumb32_MRRC(bool two, Reg t2, Reg t, size_t coproc_no,
+@@ -13,6 +13,11 @@ bool TranslatorVisitor::thumb32_MCRR(bool two, Reg t2, Reg t, size_t coproc_no,
+ }
+ 
+ bool TranslatorVisitor::thumb32_MRRC(bool two, Reg t2, Reg t, size_t coproc_no, size_t opc, CoprocReg CRm) {
++    // Tessella: UNPREDICTABLE (ARM ARM, MRRC T1/T2), as arm_MRRC already treats
++    // it. SetRegister(PC) asserts; OpenTTD's ahead-of-time pass met it in data.
++    if (t == Reg::PC || t2 == Reg::PC || t == t2) {
++        return UnpredictableInstruction();
++    }
+     const auto two_words = ir.CoprocGetTwoWords(coproc_no, two, opc, CRm);
+     ir.SetRegister(t, ir.LeastSignificantWord(two_words));
+     ir.SetRegister(t2, ir.MostSignificantWord(two_words).result);
+@@ -20,6 +25,12 @@ bool TranslatorVisitor::thumb32_MRRC(bool two, Reg t2, Reg t, size_t coproc_no,
  }
  
  bool TranslatorVisitor::thumb32_STC(bool two, bool p, bool u, bool d, bool w, Reg n, CoprocReg CRd, size_t coproc_no, Imm<8> imm8) {
@@ -236,7 +272,7 @@ index ab7c5399..a5788e08 100644
      const u32 imm32 = imm8.ZeroExtend() << 2;
      const bool index = p;
      const bool add = u;
-@@ -36,6 +42,12 @@ bool TranslatorVisitor::thumb32_STC(bool two, bool p, bool u, bool d, bool w, Re
+@@ -36,6 +47,12 @@ bool TranslatorVisitor::thumb32_STC(bool two, bool p, bool u, bool d, bool w, Re
  }
  
  bool TranslatorVisitor::thumb32_LDC(bool two, bool p, bool u, bool d, bool w, Reg n, CoprocReg CRd, size_t coproc_no, Imm<8> imm8) {
