@@ -1,0 +1,16 @@
+net.asceai.meritous
+org.liri.liri
+com.miloshpetrov.sol2.android
+me.mgerdes.open_golf
+net.warsmash.phone
+com.agateau.burgerparty
+com.gitlab.ardash.appleflinger.android
+de.sesu8642.feudaltactics
+name.boyle.chris.sgtpuzzles
+io.github.necrashter.natural_revenge
+xyz.deepdaikon.xeonjia
+com.simondalvai.ball2box
+com.crawlmb
+com.calcitem.sanmill
+com.serwylo.retrowars
+org.petero.droidfish

@@ -375,6 +375,16 @@ Lista completa: `git log --oneline 794257a..HEAD`.
   - `3159fef` PT-BR/ES
 - **Qualidade e docs:** `c6d5ce3` lint; `069c80e` README e ARCHITECTURE
 - **Correções no aparelho:** `ce7313a`, `bac830f`, `1cff6d8`, `2d6b525`, `34e70a7`
+- **Rodada de 2026-12-11** (resumo em [`SESSAO_2026-12-11.md`](SESSAO_2026-12-11.md)):
+  - UI e recursos: `e85dca6`, `701f11a`, `12c6ba4`, `806f062`, `bedfad9`, `cb56698`,
+    `0d56814`
+  - GLES: `8256205`, `81579b7`, `7e74468`, `63b806c`
+  - CPU, kernel e AOT: `cc78b57`, `b7011cb`, `63839db`, `d34565a`, `180e051`,
+    `0fbd0e0`, `97f4e9d`
+  - JNI e loader: `7b59af0`, `a8a9a5a`, `59bd002`, `fbbee51`, `ad0a3ac`, `5f68259`
+  - Framework no container: `4da48fb`, `eb9b331`, `b94114a`, `e89264a`, `9c01b66`,
+    `ec92bad`, `8132f74`, `153ce8f`, `01d9f79`, `f12177a`, `da56a45`, `fe19784`
+  - Executor ARM32 e lote 6: `003ec97`
 
 Nada foi enviado ao GitHub (`git push` não foi executado).
 
@@ -428,6 +438,10 @@ Nada foi enviado ao GitHub (`git push` não foi executado).
 - Servidores de teste parados e `adb reverse` das portas 8765/8766 removidos.
 - Perfil de controles de teste apagado de `/sdcard/Tessella/controls/`.
 - `build/lab` reduzido ao sysroot (`sdk/`), à chave de teste e ao APK de release.
+- Rodada de 2026-12-11: capturas avulsas e o executor de teste em `/data/local/tmp`
+  apagados. As listas, os scripts e as folhas de contato da bancada foram copiados para
+  `REPORTS/data/bench/` e `REPORTS/screenshots/bench_*.jpg`. Os logs por jogo ficaram em
+  `build/lab/games/`, fora do git, e os APKs do F-Droid em `build/lab/fdroid/apks`.
 - Ficaram no aparelho, de propósito:
   - o mod de exemplo `log-signature` em
     `/sdcard/Tessella/mods/com.crescentmoongames.ravensword2/`, documentado no guia;
