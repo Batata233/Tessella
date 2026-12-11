@@ -302,6 +302,25 @@ inteiro (12 jogos) também abre no modo estático; Pekka Kana 2 chega ao menu.
   Cookies, Freebloks, Dima Defense, Quinb e Chess (jwtc) abrem. Bim!, DuckRun, Boxcars
   e freeminer abrem depois das correções acima.
 
+- `fe19784`: correções que destravaram o lote 5:
+  - o dex regravado mantém a versão original (antes ia sempre como 035 e quebrava
+    chamadas de método de interface do Compose): Tile Match e Bubble Night;
+  - `Build.SUPPORTED_ABIS`/`CPU_ABI` e `Process.is64Bit` vistos pelo jogo dizem
+    `armeabi-v7a`, e o SoLoader recebe o diretório real das libs extraídas:
+    React Native/Hermes (bati) chega à tela inicial;
+  - o processo do jogo tem o nome do pacote (DataStore não aceita `:`): Quiet Grid;
+  - content providers do jogo instalados antes de `Application.onCreate`
+    (WorkManager/App Startup) e sobrecargas API 33 do PackageManager: Phone Golf;
+  - `<fragment>` em layout (Flang), título da activity (CrossWords),
+    `setSplashScreenTheme` (cube.run), `PendingIntent` nulo com `FLAG_NO_CREATE`.
+- Lote 5 do F-Droid (JIT, 22 jogos): Matewave, FaFa Runner, Square Chess, Cards With
+  Cats, Doors of Doom, Turns of War, Brick Blast, Idle Fantasy, Mahjong, edge.roll,
+  Golden Ticket e Stack Tower 3D abrem de cara; Tile Match, Bubble Night, Quiet Grid,
+  Phone Golf, Braincup, CrossWords, cube.run, Flang e bati abrem depois de `fe19784`.
+  Só o GoDroid falha (roda gnugo/pachi como processo ARM32, ver limitações).
+
+Regressão JIT de 89 jogos (lotes 1–5) depois de `fe19784`: nenhuma regressão.
+
 Regressão JIT de 68 jogos (lotes 1–4) depois de `97f4e9d`: nenhuma regressão. Flicky
 Bee fica preto (ver limitações).
 
@@ -373,8 +392,8 @@ Nada foi enviado ao GitHub (`git push` não foi executado).
 16. **Batman TDKR (repacote):** quadro preto. Ver a tabela da Gameloft acima.
 17. **Simon Tatham's Puzzles** roda o gerador `libpuzzlesgen.so` como um processo ARM32
     separado (`ProcessBuilder`). O container não executa binários ELF de 32 bits como
-    processos, então o jogo abre a Play Store. Só ele e talvez o DroidFish (motores
-    externos) usam isso no catálogo testado.
+    processos, então o jogo abre a Play Store. O GoDroid (gnugo/pachi) tem o mesmo
+    problema. Falta um executor de ELF ARM32 sem tela (projeto grande).
 18. **Flicky Bee** (Godot 4.0.3, renderer "mobile"): exige Vulkan, e o Godot 4.0 não
     tem fallback para GLES. Seria preciso uma ponte Vulkan 32→64 bits completa. Jogos
     Godot 4.x com o renderer de compatibilidade abrem (DuckRun).
