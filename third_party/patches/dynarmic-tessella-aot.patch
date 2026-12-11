@@ -243,6 +243,24 @@ index 5d275341..b4d86ff5 100644
      EmitSetUpperLocationDescriptor(code, ctx, current_location, ctx.block.Location());
      code.MOV(Wscratch0, current_location.PC());
      code.STR(Wscratch0, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
+diff --git a/src/dynarmic/frontend/A32/translate/impl/coprocessor.cpp b/src/dynarmic/frontend/A32/translate/impl/coprocessor.cpp
+index 29748a6e..1c323861 100644
+--- a/src/dynarmic/frontend/A32/translate/impl/coprocessor.cpp
++++ b/src/dynarmic/frontend/A32/translate/impl/coprocessor.cpp
+@@ -33,6 +33,13 @@ bool TranslatorVisitor::arm_LDC(Cond cond, bool p, bool u, bool d, bool w, Reg n
+         return arm_UDF();
+     }
+ 
++    // Tessella: LDC (literal) with writeback is UNPREDICTABLE (ARM ARM), as
++    // arm_STC already treats it. SetRegister(PC) asserted and aborted the
++    // process when Pocket Broomball's ahead-of-time pass met it in data.
++    if (n == Reg::PC && w) {
++        return UnpredictableInstruction();
++    }
++
+     const bool two = cond == Cond::NV;
+ 
+     if (two || ArmConditionPassed(cond)) {
 diff --git a/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp b/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp
 index ab7c5399..cdab3575 100644
 --- a/src/dynarmic/frontend/A32/translate/impl/thumb32_coprocessor.cpp
