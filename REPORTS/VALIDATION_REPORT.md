@@ -321,6 +321,29 @@ inteiro (12 jogos) também abre no modo estático; Pekka Kana 2 chega ao menu.
 
 Regressão JIT de 89 jogos (lotes 1–5) depois de `fe19784`: nenhuma regressão.
 
+- `003ec97`: executor de programas ARMv7. Um jogo que roda um binário ARM32 como
+  processo próprio (motor de Go ou xadrez, gerador de puzzles) passa a rodá-lo pelo
+  `libtessella_exec.so`, um executável arm64 do container que emula o programa com os
+  mesmos pipes, argumentos e ambiente. O Odin não tem AArch32 e o Android não deixa um
+  app executar arquivos da pasta de dados; o helper fica na pasta de libs extraídas.
+  Simon Tatham's Puzzles gera e mostra puzzles; o GoDroid joga contra o GNU Go.
+  O mesmo commit corrige:
+  - referências JNI apagadas dentro de uma chamada nativa que nunca retorna (o `main`
+    do python-for-android) ficavam presas até estourar a tabela global do ART;
+  - python-for-android (Kivy, Ren'Py) recebe o diretório real das libs: FreeCell abre;
+  - componentes desabilitados no manifesto (CameraX), `getInstallSourceInfo`
+    (`package_info_plus` do Flutter) e outros métodos do PackageManager;
+  - `unbindService` depois de um `bindService` recusado ou ainda não entregue;
+  - `startActivities` (TaskStackBuilder) e `navigateUpTo` ficam dentro do container.
+- Lote 6 do F-Droid (JIT, 22 jogos): lidraughts, Tensy, Alex vs Bus, Flutter McSweepy,
+  rttt, Box Smasher, Colorful, Retro Stack, glxy, Klooni, OpenMW (configuração), p9,
+  Poland can into Space, La Boussole, Rocket Guardian, Virus Attack, mTUO e Caramelos
+  abrem de cara; FreeCell (Kivy), Live Gal Game (CameraX) e Everest (Flutter) abrem
+  depois de `003ec97`. O formfun pede o OpenCV Manager, como num aparelho sem ele.
+
+Regressão de 17 motores (Unity, Gameloft, SDL, libGDX, Godot, axmol, Go, RN, Compose)
+depois de `003ec97`: nenhuma regressão.
+
 Regressão JIT de 68 jogos (lotes 1–4) depois de `97f4e9d`: nenhuma regressão. Flicky
 Bee fica preto (ver limitações).
 
@@ -390,10 +413,10 @@ Nada foi enviado ao GitHub (`git push` não foi executado).
     **`GuestWindowManager`** (`VerifyError`): resolvidos em `7e74468`, `d34565a` e
     `ec92bad`.
 16. **Batman TDKR (repacote):** quadro preto. Ver a tabela da Gameloft acima.
-17. **Simon Tatham's Puzzles** roda o gerador `libpuzzlesgen.so` como um processo ARM32
-    separado (`ProcessBuilder`). O container não executa binários ELF de 32 bits como
-    processos, então o jogo abre a Play Store. O GoDroid (gnugo/pachi) tem o mesmo
-    problema. Falta um executor de ELF ARM32 sem tela (projeto grande).
+17. **Programas ARM32 como processo** (Simon Tatham's Puzzles, GoDroid): resolvido em
+    `003ec97` pelo executor `libtessella_exec.so`. **DCSS** cai no `main` do
+    `libmain.so` em cerca de metade das partidas (SIGSEGV num endereço baixo); a outra
+    metade chega ao menu. Já acontecia antes desta rodada.
 18. **Flicky Bee** (Godot 4.0.3, renderer "mobile"): exige Vulkan, e o Godot 4.0 não
     tem fallback para GLES. Seria preciso uma ponte Vulkan 32→64 bits completa. Jogos
     Godot 4.x com o renderer de compatibilidade abrem (DuckRun).
