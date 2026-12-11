@@ -144,7 +144,7 @@ confere crash e se o processo segue vivo).
 | SuperTuxKart | tela de escolha do controle | tela de escolha do controle |
 | Wesnoth | "Tap to Start" | "Tap to Start" |
 | HyperRogue | menu | menu |
-| Luanti | menu (abas sem texto) | menu (abas sem texto) |
+| Luanti | menu com texto (após `7e74468`) | não revalidado |
 | DCSS | menu do jogo (dynamic_jit, após `d34565a`/`e89264a`) | não revalidado |
 | OpenTTD | menu principal em PT-BR | não revalidado |
 | Freedoom (GZDoom) | lançador com abas e tela título | não revalidado |
@@ -209,6 +209,9 @@ Extras de depuração para repetir esses testes (só no build debug, junto de
   exata no alocador de registradores não foi achada; o limite tira o gatilho.
 - `e89264a`: `createConfigurationContext` devolve os recursos do jogo. Activities com
   AppCompat recebiam o AssetManager do container (DCSS não achava seus dados).
+
+- `7e74468`: limite de índices lido do trecho usado pelo desenho (element buffer
+  compartilhado do Irrlicht descartava os lotes de texto do Luanti).
 
 Regressão depois dessas mudanças: STK, Mindustry, Wesnoth, HyperRogue, Ravensword,
 Avengers, Iron Man 3, MC4, OpenTTD, Freedoom e Luanti abrem como antes.
