@@ -782,6 +782,13 @@ struct GlesState {
         std::uint32_t bytes = 0;
         std::uint32_t shorts = 0;
         std::uint32_t words = 0;
+        // The buffer's contents as the guest uploaded them, when they are known
+        // and small enough to keep: a draw then reads exactly the indices it
+        // uses. Irrlicht keeps one shared quad index buffer for every 2D batch;
+        // its whole-buffer maximum is near 65535, and a text batch of a few
+        // quads drawn from client arrays was refused as a 2.6 MB read.
+        std::vector<std::byte> shadow;
+        bool shadow_valid = false;
     };
     std::unordered_map<unsigned int, IndexMax> index_max;
 };
@@ -933,8 +940,47 @@ GlesState::IndexMax ScanIndexMax(const std::byte* data, std::size_t length) {
 // vertex arrays needs the largest index the buffer can hold; reading it back from
 // the driver at draw time would stall the pipeline, so the bound is taken when
 // the buffer is uploaded.
+constexpr std::size_t kIndexShadowLimit = 8u << 20;
+
+// `offset` places a partial update inside the buffer; a replacement starts at 0.
+// The caller holds no lock.
+void NoteIndexData(GlesState& state, std::uint32_t name, std::size_t offset,
+                   std::size_t length, bool replace, const std::byte* data) {
+    if (name == 0) {
+        return;
+    }
+    GlesState::IndexMax scan = ScanIndexMax(data, length);
+    const std::lock_guard lock(state.mutex);
+    GlesState::IndexMax& cell = state.index_max[name];
+    if (replace) {
+        // A size-only allocation has undefined contents; zeros are as good a
+        // shadow as any until the guest writes into it.
+        if (length <= kIndexShadowLimit) {
+            if (data != nullptr) {
+                scan.shadow.assign(data, data + length);
+            } else {
+                scan.shadow.assign(length, std::byte{0});
+            }
+            scan.shadow_valid = true;
+        }
+        cell = std::move(scan);
+        return;
+    }
+    if (cell.shadow_valid && data != nullptr && offset + length <= cell.shadow.size()) {
+        std::memcpy(cell.shadow.data() + offset, data, length);
+    } else {
+        cell.shadow_valid = false;
+        cell.shadow.clear();
+    }
+    // A partial update can only raise the bound: an over-estimate keeps the check
+    // valid, an under-estimate would let a bad index through unread.
+    if (scan.bytes > cell.bytes) cell.bytes = scan.bytes;
+    if (scan.shorts > cell.shorts) cell.shorts = scan.shorts;
+    if (scan.words > cell.words) cell.words = scan.words;
+}
+
 void UpdateIndexMax(const std::shared_ptr<GlesState>& state, unsigned int target,
-                    std::size_t length, bool replace, const std::byte* data) {
+                    std::size_t offset, std::size_t length, bool replace, const std::byte* data) {
     if (target != 0x8893) {  // GL_ELEMENT_ARRAY_BUFFER
         return;
     }
@@ -943,21 +989,37 @@ void UpdateIndexMax(const std::shared_ptr<GlesState>& state, unsigned int target
         const std::lock_guard lock(state->mutex);
         name = state->element_buffer;
     }
-    if (name == 0) {
-        return;
+    NoteIndexData(*state, name, offset, length, replace, data);
+}
+
+// Largest index among `count` indices of `index_size` bytes at `offset` of the
+// buffer's shadow; false when the shadow does not cover them.
+bool ScanShadowIndices(const GlesState::IndexMax& cell, std::size_t offset, int count,
+                       std::size_t index_size, std::uint64_t* max_index) {
+    if (!cell.shadow_valid || index_size == 0 || count < 0) {
+        return false;
     }
-    const GlesState::IndexMax scan = ScanIndexMax(data, length);
-    const std::lock_guard lock(state->mutex);
-    GlesState::IndexMax& cell = state->index_max[name];
-    if (replace) {
-        cell = scan;
-        return;
+    const std::size_t length = static_cast<std::size_t>(count) * index_size;
+    if (offset > cell.shadow.size() || length > cell.shadow.size() - offset) {
+        return false;
     }
-    // A partial update can only raise the bound: an over-estimate keeps the check
-    // valid, an under-estimate would let a bad index through unread.
-    if (scan.bytes > cell.bytes) cell.bytes = scan.bytes;
-    if (scan.shorts > cell.shorts) cell.shorts = scan.shorts;
-    if (scan.words > cell.words) cell.words = scan.words;
+    const std::byte* at = cell.shadow.data() + offset;
+    std::uint64_t best = 0;
+    for (int i = 0; i < count; ++i, at += index_size) {
+        std::uint32_t value = 0;
+        if (index_size == 1) {
+            value = static_cast<std::uint32_t>(*at);
+        } else if (index_size == 2) {
+            std::uint16_t v16 = 0;
+            std::memcpy(&v16, at, 2);
+            value = v16;
+        } else {
+            std::memcpy(&value, at, 4);
+        }
+        if (value > best) best = value;
+    }
+    *max_index = best;
+    return true;
 }
 
 // Bytes one vertex array element occupies in guest memory.
@@ -1225,6 +1287,10 @@ void UploadMappedRange(HleRegistry& registry, GlesState& state, unsigned int tar
         bind(target, mapping.buffer);
     }
     upload(target, mapping.offset + offset, length, bytes + offset);
+    if (target == 0x8893) {  // GL_ELEMENT_ARRAY_BUFFER: keep the index bounds current
+        NoteIndexData(state, mapping.buffer, static_cast<std::size_t>(mapping.offset + offset),
+                      static_cast<std::size_t>(length), false, bytes + offset);
+    }
     if (rebind) {
         bind(target, current);
     }
@@ -2763,12 +2829,12 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             }
             data = staged.bytes();
             function(call.Arg(0), size, data, call.Arg(3));
-            UpdateIndexMax(state, call.Arg(0), static_cast<std::size_t>(size), true,
+            UpdateIndexMax(state, call.Arg(0), 0, static_cast<std::size_t>(size), true,
                            static_cast<const std::byte*>(data));
             return;
         }
         function(call.Arg(0), size, nullptr, call.Arg(3));
-        UpdateIndexMax(state, call.Arg(0), static_cast<std::size_t>(size), true, nullptr);
+        UpdateIndexMax(state, call.Arg(0), 0, static_cast<std::size_t>(size), true, nullptr);
     });
     registry.Add("glBufferSubData", [&registry, state](HleCall& call) {
         static const auto function =
@@ -2788,7 +2854,8 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             return;
         }
         function(call.Arg(0), offset, size, staged.bytes());
-        UpdateIndexMax(state, call.Arg(0), static_cast<std::size_t>(size), false,
+        UpdateIndexMax(state, call.Arg(0), static_cast<std::size_t>(offset),
+                       static_cast<std::size_t>(size), false,
                        static_cast<const std::byte*>(staged.bytes()));
     });
     registry.Add("glGetBufferParameteriv", [](HleCall& call) {
@@ -3915,17 +3982,28 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             bool bounded = false;
             std::uint64_t max_index = 0;
             if (buffer != 0) {
-                GlesState::IndexMax bounds;
+                std::uint32_t whole_bytes = 0, whole_shorts = 0, whole_words = 0;
                 bool known = false;
+                bool exact = false;
                 {
                     const std::lock_guard lock(state->mutex);
                     const auto found = state->index_max.find(buffer);
                     if (found != state->index_max.end()) {
-                        bounds = found->second;
+                        whole_bytes = found->second.bytes;
+                        whole_shorts = found->second.shorts;
+                        whole_words = found->second.words;
                         known = true;
+                        exact = ScanShadowIndices(found->second, address, count, index_size,
+                                                  &max_index);
                     }
                 }
-                if (known) {
+                GlesState::IndexMax bounds;
+                bounds.bytes = whole_bytes;
+                bounds.shorts = whole_shorts;
+                bounds.words = whole_words;
+                if (exact) {
+                    bounded = true;
+                } else if (known) {
                     max_index = index_size == 1 ? bounds.bytes
                                 : index_size == 2 ? bounds.shorts
                                                   : bounds.words;
