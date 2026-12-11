@@ -1276,11 +1276,16 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
             call.ReturnPair(static_cast<std::uint32_t>(-1), static_cast<std::uint32_t>(-1));
             return;
         }
-        const std::uint64_t bits = static_cast<std::uint64_t>(call.Arg(1)) |
-                                   (static_cast<std::uint64_t>(call.Arg(2)) << 32);
+        // AAPCS: the off64_t takes the next even register pair, so r1 is
+        // skipped, the offset is r2:r3 and whence goes to the stack. Reading it
+        // from r1:r2 and whence from r3 sent every 64-bit seek somewhere else:
+        // SDL3 measures a file with a seek to its end, Principia got a 1-byte
+        // size for its shaders and quit on the first one.
+        const std::uint64_t bits = static_cast<std::uint64_t>(call.Arg(2)) |
+                                   (static_cast<std::uint64_t>(call.Arg(3)) << 32);
         const std::int64_t offset = std::bit_cast<std::int64_t>(bits);
         const std::int64_t position =
-            AAsset_seek64(asset.get()->asset, offset, static_cast<int>(call.Arg(3)));
+            AAsset_seek64(asset.get()->asset, offset, static_cast<int>(call.Arg(4)));
         if (position < 0) {
             call.ReturnPair(static_cast<std::uint32_t>(-1), static_cast<std::uint32_t>(-1));
             return;
