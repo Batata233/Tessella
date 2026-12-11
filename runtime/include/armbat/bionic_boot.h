@@ -56,10 +56,17 @@ public:
     std::string LastError() const;
     std::string Describe() const;
 
+    // The auxiliary vector the guest was started with, as (key, value) words
+    // ending in AT_NULL. /proc/self/auxv answers with it: a library that is
+    // not handed one by the loader reads the file instead (Go's c-shared
+    // runtime does, for its page size), and the host's file is 64-bit.
+    const std::vector<std::uint32_t>& Auxv() const { return auxv_; }
+
     std::uint32_t LinkerBase() const { return linker_base_; }
     std::uint32_t BootBase() const { return boot_base_; }
 
 private:
+    std::vector<std::uint32_t> auxv_;
     struct Api {
         std::uint32_t dlopen = 0;
         std::uint32_t dlsym = 0;

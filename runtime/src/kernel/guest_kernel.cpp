@@ -3612,11 +3612,29 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         return 0;
 
     case kSysSigaltstack: {
-        const std::uint32_t old_stack = args[1];
-        if (old_stack != 0 && arena_.IsMapped(old_stack, 12)) {
-            std::memset(arena_.Ptr(old_stack), 0, 12);
+        // Kept per thread and honoured on delivery (see GuestSigaltstack). It
+        // used to answer every query with zeros, which reads as an enabled
+        // stack at address 0: Go adopted that as its signal stack and died on
+        // its first preemption signal.
+        std::uint32_t wanted[3] = {};
+        const std::uint32_t* request = nullptr;
+        if (args[0] != 0) {
+            if (!arena_.IsMapped(args[0], 12)) {
+                return -EFAULT;
+            }
+            std::memcpy(wanted, arena_.Ptr(args[0]), 12);
+            request = wanted;
         }
-        return 0;
+        std::uint32_t previous[3] = {};
+        if (args[1] != 0 && !arena_.IsMapped(args[1], 12)) {
+            return -EFAULT;
+        }
+        const std::int32_t result = GuestSigaltstack(
+            request, args[1] != 0 ? previous : nullptr, CallingMachine(machine_).Reg(13));
+        if (args[1] != 0) {
+            std::memcpy(arena_.Ptr(args[1]), previous, 12);
+        }
+        return result;
     }
 
     case kSysSocket: {

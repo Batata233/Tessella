@@ -1298,7 +1298,7 @@ bool A32Machine::Thumb() const {
 }
 
 std::uint32_t A32Machine::CallNestedPreservingRegisters(
-    std::uint32_t entry, const std::vector<std::uint32_t>& args) {
+    std::uint32_t entry, const std::vector<std::uint32_t>& args, std::uint32_t stack_top) {
     if (impl_->return_trap == 0) {
         impl_->callback_set.front()->NoteError("return trap is not configured");
         return 0;
@@ -1319,7 +1319,8 @@ std::uint32_t A32Machine::CallNestedPreservingRegisters(
     const std::array<std::uint32_t, 16> saved_regs = outer.Regs();
     const std::uint32_t saved_cpsr = outer.Cpsr();
 
-    const std::uint32_t nested_sp = (saved_regs[13] - 64u) & ~7u;
+    const std::uint32_t nested_sp =
+        stack_top != 0 ? (stack_top & ~7u) : ((saved_regs[13] - 64u) & ~7u);
     impl_->PushJit(&nested);
     const std::uint32_t result =
         impl_->Invoke(nested, impl_->return_trap, entry, args, nested_sp);
@@ -1340,7 +1341,9 @@ std::uint32_t A32Machine::CallNestedPreservingRegisters(
     // Restoring the interrupted registers would run that code a second time
     // from the middle; the outer Jit takes the finished state instead and
     // stops at the trap as if it had run it all.
-    if (nested.Regs()[13] > saved_regs[13] &&
+    // On an alternate stack a normal return also ends above the interrupted
+    // sp (at the top of that stack); only a different sp is an escape.
+    if (nested.Regs()[13] > saved_regs[13] && nested.Regs()[13] != nested_sp &&
         (static_cast<std::uint32_t>(impl_->halt_reason) &
          static_cast<std::uint32_t>(HaltReason::UserDefined3)) == 0) {
         outer.Regs() = nested.Regs();

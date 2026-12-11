@@ -1,6 +1,7 @@
 #include "armbat/guest_signal.h"
 
 #include <signal.h>
+#include <cerrno>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -62,6 +63,36 @@ constexpr std::uint32_t kSaRestart = 0x10000000u;
 // SA_NODEFER: the handler runs with its own signal still deliverable. Without
 // it a device blocks the signal being handled for the lifetime of the handler.
 constexpr std::uint32_t kSaNodefer = 0x40000000u;
+// SA_ONSTACK: the handler runs on the thread's alternate signal stack. Go's
+// runtime installs every handler this way and checks where it landed.
+constexpr std::uint32_t kSaOnstack = 0x08000000u;
+constexpr std::uint32_t kSsOnstack = 1;
+constexpr std::uint32_t kSsDisable = 2;
+constexpr std::uint32_t kSsAutodisarm = 1u << 31;
+constexpr std::uint32_t kMinSigstksz = 2048;
+
+// The calling thread's alternate signal stack, as sigaltstack(2) keeps it per
+// thread. A guest thread is one host thread for its whole life, and both the
+// syscall and the delivery run on it.
+struct AltStack {
+    std::uint32_t sp = 0;
+    std::uint32_t size = 0;
+    bool enabled = false;
+};
+thread_local AltStack t_alt_stack;
+
+bool OnAltStack(std::uint32_t sp) {
+    const AltStack& alt = t_alt_stack;
+    return alt.enabled && sp > alt.sp && sp <= alt.sp + alt.size;
+}
+
+// The stack a handler with these flags starts on, or 0 for the interrupted one.
+std::uint32_t HandlerStackTop(std::uint32_t flags, std::uint32_t sp) {
+    if ((flags & kSaOnstack) == 0 || !t_alt_stack.enabled || OnAltStack(sp)) {
+        return 0;
+    }
+    return t_alt_stack.sp + t_alt_stack.size;
+}
 constexpr std::uint32_t kSigDfl = 0;
 constexpr std::uint32_t kSigIgn = 1;
 // si_code for a thread-directed signal sent with tkill; the guest's handlers
@@ -256,6 +287,38 @@ bool SendGuestSignal(std::uint32_t tid, int signal) {
     return ::syscall(__NR_tgkill, ::getpid(), static_cast<int>(tid), kWakeupSignal) == 0;
 }
 
+std::int32_t GuestSigaltstack(const std::uint32_t* new_stack, std::uint32_t* old_stack,
+                              std::uint32_t current_sp) {
+    AltStack& alt = t_alt_stack;
+    const bool on_stack = OnAltStack(current_sp);
+    if (old_stack != nullptr) {
+        old_stack[0] = alt.sp;
+        old_stack[1] = on_stack ? kSsOnstack : (alt.enabled ? 0 : kSsDisable);
+        old_stack[2] = alt.size;
+    }
+    if (new_stack == nullptr) {
+        return 0;
+    }
+    if (on_stack) {
+        return -EPERM;
+    }
+    const std::uint32_t flags = new_stack[1] & ~kSsAutodisarm;
+    if (flags == kSsDisable) {
+        alt = AltStack{};
+        return 0;
+    }
+    if (flags != 0 && flags != kSsOnstack) {
+        return -EINVAL;
+    }
+    if (new_stack[2] < kMinSigstksz) {
+        return -ENOMEM;
+    }
+    alt.sp = new_stack[0];
+    alt.size = new_stack[2];
+    alt.enabled = true;
+    return 0;
+}
+
 void DeliverGuestSignals(A32Machine& machine) {
     if (!g_ready.load(std::memory_order_acquire) || g_arena == nullptr) {
         return;
@@ -324,7 +387,8 @@ void DeliverGuestSignals(A32Machine& machine) {
             during |= 1ull << (signal - 1);
         }
         machine.SetBlockedSignals(during);
-        machine.CallNestedPreservingRegisters(action.handler, arguments);
+        machine.CallNestedPreservingRegisters(action.handler, arguments,
+                                              HandlerStackTop(action.flags, registers[13]));
         if (machine.TakeNestedEscape()) {
             // The handler left through siglongjmp: see DeliverGuestFault.
             ReleaseFrame(frame);
@@ -665,7 +729,8 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {
     }
     machine.SetBlockedSignals(during);
     active.push_back(interrupted[13]);
-    machine.CallNestedPreservingRegisters(action.handler, arguments);
+    machine.CallNestedPreservingRegisters(action.handler, arguments,
+                                          HandlerStackTop(action.flags, interrupted[13]));
     active.pop_back();
     if (machine.TakeNestedEscape()) {
         // siglongjmp put the mask it saved back itself, and the code it

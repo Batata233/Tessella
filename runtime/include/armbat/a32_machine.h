@@ -80,8 +80,12 @@ public:
     // Same, but the interrupted register file is left exactly as it was: a
     // signal handler returns to the code it interrupted instead of producing a
     // value the caller reads.
+    // A non-zero stack_top runs the call on that stack instead of below the
+    // interrupted sp: a handler installed with SA_ONSTACK on the thread's
+    // alternate signal stack.
     std::uint32_t CallNestedPreservingRegisters(std::uint32_t entry,
-                                                const std::vector<std::uint32_t>& args);
+                                                const std::vector<std::uint32_t>& args,
+                                                std::uint32_t stack_top = 0);
 
     // Called from the JIT's memory callbacks when the arena cannot serve an
     // access. The run then stops at the faulting instruction, and the fault is

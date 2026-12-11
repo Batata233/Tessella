@@ -264,10 +264,13 @@ bool BionicBoot::BuildStack(std::uint32_t top, const std::string& exec_path, std
     }
     emit(0);
 
+    auxv_.clear();
     auto emit_pair = [&](std::uint32_t key, std::uint32_t value) {
         WriteU32(arena_, p, key);
         WriteU32(arena_, p + 4, value);
         p += 8;
+        auxv_.push_back(key);
+        auxv_.push_back(value);
     };
     emit_pair(AtPhdr, phdr);
     emit_pair(AtPhnum, phnum);

@@ -1293,6 +1293,8 @@ struct GuestContainer::Impl {
         const std::string cpu_info_path = cache_dir + "/cpuinfo";
         const std::string proc_stat_path = cache_dir + "/proc-stat";
         const std::string cpu_topology_path = cache_dir + "/cpu-topology";
+        const std::string auxv_path = cache_dir + "/auxv";
+        const std::string own_auxv = "/proc/" + std::to_string(::getpid()) + "/auxv";
         if (!WriteTextFile(cpu_info_path, GuestCpuInfo(cores)) ||
             !WriteTextFile(proc_stat_path, GuestProcStat(cores)) ||
             !WriteTextFile(cpu_topology_path, "0-" + std::to_string(cores - 1) + "\n")) {
@@ -1344,7 +1346,8 @@ struct GuestContainer::Impl {
         // every path the guest names.
         const std::array<std::string, 2> lib_links{host_data_dir + "lib", data_alias + "lib"};
         kernel->SetPathMapper([this, host_data_dir, data_alias, lib_links, cache_dir,
-                               cpu_info_path, proc_stat_path, cpu_topology_path, guest_package,
+                               cpu_info_path, proc_stat_path, cpu_topology_path, auxv_path,
+                               own_auxv, guest_package,
                                guest_obb_root, guest_shared_root,
                                host_shared_dir](const std::string& path) -> std::string {
             // A library name resolved through the guest's class loader lands in
@@ -1388,6 +1391,9 @@ struct GuestContainer::Impl {
             // count from.
             if (path == "/proc/stat") {
                 return proc_stat_path;
+            }
+            if (path == "/proc/self/auxv" || path == "/proc/thread-self/auxv" || path == own_auxv) {
+                return auxv_path;
             }
             for (const std::string_view topology : {"/sys/devices/system/cpu/present",
                                                     "/sys/devices/system/cpu/possible",
@@ -1503,6 +1509,16 @@ struct GuestContainer::Impl {
         };
         if (!bionic->Boot(error)) {
             return false;
+        }
+        {
+            // The guest's own auxiliary vector, for /proc/self/auxv (see
+            // BionicBoot::Auxv).
+            const std::vector<std::uint32_t>& words = bionic->Auxv();
+            const std::string bytes(reinterpret_cast<const char*>(words.data()),
+                                    words.size() * sizeof(std::uint32_t));
+            if (!WriteTextFile(cache_dir + "/auxv", bytes)) {
+                ARMBAT_LOG_WARN("Armbat", "auxv: cannot write the guest's copy");
+            }
         }
         stamp("boot");
         // A real device tells the process's linker which SDK the application

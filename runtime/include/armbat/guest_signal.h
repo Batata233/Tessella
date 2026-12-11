@@ -47,6 +47,12 @@ bool GuestSignalsRestart(std::uint64_t deliverable);
 // called on that thread at a safe point: between JIT slices or on SVC entry.
 void DeliverGuestSignals(A32Machine& machine);
 
+// sigaltstack(2) for the calling guest thread. new_stack and old_stack are the
+// guest's stack_t words (ss_sp, ss_flags, ss_size) or null; current_sp is the
+// thread's sp, which decides SS_ONSTACK. Returns 0 or a negative errno.
+std::int32_t GuestSigaltstack(const std::uint32_t* new_stack, std::uint32_t* old_stack,
+                              std::uint32_t current_sp);
+
 // Reports a guest memory fault as the signal a device would raise, so the
 // guest's own handler decides what the fault means: Mono turns a read of a
 // near-null address into a NullReferenceException and rewrites the context so

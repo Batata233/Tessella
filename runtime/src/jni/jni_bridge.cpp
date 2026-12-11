@@ -670,6 +670,21 @@ bool SplitJavaSymbol(const std::string& symbol, std::vector<std::string>* segmen
                 i += 2;
                 continue;
             }
+            // "__" usually opens the mangled signature, but "__1", "__2" and
+            // "__0" cannot: no type descriptor starts with '_', ';' or a
+            // Unicode escape. There the first '_' separates segments and the
+            // second starts an escape -- gomobile's go.Universe._init exports
+            // Java_go_Universe__1init, which used to be read as a method
+            // "Universe" with signature "_init" and was never registered.
+            if (next == '_' && i + 2 < symbol.size() &&
+                (symbol[i + 2] == '1' || symbol[i + 2] == '2' || symbol[i + 2] == '0')) {
+                if (!current.empty()) {
+                    segments->push_back(current);
+                }
+                current.clear();
+                ++i;
+                continue;
+            }
             if (next == '_') {
                 // Overloaded method: the rest is the mangled signature.
                 if (!current.empty()) {
