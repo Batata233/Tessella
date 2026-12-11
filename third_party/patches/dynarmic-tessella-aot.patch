@@ -249,6 +249,108 @@ index ab7c5399..a5788e08 100644
      const u32 imm32 = imm8.ZeroExtend() << 2;
      const bool index = p;
      const bool add = u;
+diff --git a/src/dynarmic/frontend/A32/translate/translate_arm.cpp b/src/dynarmic/frontend/A32/translate/translate_arm.cpp
+index 24b5797d..f73dfbbb 100644
+--- a/src/dynarmic/frontend/A32/translate/translate_arm.cpp
++++ b/src/dynarmic/frontend/A32/translate/translate_arm.cpp
+@@ -19,6 +19,18 @@
+ 
+ namespace Dynarmic::A32 {
+ 
++namespace {
++// Tessella: a block ends after this many guest instructions even when the code
++// runs straight on. Huge straight-line functions (static initialisers that fill
++// tables with thousands of stores) otherwise become a single block whose values
++// stay live across hundreds of instructions; with A32GetSetElimination on, the
++// arm64 backend produced wrong code for such blocks (DCSS lost its stack pointer
++// in libmain's constructors, a different way on every run, because the register
++// allocator picks spill victims at random). A block split costs one linked
++// branch; ordinary code branches long before the limit.
++constexpr std::size_t kMaxBlockInstructions = 256;
++}  // namespace
++
+ IR::Block TranslateArm(LocationDescriptor descriptor, TranslateCallbacks* tcb, const TranslationOptions& options) {
+     const bool single_step = descriptor.SingleStepping();
+ 
+@@ -26,6 +38,7 @@ IR::Block TranslateArm(LocationDescriptor descriptor, TranslateCallbacks* tcb, c
+     TranslatorVisitor visitor{block, descriptor, options};
+ 
+     bool should_continue = true;
++    std::size_t block_instructions = 0;
+     do {
+         const u32 arm_pc = visitor.ir.current_location.PC();
+         u64 ticks_for_instruction = 1;
+@@ -62,7 +75,7 @@ IR::Block TranslateArm(LocationDescriptor descriptor, TranslateCallbacks* tcb, c
+ 
+         visitor.ir.current_location = visitor.ir.current_location.AdvancePC(4);
+         block.CycleCount() += ticks_for_instruction;
+-    } while (should_continue && CondCanContinue(visitor.cond_state, visitor.ir) && !single_step);
++    } while (should_continue && CondCanContinue(visitor.cond_state, visitor.ir) && !single_step && ++block_instructions < kMaxBlockInstructions);
+ 
+     if (visitor.cond_state == ConditionalState::Translating || visitor.cond_state == ConditionalState::Trailing || single_step) {
+         if (should_continue) {
+@@ -74,6 +87,10 @@ IR::Block TranslateArm(LocationDescriptor descriptor, TranslateCallbacks* tcb, c
+         }
+     }
+ 
++    if (!block.HasTerminal() && should_continue && block_instructions >= kMaxBlockInstructions) {
++        visitor.ir.SetTerm(IR::Term::LinkBlockFast{visitor.ir.current_location});
++    }
++
+     ASSERT_MSG(block.HasTerminal(), "Terminal has not been set");
+ 
+     block.SetEndLocation(visitor.ir.current_location);
+diff --git a/src/dynarmic/frontend/A32/translate/translate_thumb.cpp b/src/dynarmic/frontend/A32/translate/translate_thumb.cpp
+index d61d8ccb..24c867d1 100644
+--- a/src/dynarmic/frontend/A32/translate/translate_thumb.cpp
++++ b/src/dynarmic/frontend/A32/translate/translate_thumb.cpp
+@@ -23,6 +23,18 @@
+ #include "dynarmic/interface/A32/config.h"
+ 
+ namespace Dynarmic::A32 {
++
++namespace {
++// Tessella: a block ends after this many guest instructions even when the code
++// runs straight on. Huge straight-line functions (static initialisers that fill
++// tables with thousands of stores) otherwise become a single block whose values
++// stay live across hundreds of instructions; with A32GetSetElimination on, the
++// arm64 backend produced wrong code for such blocks (DCSS lost its stack pointer
++// in libmain's constructors, a different way on every run, because the register
++// allocator picks spill victims at random). A block split costs one linked
++// branch; ordinary code branches long before the limit.
++constexpr std::size_t kMaxBlockInstructions = 256;
++}  // namespace
+ namespace {
+ 
+ enum class ThumbInstSize {
+@@ -107,6 +119,7 @@ IR::Block TranslateThumb(LocationDescriptor descriptor, TranslateCallbacks* tcb,
+     TranslatorVisitor visitor{block, descriptor, options};
+ 
+     bool should_continue = true;
++    std::size_t block_instructions = 0;
+     do {
+         const u32 arm_pc = visitor.ir.current_location.PC();
+         u64 ticks_for_instruction = 1;
+@@ -161,7 +174,7 @@ IR::Block TranslateThumb(LocationDescriptor descriptor, TranslateCallbacks* tcb,
+ 
+         visitor.ir.current_location = visitor.ir.current_location.AdvancePC(static_cast<int>(visitor.current_instruction_size)).AdvanceIT();
+         block.CycleCount() += ticks_for_instruction;
+-    } while (should_continue && CondCanContinue(visitor.cond_state, visitor.ir) && !single_step);
++    } while (should_continue && CondCanContinue(visitor.cond_state, visitor.ir) && !single_step && ++block_instructions < kMaxBlockInstructions);
+ 
+     if (visitor.cond_state == ConditionalState::Translating || visitor.cond_state == ConditionalState::Trailing || single_step) {
+         if (should_continue) {
+@@ -173,6 +186,10 @@ IR::Block TranslateThumb(LocationDescriptor descriptor, TranslateCallbacks* tcb,
+         }
+     }
+ 
++    if (!block.HasTerminal() && should_continue && block_instructions >= kMaxBlockInstructions) {
++        visitor.ir.SetTerm(IR::Term::LinkBlockFast{visitor.ir.current_location});
++    }
++
+     ASSERT_MSG(block.HasTerminal(), "Terminal has not been set");
+ 
+     block.SetEndLocation(visitor.ir.current_location);
 diff --git a/src/dynarmic/interface/A32/a32.h b/src/dynarmic/interface/A32/a32.h
 index e1c5b40f..5cd00cac 100644
 --- a/src/dynarmic/interface/A32/a32.h

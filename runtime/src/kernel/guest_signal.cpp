@@ -683,9 +683,10 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {
     if (!logged) {
         logged = true;
         ARMBAT_LOG_INFO("Armbat",
-                        "fault: signal %u at 0x%08x taken by the guest, pc=%s lr=%s "
+                        "fault: signal %u at 0x%08x (%s) taken by the guest, pc=%s lr=%s "
                         "r0=0x%08x r1=0x%08x r2=0x%08x r3=0x%08x sp=0x%08x",
-                        signo, address, armbat::DescribeGuestAddress(interrupted[15]).c_str(),
+                        signo, address, armbat::DescribeGuestAddress(address).c_str(),
+                        armbat::DescribeGuestAddress(interrupted[15]).c_str(),
                         armbat::DescribeGuestAddress(interrupted[14]).c_str(), interrupted[0],
                         interrupted[1], interrupted[2], interrupted[3], interrupted[13]);
     }
