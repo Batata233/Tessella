@@ -3812,6 +3812,13 @@ class GuestLauncher(private val host: Activity) {
      * fails before its activity has started.
      */
     private fun guestApplication(prepared: Prepared, context: GuestContext): Application {
+        // ActivityThread makes the package's loader the context class loader
+        // of the thread that binds the application, and every thread the
+        // archive starts afterwards inherits it. Left at the container's
+        // loader, Thread.getContextClassLoader().getResourceAsStream() found
+        // nothing in the archive: Feudal Tactics read a null
+        // gameconfig.properties on its GL thread and died.
+        Thread.currentThread().contextClassLoader = prepared.loader
         val className = prepared.archiveInfo?.className
         val application = if (className.isNullOrEmpty()) {
             Application()
