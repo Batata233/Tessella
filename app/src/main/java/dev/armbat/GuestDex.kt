@@ -21,6 +21,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction31c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
@@ -33,6 +34,7 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.rewriter.MethodRewriter
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableTypeReference
@@ -83,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 33
+    private const val CACHE_VERSION = 39
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -138,6 +140,19 @@ object GuestDex {
     private const val DISPLAY_CLASS = "Landroid/view/Display;"
     private const val GUEST_DISPLAY = "Ldev/armbat/GuestDisplay;"
     private const val GUEST_ACTION_BAR = "Ldev/armbat/GuestActionBar;"
+    private const val GUEST_SPLASH = "Ldev/armbat/GuestSplash;"
+    private const val GUEST_BUILD = "Ldev/armbat/GuestBuild;"
+    private const val GUEST_SO_LOADER = "Ldev/armbat/GuestSoLoader;"
+    private const val SO_LOADER_CLASS = "Lcom/facebook/soloader/SoLoader;"
+    private const val SO_LOADER_PACKAGE = "Lcom/facebook/soloader/"
+    private val SO_LOADER_MARKERS = listOf("SoSource", "SoLoader")
+    private const val APPLICATION_INFO_CLASS = "Landroid/content/pm/ApplicationInfo;"
+    private const val BUILD_CLASS = "Landroid/os/Build;"
+    private const val PROCESS_CLASS = "Landroid/os/Process;"
+    private val BUILD_ABI_FIELDS = setOf(
+        "CPU_ABI", "CPU_ABI2", "SUPPORTED_ABIS", "SUPPORTED_32_BIT_ABIS", "SUPPORTED_64_BIT_ABIS",
+    )
+    private const val SPLASH_SCREEN_CLASS = "Landroid/window/SplashScreen;"
     private const val ACTION_BAR_CLASS = "Landroid/app/ActionBar;"
 
     private const val SSL_SOCKET_CLASS = "Ljavax/net/ssl/SSLSocket;"
@@ -228,6 +243,24 @@ object GuestDex {
      * file lock both rewrite the same archive and the one that publishes first
      * deletes the other's working directory.
      */
+    /**
+     * Opcodes for the dex version in the file's header ("dex\n0NN\0"), never
+     * below 035; the default when the header cannot be read.
+     */
+    private fun opcodesOf(file: File): Opcodes {
+        val header = ByteArray(8)
+        val read = runCatching {
+            java.io.FileInputStream(file).use { it.read(header) }
+        }.getOrDefault(0)
+        if (read == header.size && header[0] == 'd'.code.toByte() && header[3] == '\n'.code.toByte()) {
+            val version = String(header, 4, 3, Charsets.US_ASCII).toIntOrNull()
+            if (version != null && version >= 35) {
+                return runCatching { Opcodes.forDexVersion(version) }.getOrDefault(Opcodes.getDefault())
+            }
+        }
+        return Opcodes.getDefault()
+    }
+
     private fun <T> locked(root: File, block: () -> T): T {
         val monitor = locks.computeIfAbsent(root.absolutePath) { Any() }
         return synchronized(monitor) {
@@ -359,6 +392,10 @@ object GuestDex {
                     EGL14_CLASS,
                     GL_SURFACE_VIEW_CLASS,
                     ACTION_BAR_CLASS,
+                    SPLASH_SCREEN_CLASS,
+                    BUILD_CLASS,
+                    PROCESS_CLASS,
+                    SO_LOADER_CLASS,
                     ADS_SDK_CLASS,
                     PLAY_SERVICES_UTIL_CLASS,
                     PLAY_SERVICES_AVAILABILITY_CLASS,
@@ -376,11 +413,18 @@ object GuestDex {
             return
         }
         val dex: DexFile = try {
-            DexFileFactory.loadDexFile(file, Opcodes.getDefault())
+            // The file's own dex version, not dexlib2's default (API 20, dex 035):
+            // the rewritten file is written with the opcodes it was read with, and
+            // ART rejects invoke-direct/invoke-static on an interface -- private
+            // and static interface methods, every Kotlin/Compose build since
+            // Java 8 targets -- in a 035 file with IncompatibleClassChangeError
+            // ("Found interface DrawScope, but class was expected").
+            DexFileFactory.loadDexFile(file, opcodesOf(file))
         } catch (error: Exception) {
             ArmbatLog.w("Armbat", "dex ${file.name} not readable: $error")
             return
         }
+        val soLoaderClasses = soLoaderClasses(file, dex)
         val rewriter = DexRewriter(object : RewriterModule() {
             override fun getInstructionRewriter(rewriters: Rewriters): Rewriter<Instruction> {
                 // Track uninitialized DexClassLoader allocations by register.
@@ -460,6 +504,8 @@ object GuestDex {
                         displayRotation(instruction)?.let { return it }
                         defaultDisplay(instruction)?.let { return it }
                         actionBar(instruction)?.let { return it }
+                        splashTheme(instruction)?.let { return it }
+                        buildAbi(instruction)?.let { return it }
                         playServices(instruction)?.let { return it }
                         adNetwork(instruction)?.let { return it }
                         redirect(instruction)?.let { return it }
@@ -545,7 +591,7 @@ object GuestDex {
                                 )
                             }
                         }
-                        return fallback.rewrite(method)
+                        return fallback.rewrite(soLoader(method, soLoaderClasses))
                     }
                 }
             }
@@ -1226,6 +1272,136 @@ object GuestDex {
             "getDefaultDisplay",
             listOf("Ljava/lang/Object;"),
             DISPLAY_CLASS,
+        )
+        return asStatic(instruction, target)
+    }
+
+    /**
+     * Build's ABI fields and Process.is64Bit() answer for the guest's CPU, not
+     * the host's (see [GuestBuild]). A field read keeps its instruction and
+     * register and only names the container's field of the same type.
+     */
+    private fun buildAbi(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference ?: return null
+        if (reference is FieldReference) {
+            if (instruction.opcode != Opcode.SGET_OBJECT || instruction !is Instruction21c ||
+                reference.definingClass != BUILD_CLASS || reference.name !in BUILD_ABI_FIELDS
+            ) {
+                return null
+            }
+            return ImmutableInstruction21c(
+                Opcode.SGET_OBJECT,
+                instruction.registerA,
+                ImmutableFieldReference(GUEST_BUILD, reference.name, reference.type),
+            )
+        }
+        if (reference is MethodReference && reference.definingClass == PROCESS_CLASS &&
+            reference.name == "is64Bit" && reference.parameterTypes.isEmpty() &&
+            (instruction.opcode == Opcode.INVOKE_STATIC || instruction.opcode == Opcode.INVOKE_STATIC_RANGE)
+        ) {
+            return asStatic(instruction, ImmutableMethodReference(GUEST_BUILD, "is64Bit", emptyList(), "Z"))
+        }
+        return null
+    }
+
+    /**
+     * SoLoader's classes in this dex: its package, and -- because R8 moves
+     * classes out of it (bati's ApplicationSoSource became `gf`) -- every
+     * class that carries SoLoader's own strings. Empty for a dex that never
+     * names SoLoader, which costs one scan of the file and no walk.
+     */
+    private fun soLoaderClasses(file: File, dex: DexFile): Set<String> {
+        if (!GuestDexScan.containsAny(file, listOf(SO_LOADER_CLASS))) {
+            return emptySet()
+        }
+        val found = HashSet<String>()
+        for (type in dex.classes) {
+            if (type.type.startsWith(SO_LOADER_PACKAGE)) {
+                found += type.type
+                continue
+            }
+            val marked = type.methods.any { method ->
+                method.implementation?.instructions?.any { instruction ->
+                    val text = ((instruction as? ReferenceInstruction)?.reference as? StringReference)?.string
+                    text != null && SO_LOADER_MARKERS.any { it in text }
+                } == true
+            }
+            if (marked) {
+                found += type.type
+            }
+        }
+        return found
+    }
+
+    /**
+     * Inside SoLoader's own classes, Context.getApplicationInfo() and
+     * PackageManager.getApplicationInfo(String, int) answer through
+     * [GuestSoLoader], whose copy names the unpacked library directory. R8
+     * renames SoLoader's classes and methods but keeps the package, so the
+     * method is chosen by its class's package; the instruction keeps its size
+     * and registers, so nothing else in the method moves.
+     */
+    private fun soLoader(method: Method, classes: Set<String>): Method {
+        if (method.definingClass !in classes) {
+            return method
+        }
+        val implementation = method.implementation ?: return method
+        var changed = false
+        val instructions = implementation.instructions.map { instruction ->
+            val reference = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+            val target = when {
+                reference == null || reference.returnType != APPLICATION_INFO_CLASS ||
+                    reference.name != "getApplicationInfo" ||
+                    (instruction.opcode != Opcode.INVOKE_VIRTUAL && instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE) -> null
+                reference.definingClass == "Landroid/content/Context;" && reference.parameterTypes.isEmpty() ->
+                    ImmutableMethodReference(GUEST_SO_LOADER, "applicationInfo", listOf("Ljava/lang/Object;"), APPLICATION_INFO_CLASS)
+                reference.definingClass == "Landroid/content/pm/PackageManager;" &&
+                    reference.parameterTypes.map { it.toString() } == listOf("Ljava/lang/String;", "I") ->
+                    ImmutableMethodReference(
+                        GUEST_SO_LOADER,
+                        "applicationInfo",
+                        listOf("Ljava/lang/Object;", "Ljava/lang/String;", "I"),
+                        APPLICATION_INFO_CLASS,
+                    )
+                else -> null
+            }
+            target?.let { asStatic(instruction, it) }?.also { changed = true } ?: instruction
+        }
+        if (!changed) {
+            return method
+        }
+        return ImmutableMethod(
+            method.definingClass,
+            method.name,
+            method.parameters,
+            method.returnType,
+            method.accessFlags,
+            method.annotations,
+            method.hiddenApiRestrictions,
+            ImmutableMethodImplementation(
+                implementation.registerCount,
+                instructions,
+                implementation.tryBlocks,
+                implementation.debugItems,
+            ),
+        )
+    }
+
+    /** SplashScreen.setSplashScreenTheme(int) goes to [GuestSplash] (see there). */
+    private fun splashTheme(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass != SPLASH_SCREEN_CLASS ||
+            reference.name != "setSplashScreenTheme" ||
+            reference.parameterTypes.toList() != listOf("I")
+        ) {
+            return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_SPLASH,
+            "setSplashScreenTheme",
+            listOf("Ljava/lang/Object;", "I"),
+            "V",
         )
         return asStatic(instruction, target)
     }

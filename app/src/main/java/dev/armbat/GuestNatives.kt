@@ -262,7 +262,8 @@ internal object GuestNatives {
      * and guest code reads that file to decide which of its own processes it
      * runs in: an archive whose provider is declared in another process refuses
      * its own callers otherwise. The name is the one the archive's manifest
-     * declares, never the container's package.
+     * declares, never the container's package. The Java side's copy
+     * (Application.getProcessName) is written too.
      */
     external fun setProcessName(name: String): Boolean
 

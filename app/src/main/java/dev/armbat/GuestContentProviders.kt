@@ -66,6 +66,33 @@ class GuestContentProviders(
         }
     }
 
+    /**
+     * Installs every provider the manifest runs in [processName], the way the
+     * framework does when the process binds its application: after the
+     * Application's attachBaseContext and before its onCreate, highest
+     * initOrder first.
+     *
+     * Hosting only on demand left out every provider nobody queries:
+     * androidx.startup's InitializationProvider, which starts WorkManager,
+     * ProcessLifecycleOwner and EmojiCompat, and the init providers of
+     * Firebase and other SDKs. Phone Golf asked WorkManager for its instance
+     * and died with "WorkManager is not initialized properly". A provider that
+     * fails is reported and skipped, as [acquire] does.
+     */
+    fun installAll(processName: String) {
+        val pending = declarations.values
+            .distinctBy { it.name }
+            .filter { it.enabled && (it.processName ?: packageName) == processName }
+            .sortedByDescending { it.initOrder }
+        for (info in pending) {
+            val authority = info.authority?.split(';')?.firstOrNull { it.isNotEmpty() } ?: continue
+            acquire(authority)
+        }
+        if (pending.isNotEmpty()) {
+            ArmbatLog.i(TAG, "guest providers: ${pending.size} installed for $processName")
+        }
+    }
+
     /** Whether this transport belongs to a provider hosted here rather than to the system. */
     fun owns(transport: Any?): Boolean {
         if (transport == null) return false

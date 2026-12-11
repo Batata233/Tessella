@@ -1276,4 +1276,137 @@ final class GuestPackageManager extends PackageManager {
         base.verifyPendingInstall(arg0, arg1);
     }
 
+
+    // API 33 overloads with typed flags. The base class throws
+    // UnsupportedOperationException ("... not implemented in subclass") for each
+    // of them, and AndroidX calls them on 33+ -- ProfileInstaller's
+    // getPackageInfo(String, PackageInfoFlags) ended Phone Golf as soon as its
+    // startup provider ran. Each one answers through the int overload above,
+    // so the guest sees one package manager whichever form it uses.
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public PackageInfo getPackageInfo(String a0, PackageManager.PackageInfoFlags flags) throws android.content.pm.PackageManager.NameNotFoundException {
+        return getPackageInfo(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public PackageInfo getPackageInfo(android.content.pm.VersionedPackage a0, PackageManager.PackageInfoFlags flags) throws android.content.pm.PackageManager.NameNotFoundException {
+        return getPackageInfo(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public int[] getPackageGids(String a0, PackageManager.PackageInfoFlags flags) throws android.content.pm.PackageManager.NameNotFoundException {
+        return getPackageGids(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public int getPackageUid(String a0, PackageManager.PackageInfoFlags flags) throws android.content.pm.PackageManager.NameNotFoundException {
+        return getPackageUid(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public ApplicationInfo getApplicationInfo(String a0, PackageManager.ApplicationInfoFlags flags) throws android.content.pm.PackageManager.NameNotFoundException {
+        return getApplicationInfo(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public android.content.pm.ActivityInfo getActivityInfo(android.content.ComponentName a0, PackageManager.ComponentInfoFlags flags) throws android.content.pm.PackageManager.NameNotFoundException {
+        return getActivityInfo(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public android.content.pm.ActivityInfo getReceiverInfo(android.content.ComponentName a0, PackageManager.ComponentInfoFlags flags) throws android.content.pm.PackageManager.NameNotFoundException {
+        return getReceiverInfo(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public android.content.pm.ServiceInfo getServiceInfo(android.content.ComponentName a0, PackageManager.ComponentInfoFlags flags) throws android.content.pm.PackageManager.NameNotFoundException {
+        return getServiceInfo(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public android.content.pm.ProviderInfo getProviderInfo(android.content.ComponentName a0, PackageManager.ComponentInfoFlags flags) throws android.content.pm.PackageManager.NameNotFoundException {
+        return getProviderInfo(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public java.util.List<PackageInfo> getInstalledPackages(PackageManager.PackageInfoFlags flags) {
+        return getInstalledPackages((int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public java.util.List<PackageInfo> getPackagesHoldingPermissions(String[] a0, PackageManager.PackageInfoFlags flags) {
+        return getPackagesHoldingPermissions(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public java.util.List<ApplicationInfo> getInstalledApplications(PackageManager.ApplicationInfoFlags flags) {
+        return getInstalledApplications((int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public java.util.List<android.content.pm.SharedLibraryInfo> getSharedLibraries(PackageManager.PackageInfoFlags flags) {
+        return getSharedLibraries((int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public java.util.List<android.content.pm.ResolveInfo> queryIntentActivities(android.content.Intent a0, PackageManager.ResolveInfoFlags flags) {
+        return queryIntentActivities(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public java.util.List<android.content.pm.ResolveInfo> queryBroadcastReceivers(android.content.Intent a0, PackageManager.ResolveInfoFlags flags) {
+        return queryBroadcastReceivers(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public android.content.pm.ResolveInfo resolveService(android.content.Intent a0, PackageManager.ResolveInfoFlags flags) {
+        return resolveService(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public java.util.List<android.content.pm.ResolveInfo> queryIntentServices(android.content.Intent a0, PackageManager.ResolveInfoFlags flags) {
+        return queryIntentServices(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public java.util.List<android.content.pm.ResolveInfo> queryIntentContentProviders(android.content.Intent a0, PackageManager.ResolveInfoFlags flags) {
+        return queryIntentContentProviders(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public android.content.pm.ProviderInfo resolveContentProvider(String a0, PackageManager.ComponentInfoFlags flags) {
+        return resolveContentProvider(a0, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public java.util.List<android.content.pm.ProviderInfo> queryContentProviders(String a0, int a1, PackageManager.ComponentInfoFlags flags) {
+        return queryContentProviders(a0, a1, (int) flags.getValue());
+    }
+
+    @android.annotation.TargetApi(33)
+    @Override
+    public android.content.pm.ResolveInfo resolveActivity(android.content.Intent a0, PackageManager.ResolveInfoFlags flags) {
+        return resolveActivity(a0, (int) flags.getValue());
+    }
 }

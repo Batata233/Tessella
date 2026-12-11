@@ -1400,7 +1400,57 @@ Java_dev_armbat_GuestNatives_setProcessName(JNIEnv* env, jclass /*self*/, jstrin
     }
     const bool written = WriteProcessName(text);
     env->ReleaseStringUTFChars(name, text);
-    return written ? JNI_TRUE : JNI_FALSE;
+    // The Java side keeps its own copy: Application.getProcessName() and
+    // ActivityThread.currentProcessName() answer from the bind data, not from
+    // argv. Libraries compare it with the package to find the main process and
+    // name files after it -- Glance's DataStore wrote
+    // "...-dev.dfd.tessella.debug:guest.preferences_pb", and the shared
+    // storage refuses the ':'. The bind data is hidden API, so the write runs
+    // on a thread with no Java frame (see WriteTrustedField).
+    JavaVM* vm = nullptr;
+    bool bound = false;
+    if (env->GetJavaVM(&vm) == JNI_OK) {
+        jstring name_ref = static_cast<jstring>(env->NewGlobalRef(name));
+        std::thread worker([&] {
+            JNIEnv* worker_env = nullptr;
+            if (vm->AttachCurrentThreadAsDaemon(&worker_env, nullptr) != JNI_OK) {
+                return;
+            }
+            jclass thread_class = worker_env->FindClass("android/app/ActivityThread");
+            jmethodID current =
+                thread_class != nullptr
+                    ? worker_env->GetStaticMethodID(thread_class, "currentActivityThread",
+                                                    "()Landroid/app/ActivityThread;")
+                    : nullptr;
+            jobject activity_thread =
+                current != nullptr ? worker_env->CallStaticObjectMethod(thread_class, current)
+                                   : nullptr;
+            jfieldID bind_field =
+                activity_thread != nullptr
+                    ? worker_env->GetFieldID(thread_class, "mBoundApplication",
+                                             "Landroid/app/ActivityThread$AppBindData;")
+                    : nullptr;
+            jobject bind_data = bind_field != nullptr
+                                    ? worker_env->GetObjectField(activity_thread, bind_field)
+                                    : nullptr;
+            if (bind_data != nullptr) {
+                jclass bind_class = worker_env->GetObjectClass(bind_data);
+                jfieldID process_field =
+                    worker_env->GetFieldID(bind_class, "processName", "Ljava/lang/String;");
+                if (process_field != nullptr) {
+                    worker_env->SetObjectField(bind_data, process_field, name_ref);
+                    bound = worker_env->ExceptionCheck() == JNI_FALSE;
+                }
+            }
+            if (worker_env->ExceptionCheck()) {
+                worker_env->ExceptionClear();
+            }
+            vm->DetachCurrentThread();
+        });
+        worker.join();
+        env->DeleteGlobalRef(name_ref);
+    }
+    return written || bound ? JNI_TRUE : JNI_FALSE;
 }
 
 // The archive's own network switch. The guest's sockets are answered by this

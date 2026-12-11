@@ -268,6 +268,9 @@ class GuestLauncher(private val host: Activity) {
             GuestContentProviders(this, guestLoader, guestPackage, guestProviders)
         }
 
+        /** See GuestContentProviders.installAll. */
+        fun installProviders(processName: String) = guestContentProviders.installAll(processName)
+
         /**
          * The services the archive declares, hosted in this process (see
          * GuestServices).
@@ -1545,6 +1548,8 @@ class GuestLauncher(private val host: Activity) {
         val archiveInfo: android.content.pm.ApplicationInfo?,
         val providers: Array<android.content.pm.ProviderInfo>?,
         val processName: String?,
+        /** The process the manifest runs the application in: its package unless renamed. */
+        val mainProcess: String,
         val targetSdk: Int,
         val apkPath: String,
         val screenOrientation: Int,
@@ -1686,6 +1691,7 @@ class GuestLauncher(private val host: Activity) {
             archiveInfo = archiveInfo,
             providers = archivePackageInfo?.providers,
             processName = guestProcess,
+            mainProcess = mainProcess,
             targetSdk = targetSdk,
             apkPath = apkPath,
             screenOrientation = activity.screenOrientation,
@@ -1806,8 +1812,12 @@ class GuestLauncher(private val host: Activity) {
         // provider that serves only the archive's other process refuses the
         // archive's own main code. Embedded mode shares the launcher's process,
         // whose name is the library's, so only the standalone host renames.
-        val guestProcess = prepared.processName
-        if (guestProcess != null && host is GuestActivity) {
+        // Without a second process in the manifest the name is the archive's
+        // main one -- its package, as on a device. Libraries compare it with the
+        // package to decide they run in the main process and name files after
+        // it; ":guest" made them skip their setup or write names with ':'.
+        val guestProcess = prepared.processName ?: prepared.mainProcess
+        if (host is GuestActivity) {
             if (GuestNatives.setProcessName(guestProcess)) {
                 ArmbatLog.i(TAG, "guest process: $guestProcess")
             } else {
@@ -1875,6 +1885,7 @@ class GuestLauncher(private val host: Activity) {
             startGuest = { startGuestActivity(it, -1) },
         )
         GuestDisplay.setVirtual(measuredDisplay(screen.display.display))
+        GuestSoLoader.libraryDir = File(host.codeCacheDir.absolutePath + GUEST_LIBRARY_DIR)
         // The archive's own libraries are mapped here and not on the thread that
         // read the dex: mapping runs their initializers, and native code that
         // records the thread it was loaded on records the main thread on a
@@ -2172,6 +2183,15 @@ class GuestLauncher(private val host: Activity) {
      * trip -- AppCompat resolves the parent activity that way -- to a package
      * the container's manifest does not declare.
      */
+    /** The label attach() takes for the title: the activity's, else the application's. */
+    private fun archiveTitle(prepared: Prepared, archive: ActivityInfo): CharSequence {
+        fun label(res: Int, plain: CharSequence?): CharSequence? =
+            plain ?: if (res != 0) runCatching { prepared.resources.getText(res) }.getOrNull() else null
+        return label(archive.labelRes, archive.nonLocalizedLabel)
+            ?: archive.applicationInfo?.let { label(it.labelRes, it.nonLocalizedLabel) }
+            ?: prepared.packageName
+    }
+
     private fun hostedInfo(archive: ActivityInfo): ActivityInfo {
         val info = ActivityInfo()
         info.packageName = archive.packageName
@@ -2305,6 +2325,20 @@ class GuestLauncher(private val host: Activity) {
         field(activity, "mWindowManager", window.windowManager)
         field(activity, "mWindow", window)
         window.callback = activity
+        // Activity.attach makes the activity its window inflater's private
+        // factory. The inflater here is a clone of the container's, and a clone
+        // keeps the original's factory: the host activity's onCreateView then
+        // answered every <fragment> tag through the platform's own
+        // android.app.FragmentManager, which refuses an AndroidX fragment
+        // ("NavHostFragment that is not a Fragment" in Flang). FragmentActivity
+        // overrides onCreateView for exactly that tag.
+        privateFactory?.let { setter ->
+            runCatching { setter.invoke(window.layoutInflater, activity) }
+                .onFailure { ArmbatLog.w(TAG, "guest inflater factory not set: $it") }
+        }
+        // attach() also gives the activity its title, the label of the
+        // manifest entry; getTitle() answered null and xw4 called toString on it.
+        optional(activity, "mTitle", archiveTitle(prepared, archive))
         val attributes = window.attributes
         attributes.flags = attributes.flags or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -3890,6 +3924,9 @@ class GuestLauncher(private val host: Activity) {
         // The platform answers getApplicationContext() with the Application
         // from inside its own onCreate as well, so publish it before that call.
         context.guestApplication = application
+        // ActivityThread.handleBindApplication installs the process's providers
+        // here, between attach and onCreate (see GuestContentProviders.installAll).
+        context.installProviders(prepared.processName ?: prepared.mainProcess)
         application.onCreate()
         return application
     }
@@ -3975,6 +4012,15 @@ class GuestLauncher(private val host: Activity) {
          * preferences file it did not name itself. Null leaves the guest on the
          * container's directory.
          */
+        /** LayoutInflater.setPrivateFactory, hidden; see createHosted. */
+        val privateFactory: java.lang.reflect.Method? by lazy {
+            GuestNatives.platformMethod(
+                android.view.LayoutInflater::class.java,
+                "setPrivateFactory",
+                "(Landroid/view/LayoutInflater\$Factory2;)V",
+            )
+        }
+
         val preferencesByFile: java.lang.reflect.Method? by lazy {
             GuestNatives.platformMethod(
                 Context::class.java,
