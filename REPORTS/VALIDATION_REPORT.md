@@ -284,7 +284,7 @@ inteiro (12 jogos) também abre no modo estático; Pekka Kana 2 chega ao menu.
   - `Java_go_Universe__1init` (`__1` é escape, não assinatura) passou a ser registrado.
 
   Boxcars chega à tela de login/"Play Offline".
-- *(este commit)* Duas correções de ciclo de vida e de dados:
+- `da56a45`: Duas correções de ciclo de vida e de dados:
   - `stopSelf` de serviços hospedados funciona: o serviço recebe um
     `IActivityManager` do container e o `onDestroy` roda, o que vale para todo
     `IntentService`. O freeminer avisa o fim da extração no `onDestroy` e ficava em
