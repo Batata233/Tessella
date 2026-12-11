@@ -108,6 +108,33 @@ object ApkResources {
         resources
     }.getOrNull()
 
+    /**
+     * The archive's resources under [override] applied on top of [base]'s
+     * configuration, read through an AssetManager of their own as the framework
+     * does for every configuration context: re-configuring the AssetManager
+     * [base] reads through would change what [base] answers as well.
+     */
+    fun configured(base: Resources, path: String, override: Configuration): Resources? = runCatching {
+        val constructor = AssetManager::class.java.getDeclaredConstructor()
+        constructor.isAccessible = true
+        val assets = constructor.newInstance() as AssetManager
+        val addAssetPath = AssetManager::class.java
+            .getDeclaredMethod("addAssetPath", String::class.java)
+        addAssetPath.isAccessible = true
+        addAssetPath.invoke(assets, FRAMEWORK_RESOURCES)
+        if (addAssetPath.invoke(assets, path) as Int == 0) {
+            return@runCatching null
+        }
+        val metrics = DisplayMetrics().apply { setTo(base.displayMetrics) }
+        val configuration = Configuration(base.configuration).apply { updateFrom(override) }
+        @Suppress("DEPRECATION")
+        val resources = Resources(assets, metrics, configuration)
+        // Same write-back as in of(): the constructor replaces the virtual size.
+        resources.displayMetrics.widthPixels = base.displayMetrics.widthPixels
+        resources.displayMetrics.heightPixels = base.displayMetrics.heightPixels
+        resources
+    }.getOrNull()
+
     /** The virtual screen a guest draws into, in its own pixels and density. */
     data class Screen(val width: Int, val height: Int, val densityDpi: Int)
 

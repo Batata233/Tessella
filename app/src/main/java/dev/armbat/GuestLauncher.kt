@@ -172,6 +172,16 @@ class GuestLauncher(private val host: Activity) {
         }
     }
 
+    /** A configuration context of a guest: the guest context with other resources. */
+    private class ConfiguredGuestContext(
+        base: Context,
+        private val configured: Resources,
+    ) : ContextWrapper(base) {
+        override fun getResources(): Resources = configured
+
+        override fun getAssets(): android.content.res.AssetManager = configured.assets
+    }
+
     private class GuestContext(
         base: Context,
         private val guestResources: Resources,
@@ -436,6 +446,26 @@ class GuestLauncher(private val host: Activity) {
         override fun getDisplay(): Display = baseContext.display
 
         override fun getResources(): Resources = guestResources
+
+        /**
+         * AppCompat -- and any activity that calls applyOverrideConfiguration --
+         * reads its resources from base.createConfigurationContext(config). The
+         * platform builds that context from the container's package, so the
+         * activity's getResources() and getAssets() became the container's:
+         * Dungeon Crawl asked its AssetManager for dat/defaults/... and found
+         * only the container's own assets, and aborted. The answer keeps this
+         * context's behaviour and swaps in the archive's resources under the
+         * requested configuration.
+         */
+        override fun createConfigurationContext(overrideConfiguration: Configuration): Context {
+            val merged = Configuration(guestResources.configuration).apply { updateFrom(overrideConfiguration) }
+            val resources = if (merged == guestResources.configuration) {
+                guestResources
+            } else {
+                ApkResources.configured(guestResources, guestApkPath, overrideConfiguration) ?: guestResources
+            }
+            return ConfiguredGuestContext(this, resources)
+        }
 
         /**
          * The application context of a guest has to resolve the archive's
