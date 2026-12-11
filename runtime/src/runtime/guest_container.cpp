@@ -477,6 +477,16 @@ struct GuestContainer::Impl {
                 child = std::make_shared<A32Machine>(arena, config);
             }
             child->SetTickBudget(kUnlimitedTicks);
+            // Tessella: a new thread starts with its creator's signal mask, as on
+            // Linux. bionic's timer_create() blocks SIGRTMIN around
+            // pthread_create() so its helper thread is born with it blocked and
+            // takes it with sigtimedwait(); a thread born with nothing blocked
+            // had the signal acted on instead.
+            if (A32Machine* const creator = CurrentGuestMachine()) {
+                child->SetBlockedSignals(creator->BlockedSignals());
+            } else {
+                child->SetBlockedSignals(0);
+            }
             child->CopySvcHandlersFrom(*machine);
             child->CopySafePointHandlerFrom(*machine);
             child->SetReturnTrap(machine->ReturnTrap());

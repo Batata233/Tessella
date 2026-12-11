@@ -1414,6 +1414,40 @@ void A32Machine::WaitForSignal(std::uint32_t ticket) {
     }
 }
 
+bool A32Machine::WaitForSignalUntil(std::uint32_t ticket, std::uint64_t deadline_ns) {
+    for (;;) {
+        const std::uint32_t current = impl_->signal_ticket.load(std::memory_order_acquire);
+        if (current != ticket) {
+            return true;
+        }
+        timespec now{};
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        const std::uint64_t now_ns = static_cast<std::uint64_t>(now.tv_sec) * 1000000000ull +
+                                     static_cast<std::uint64_t>(now.tv_nsec);
+        if (now_ns >= deadline_ns) {
+            return false;
+        }
+        const std::uint64_t left = deadline_ns - now_ns;
+        timespec relative{};
+        relative.tv_sec = static_cast<time_t>(left / 1000000000ull);
+        relative.tv_nsec = static_cast<long>(left % 1000000000ull);
+        ::syscall(SYS_futex, &impl_->signal_ticket, FUTEX_WAIT, current, &relative, nullptr, 0);
+    }
+}
+
+std::uint32_t A32Machine::TakePendingSignalIn(std::uint64_t set) {
+    std::uint64_t mask = impl_->pending_signals.load(std::memory_order_acquire);
+    while ((mask & set) != 0) {
+        const std::uint32_t signal = static_cast<std::uint32_t>(__builtin_ctzll(mask & set)) + 1;
+        if (impl_->pending_signals.compare_exchange_weak(mask, mask & ~(1ull << (signal - 1)),
+                                                         std::memory_order_acq_rel,
+                                                         std::memory_order_acquire)) {
+            return signal;
+        }
+    }
+    return 0;
+}
+
 std::uint32_t A32Machine::TakePendingSignal() {
     const std::uint64_t blocked = impl_->blocked_signals.load(std::memory_order_acquire);
     std::uint64_t mask = impl_->pending_signals.load(std::memory_order_acquire);

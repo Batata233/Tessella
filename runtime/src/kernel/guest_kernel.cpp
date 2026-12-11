@@ -246,7 +246,13 @@ enum SyscallNumber : std::uint32_t {
     kSysRtSigreturn = 173,
     kSysRtSigaction = 174,
     kSysRtSigprocmask = 175,
+    kSysRtSigtimedwait = 177,
     kSysRtSigsuspend = 179,
+    kSysTimerCreate = 257,
+    kSysTimerSettime = 258,
+    kSysTimerGettime = 259,
+    kSysTimerGetoverrun = 260,
+    kSysTimerDelete = 261,
     kSysPread64 = 180,
     kSysPwrite64 = 181,
     kSysGetcwd = 183,
@@ -3473,6 +3479,135 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         return -EINTR;
     }
 
+    case kSysRtSigtimedwait: {
+        // Tessella: takes a queued signal of the set, blocked or not -- the
+        // usual way to wait for one is to block it and then wait here.
+        A32Machine& waiter = CallingMachine(machine_);
+        const std::uint32_t size = std::min<std::uint32_t>(args[3], sizeof(std::uint64_t));
+        std::uint64_t set = 0;
+        if (args[0] == 0 || size == 0 || !arena_.IsMapped(args[0], size)) {
+            return -EFAULT;
+        }
+        std::memcpy(&set, arena_.Ptr(args[0]), size);
+        bool timed = false;
+        std::uint64_t deadline = 0;
+        if (args[2] != 0) {
+            if (!arena_.IsMapped(args[2], 8)) {
+                return -EFAULT;
+            }
+            std::int32_t spec[2] = {};
+            std::memcpy(spec, arena_.Ptr(args[2]), sizeof(spec));
+            if (spec[0] < 0 || spec[1] < 0 || spec[1] >= 1000000000) {
+                return -EINVAL;
+            }
+            timespec now{};
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            deadline = static_cast<std::uint64_t>(now.tv_sec) * 1000000000ull +
+                       static_cast<std::uint64_t>(now.tv_nsec) +
+                       static_cast<std::uint64_t>(spec[0]) * 1000000000ull +
+                       static_cast<std::uint64_t>(spec[1]);
+            timed = true;
+        }
+        for (;;) {
+            const std::uint32_t ticket = waiter.SignalTicket();
+            const std::uint32_t signal = waiter.TakePendingSignalIn(set);
+            if (signal != 0) {
+                int code = 0;
+                std::uint32_t value = 0;
+                TakeGuestSignalInfo(static_cast<std::uint32_t>(::gettid()),
+                                    static_cast<int>(signal), &code, &value);
+                if (args[1] != 0 && arena_.IsMapped(args[1], 128)) {
+                    std::uint32_t info[32] = {};
+                    info[0] = signal;
+                    info[2] = static_cast<std::uint32_t>(code);
+                    if (code == -2) {  // SI_TIMER: si_tid, si_overrun, si_sigval
+                        info[5] = value;
+                    } else {  // SI_TKILL: si_pid, si_uid
+                        info[3] = static_cast<std::uint32_t>(::getpid());
+                        info[4] = static_cast<std::uint32_t>(::getuid());
+                    }
+                    std::memcpy(arena_.Ptr(args[1]), info, sizeof(info));
+                }
+                return static_cast<std::int32_t>(signal);
+            }
+            if (waiter.HasPendingSignal()) {
+                // Another signal the thread does not block: its handler runs and
+                // the wait ends with EINTR, as on Linux.
+                DeliverGuestSignals(waiter);
+                return -EINTR;
+            }
+            if (timed) {
+                if (!waiter.WaitForSignalUntil(ticket, deadline)) {
+                    return -EAGAIN;
+                }
+            } else {
+                waiter.WaitForSignal(ticket);
+            }
+        }
+    }
+
+    case kSysTimerCreate: {
+        // sigevent on ARM32: sigval, signo, notify, then the union whose first
+        // word is the thread id of SIGEV_THREAD_ID.
+        std::uint32_t event[4] = {};
+        const bool has_event = args[1] != 0;
+        if (has_event) {
+            if (!arena_.IsMapped(args[1], sizeof(event))) {
+                return -EFAULT;
+            }
+            std::memcpy(event, arena_.Ptr(args[1]), sizeof(event));
+        }
+        if (args[2] == 0 || !arena_.IsMapped(args[2], 4)) {
+            return -EFAULT;
+        }
+        const std::int32_t id = GuestTimerCreate(
+            static_cast<int>(args[0]), has_event, event[0], static_cast<int>(event[1]),
+            static_cast<int>(event[2]), event[3], static_cast<std::uint32_t>(::gettid()));
+        if (id < 0) {
+            return id;
+        }
+        std::memcpy(arena_.Ptr(args[2]), &id, sizeof(id));
+        return 0;
+    }
+
+    case kSysTimerSettime: {
+        std::int32_t spec[4] = {};
+        if (args[2] == 0 || !arena_.IsMapped(args[2], sizeof(spec))) {
+            return -EFAULT;
+        }
+        std::memcpy(spec, arena_.Ptr(args[2]), sizeof(spec));
+        std::int32_t old_spec[4] = {};
+        const bool want_old = args[3] != 0;
+        if (want_old && !arena_.IsMapped(args[3], sizeof(old_spec))) {
+            return -EFAULT;
+        }
+        const std::int32_t result = GuestTimerSet(static_cast<std::int32_t>(args[0]),
+                                                  static_cast<int>(args[1]), spec, old_spec,
+                                                  want_old);
+        if (result == 0 && want_old) {
+            std::memcpy(arena_.Ptr(args[3]), old_spec, sizeof(old_spec));
+        }
+        return result;
+    }
+
+    case kSysTimerGettime: {
+        std::int32_t spec[4] = {};
+        if (args[1] == 0 || !arena_.IsMapped(args[1], sizeof(spec))) {
+            return -EFAULT;
+        }
+        const std::int32_t result = GuestTimerGet(static_cast<std::int32_t>(args[0]), spec);
+        if (result == 0) {
+            std::memcpy(arena_.Ptr(args[1]), spec, sizeof(spec));
+        }
+        return result;
+    }
+
+    case kSysTimerGetoverrun:
+        return 0;
+
+    case kSysTimerDelete:
+        return GuestTimerDelete(static_cast<std::int32_t>(args[0]));
+
     case kSysRtSigreturn:
         return 0;
 
@@ -3959,6 +4094,14 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         // and the archive keeps running on a runtime that no longer exists: it
         // renders, answers nothing and never finishes the load that was in
         // flight.
+        // Tessella: a signal the target blocks is not acted on, whatever its
+        // default: it waits in the queue for sigwait() or an unblock. bionic's
+        // timer_create() stops its helper thread exactly that way (SIGRTMIN,
+        // blocked there, taken with sigtimedwait); ending the process on it
+        // closed GZDoom as soon as its FPS limiter was set up.
+        if (GuestThreadBlocks(target, signal)) {
+            return SendGuestSignal(target, signal) ? 0 : -ESRCH;
+        }
         if (!DefaultActionEndsProcess(signal)) {
             return 0;
         }

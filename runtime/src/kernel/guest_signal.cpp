@@ -5,7 +5,13 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <ctime>
+#include <map>
+#include <thread>
+#include <utility>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -281,7 +287,14 @@ void DeliverGuestSignals(A32Machine& machine) {
         // siginfo_t on ARM32: int si_signo, si_errno, si_code, then the union.
         std::uint32_t info[32] = {};
         info[0] = signal;
-        info[2] = kSiTkill;
+        int code = 0;
+        std::uint32_t value = 0;
+        TakeGuestSignalInfo(static_cast<std::uint32_t>(::gettid()), static_cast<int>(signal),
+                            &code, &value);
+        info[2] = static_cast<std::uint32_t>(code);
+        if (code == -2) {  // SI_TIMER
+            info[5] = value;  // _timer: si_tid, si_overrun, si_sigval
+        }
         std::memcpy(g_arena->Ptr(frame), info, sizeof(info));
         // The handler gets the context the thread was interrupted with. It used
         // to be zeroed: a handler that only read si_signo was fine, and a
@@ -347,6 +360,222 @@ bool GuestTakesSignal(int signal) {
     const std::uint32_t begin = g_reporter_begin.load(std::memory_order_relaxed);
     const std::uint32_t end = g_reporter_end.load(std::memory_order_relaxed);
     return !(handler >= begin && handler < end);
+}
+
+namespace {
+std::mutex g_info_mutex;
+std::map<std::pair<std::uint32_t, int>, std::pair<int, std::uint32_t>> g_info;
+}  // namespace
+
+bool GuestThreadBlocks(std::uint32_t tid, int signal) {
+    if (signal <= 0 || signal >= 65) {
+        return false;
+    }
+    A32Machine* const machine = FindLiveGuestThread(BorrowingThreadForLender(tid));
+    return machine != nullptr && (machine->BlockedSignals() & (1ull << (signal - 1))) != 0;
+}
+
+bool SendGuestSignalInfo(std::uint32_t tid, int signal, int code, std::uint32_t value) {
+    {
+        const std::lock_guard lock(g_info_mutex);
+        g_info[{BorrowingThreadForLender(tid), signal}] = {code, value};
+    }
+    return SendGuestSignal(tid, signal);
+}
+
+void TakeGuestSignalInfo(std::uint32_t tid, int signal, int* code, std::uint32_t* value) {
+    *code = static_cast<int>(kSiTkill);
+    *value = 0;
+    const std::lock_guard lock(g_info_mutex);
+    const auto found = g_info.find({tid, signal});
+    if (found != g_info.end()) {
+        *code = found->second.first;
+        *value = found->second.second;
+        g_info.erase(found);
+    }
+}
+
+namespace {
+
+constexpr int kSigevSignal = 0;
+constexpr int kSigevNone = 1;
+constexpr int kSigevThreadId = 4;
+constexpr int kSiTimer = -2;
+constexpr int kTimerAbstime = 1;
+constexpr int kSigalrm = 14;
+
+using TimerClock = std::chrono::steady_clock;
+
+struct GuestTimer {
+    int clock = CLOCK_MONOTONIC;
+    int notify = kSigevSignal;
+    int signo = kSigalrm;
+    std::uint32_t tid = 0;
+    std::uint32_t value = 0;
+    bool armed = false;
+    TimerClock::time_point next{};
+    std::chrono::nanoseconds interval{0};
+};
+
+std::mutex g_timer_mutex;
+std::condition_variable g_timer_wake;
+std::map<std::int32_t, GuestTimer> g_timers;
+std::int32_t g_next_timer = 0;
+bool g_timer_service = false;
+
+struct Fire {
+    std::uint32_t tid;
+    int signo;
+    std::uint32_t value;
+};
+
+void TimerService() {
+    std::unique_lock lock(g_timer_mutex);
+    for (;;) {
+        const auto now = TimerClock::now();
+        std::vector<Fire> fired;
+        auto earliest = TimerClock::time_point::max();
+        for (auto& [id, timer] : g_timers) {
+            if (!timer.armed) {
+                continue;
+            }
+            if (timer.next <= now) {
+                if (timer.notify != kSigevNone) {
+                    fired.push_back({timer.tid, timer.signo, timer.value});
+                }
+                if (timer.interval.count() > 0) {
+                    // Expirations missed while nobody looked are one signal, as
+                    // on Linux (the rest is the overrun count).
+                    while (timer.next <= now) {
+                        timer.next += timer.interval;
+                    }
+                } else {
+                    timer.armed = false;
+                }
+            }
+            if (timer.armed && timer.next < earliest) {
+                earliest = timer.next;
+            }
+        }
+        if (!fired.empty()) {
+            lock.unlock();
+            for (const Fire& fire : fired) {
+                SendGuestSignalInfo(fire.tid, fire.signo, kSiTimer, fire.value);
+            }
+            lock.lock();
+            continue;
+        }
+        if (earliest == TimerClock::time_point::max()) {
+            g_timer_wake.wait(lock);
+        } else {
+            g_timer_wake.wait_until(lock, earliest);
+        }
+    }
+}
+
+std::chrono::nanoseconds SpecPart(const std::int32_t* part) {
+    return std::chrono::seconds(part[0]) + std::chrono::nanoseconds(part[1]);
+}
+
+}  // namespace
+
+std::int32_t GuestTimerCreate(int clock, bool has_event, std::uint32_t value, int signo,
+                              int notify, std::uint32_t tid, std::uint32_t creator) {
+    GuestTimer timer;
+    timer.clock = clock;
+    if (has_event) {
+        if (notify != kSigevSignal && notify != kSigevNone && notify != kSigevThreadId) {
+            return -EINVAL;
+        }
+        if (notify != kSigevNone && (signo <= 0 || signo >= 65)) {
+            return -EINVAL;
+        }
+        timer.notify = notify;
+        timer.signo = signo;
+        timer.value = value;
+        timer.tid = notify == kSigevThreadId ? tid : creator;
+    } else {
+        timer.tid = creator;
+    }
+    const std::lock_guard lock(g_timer_mutex);
+    if (!g_timer_service) {
+        g_timer_service = true;
+        std::thread(TimerService).detach();
+    }
+    const std::int32_t id = g_next_timer++;
+    if (!has_event) {
+        timer.value = static_cast<std::uint32_t>(id);
+    }
+    g_timers[id] = timer;
+    return id;
+}
+
+std::int32_t GuestTimerGet(std::int32_t id, std::int32_t spec[4]) {
+    const std::lock_guard lock(g_timer_mutex);
+    const auto found = g_timers.find(id);
+    if (found == g_timers.end()) {
+        return -EINVAL;
+    }
+    const GuestTimer& timer = found->second;
+    std::chrono::nanoseconds left{0};
+    if (timer.armed) {
+        left = std::max(std::chrono::nanoseconds(0),
+                        std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            timer.next - TimerClock::now()));
+    }
+    spec[0] = static_cast<std::int32_t>(timer.interval.count() / 1000000000);
+    spec[1] = static_cast<std::int32_t>(timer.interval.count() % 1000000000);
+    spec[2] = static_cast<std::int32_t>(left.count() / 1000000000);
+    spec[3] = static_cast<std::int32_t>(left.count() % 1000000000);
+    return 0;
+}
+
+std::int32_t GuestTimerSet(std::int32_t id, int flags, const std::int32_t spec[4],
+                           std::int32_t old_spec[4], bool want_old) {
+    if (want_old) {
+        const std::int32_t got = GuestTimerGet(id, old_spec);
+        if (got != 0) {
+            return got;
+        }
+    }
+    if (spec[1] < 0 || spec[1] >= 1000000000 || spec[3] < 0 || spec[3] >= 1000000000) {
+        return -EINVAL;
+    }
+    const std::lock_guard lock(g_timer_mutex);
+    const auto found = g_timers.find(id);
+    if (found == g_timers.end()) {
+        return -EINVAL;
+    }
+    GuestTimer& timer = found->second;
+    timer.interval = SpecPart(spec);
+    const std::chrono::nanoseconds value = SpecPart(spec + 2);
+    if (value.count() == 0) {
+        timer.armed = false;
+    } else {
+        std::chrono::nanoseconds relative = value;
+        if ((flags & kTimerAbstime) != 0) {
+            timespec now{};
+            clock_gettime(timer.clock, &now);
+            relative = value - (std::chrono::seconds(now.tv_sec) +
+                                std::chrono::nanoseconds(now.tv_nsec));
+            if (relative.count() < 0) {
+                relative = std::chrono::nanoseconds(0);
+            }
+        }
+        timer.next = TimerClock::now() + relative;
+        timer.armed = true;
+    }
+    g_timer_wake.notify_all();
+    return 0;
+}
+
+std::int32_t GuestTimerDelete(std::int32_t id) {
+    const std::lock_guard lock(g_timer_mutex);
+    if (g_timers.erase(id) == 0) {
+        return -EINVAL;
+    }
+    g_timer_wake.notify_all();
+    return 0;
 }
 
 bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {

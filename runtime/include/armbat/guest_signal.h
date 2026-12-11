@@ -67,6 +67,27 @@ bool GuestTakesSignal(int signal);
 // for every fatal signal at boot.
 void SetGuestCrashReporterRange(std::uint32_t begin, std::uint32_t end);
 
+// Tessella: whether the live guest thread `tid` blocks `signal`. A blocked
+// signal is not acted on, whatever its default action: it stays queued until
+// the thread unblocks it or takes it with sigwait().
+bool GuestThreadBlocks(std::uint32_t tid, int signal);
+
+// Tessella: the si_code (and sigval) a queued signal carries, for the readers
+// that look at it: bionic's timer thread tells SI_TIMER (call the callback)
+// from SI_TKILL (exit). A signal queued without one reads as SI_TKILL.
+bool SendGuestSignalInfo(std::uint32_t tid, int signal, int code, std::uint32_t value);
+void TakeGuestSignalInfo(std::uint32_t tid, int signal, int* code, std::uint32_t* value);
+
+// Tessella: POSIX timers (timer_create and family). The kernel's timers would
+// signal host threads; these queue the guest signal on the guest thread the
+// sigevent names, from one service thread. Each returns what the syscall does.
+std::int32_t GuestTimerCreate(int clock, bool has_event, std::uint32_t value, int signo,
+                              int notify, std::uint32_t tid, std::uint32_t creator);
+std::int32_t GuestTimerSet(std::int32_t id, int flags, const std::int32_t spec[4],
+                           std::int32_t old_spec[4], bool want_old);
+std::int32_t GuestTimerGet(std::int32_t id, std::int32_t spec[4]);
+std::int32_t GuestTimerDelete(std::int32_t id);
+
 // Queues `signal` on the guest thread `tid` and interrupts it. `tid` is a host
 // thread id, which is what the guest's clone() returned. Returns false when no
 // such thread is alive.
