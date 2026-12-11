@@ -213,6 +213,12 @@ Extras de depuração para repetir esses testes (só no build debug, junto de
 - `7e74468`: limite de índices lido do trecho usado pelo desenho (element buffer
   compartilhado do Irrlicht descartava os lotes de texto do Luanti).
 
+Gameloft enviados em pacote de terceiros: o GGHM agora mostra conteúdo. O Batman
+(KRAS) desenha o logo e depois só preto, por decisão do próprio jogo: o pacote traz
+uma classe injetada (`android.support.v4.os.UnityPlayerup`) que busca JSON na rede e
+recebe HTML. Não é falha de renderização do container, e esse código injetado não foi
+alterado. O ASHM fica com as threads esperando, sem falha.
+
 Regressão depois dessas mudanças: STK, Mindustry, Wesnoth, HyperRogue, Ravensword,
 Avengers, Iron Man 3, MC4, OpenTTD, Freedoom e Luanti abrem como antes.
 
