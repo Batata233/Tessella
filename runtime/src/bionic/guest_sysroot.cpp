@@ -24,6 +24,9 @@
 #include "shim_libglesv2.h"
 #include "shim_libglesv3.h"
 #include "shim_libjnigraphics.h"
+#include "shim_libmediandk.h"
+#include "shim_libcamera2ndk.h"
+#include "shim_libvulkan.h"
 #include "shim_liblog.h"
 #include "shim_libopensles.h"
 #include "shim_libtsec_wrapper.h"
@@ -78,6 +81,16 @@ const Image kImages[] = {
      shims::kJnigraphicsSize},
     {"liblog.so", "/system/lib/liblog.so", shims::kLogImage, shims::kLogSize},
     {"libOpenSLES.so", "/system/lib/libOpenSLES.so", shims::kOpenslesImage, shims::kOpenslesSize},
+    // Media and camera answer through the same traps. Nothing behind them
+    // decodes or captures yet: the HLE reports each call as unavailable, the
+    // way a device without the codec or the camera would.
+    {"libmediandk.so", "/system/lib/libmediandk.so", shims::kMediandkImage,
+     shims::kMediandkSize},
+    {"libcamera2ndk.so", "/system/lib/libcamera2ndk.so", shims::kCamera2ndkImage,
+     shims::kCamera2ndkSize},
+    // No Vulkan here: the loader answers that no driver is present, so an
+    // engine takes its GLES path instead of waiting on the device's own loader.
+    {"libvulkan.so", "/system/lib/libvulkan.so", shims::kVulkanImage, shims::kVulkanSize},
     // The runtime image is where a native library finds the JavaVM. ART devices
     // carry libart.so and Dalvik ones libdvm.so; the container answers both
     // names with the guest's own VM, so a game that opens either gets a VM that

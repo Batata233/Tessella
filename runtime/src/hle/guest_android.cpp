@@ -2633,6 +2633,9 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
     // Sensors run on the host's own implementation, behind a pump thread; see
     // guest_sensors.cpp.
     RegisterSensorFunctions(registry);
+
+    // Media and camera answer "unavailable"; see guest_media.cpp.
+    RegisterMediaFunctions(registry);
 }
 
 }  // namespace armbat

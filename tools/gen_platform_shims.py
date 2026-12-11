@@ -66,6 +66,14 @@ DEFAULT_LIBRARIES = [
     "libjnigraphics",
     "liblog",
     "libOpenSLES",
+    # Media and camera: an engine (Godot 4) lists both in DT_NEEDED for its
+    # video and camera servers. Without a shim the name resolved to the
+    # device's own 32-bit library, which pulls in the i18n APEX's ICU and
+    # binder, and the engine's library failed to load at all.
+    "libmediandk",
+    "libcamera2ndk",
+    # Probed by engines before they choose a renderer; answers "no driver".
+    "libvulkan",
 ]
 
 # The runtime image does not exist in the NDK stubs, but it is the platform's

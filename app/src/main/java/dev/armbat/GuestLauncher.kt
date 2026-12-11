@@ -1583,6 +1583,7 @@ class GuestLauncher(private val host: Activity) {
         } else {
             null
         }
+        GuestPackageManager.emulatedGraphics = !native.host
         val loader = GuestClassLoader(
             dexFiles.joinToString(File.pathSeparator) { it.absolutePath },
             host.codeCacheDir.absolutePath,

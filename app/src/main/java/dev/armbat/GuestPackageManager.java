@@ -989,7 +989,17 @@ final class GuestPackageManager extends PackageManager {
 
     @Override
     public android.content.pm.FeatureInfo[] getSystemAvailableFeatures() {
-        return base.getSystemAvailableFeatures();
+        android.content.pm.FeatureInfo[] all = base.getSystemAvailableFeatures();
+        if (all == null || !emulatedGraphics) {
+            return all;
+        }
+        java.util.ArrayList<android.content.pm.FeatureInfo> kept = new java.util.ArrayList<>();
+        for (android.content.pm.FeatureInfo feature : all) {
+            if (!hiddenFeature(feature.name)) {
+                kept.add(feature);
+            }
+        }
+        return kept.toArray(new android.content.pm.FeatureInfo[0]);
     }
 
     @Override
@@ -1022,14 +1032,29 @@ final class GuestPackageManager extends PackageManager {
         return base.getXml(arg0, arg1, arg2);
     }
 
+    /**
+     * Whether the archive runs in the emulated world, where the only graphics
+     * API is GLES: the guest's libvulkan answers that no driver is present.
+     * The device's Vulkan features have to agree with it. Godot 4 picks its
+     * Java render view from these flags and its renderer from the loader, and
+     * with the two disagreeing it created a Vulkan surface view with no EGL
+     * context, fell back to GLES3 natively and compiled every shader against
+     * nothing. A 64-bit archive runs on the device's own drivers and keeps them.
+     */
+    static volatile boolean emulatedGraphics = true;
+
+    private static boolean hiddenFeature(String name) {
+        return emulatedGraphics && name != null && name.startsWith("android.hardware.vulkan.");
+    }
+
     @Override
     public boolean hasSystemFeature(java.lang.String arg0) {
-        return base.hasSystemFeature(arg0);
+        return !hiddenFeature(arg0) && base.hasSystemFeature(arg0);
     }
 
     @Override
     public boolean hasSystemFeature(java.lang.String arg0, int arg1) {
-        return base.hasSystemFeature(arg0, arg1);
+        return !hiddenFeature(arg0) && base.hasSystemFeature(arg0, arg1);
     }
 
     @Override

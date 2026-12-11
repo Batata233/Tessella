@@ -292,6 +292,11 @@ void DetachGuestLooperSource(std::uint32_t fd);
 // callbacks are the real ones, only the ABI is adapted here.
 void RegisterOpenslesFunctions(HleRegistry& registry);
 
+// libmediandk and libcamera2ndk: no codec or camera behind them, so every call
+// that answers with a status reports the platform's generic error (see
+// guest_media.cpp).
+void RegisterMediaFunctions(HleRegistry& registry);
+
 // Runs a guest function on a host thread that owns a guest context. The audio
 // engine needs it: OpenSL ES delivers buffer-queue callbacks on a thread of its
 // own, and an engine's mixer only refills the queue from there. The container is

@@ -17,6 +17,7 @@ add_library(armbat_core STATIC
     src/hle/guest_opensles.cpp
     src/hle/guest_input.cpp
     src/hle/guest_sensors.cpp
+    src/hle/guest_media.cpp
     src/hle/guest_gles.cpp
     src/hle/image_enhance.cpp
     src/hle/smaa_tables.cpp
@@ -403,7 +404,7 @@ add_custom_target(guest_sysroot DEPENDS ${_sysroot_header_list} "${_boot_header}
 set(_shim_work "${CMAKE_BINARY_DIR}/shims")
 set(_shim_libraries
     libEGL libGLESv1_CM libGLESv2 libGLESv3 libandroid libjnigraphics liblog libOpenSLES libart
-    libdvm libtsec_wrapper)
+    libdvm libtsec_wrapper libmediandk libcamera2ndk libvulkan)
 set(_shim_outputs "")
 # The generator reads the NDK stubs; a re-installed NDK has to rebuild the shims.
 set(_shim_stub_deps "")
@@ -438,6 +439,9 @@ set(_shim_embeds
     "libart:libart:kArt"
     "libdvm:libdvm:kDvm"
     "libtsec_wrapper:libtsec_wrapper:kTsec"
+    "libmediandk:libmediandk:kMediandk"
+    "libcamera2ndk:libcamera2ndk:kCamera2ndk"
+    "libvulkan:libvulkan:kVulkan"
 )
 set(_shim_header_list "")
 foreach(_entry IN LISTS _shim_embeds)
