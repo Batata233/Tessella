@@ -47,7 +47,12 @@ internal class ArchiveComponents(
                     it,
                     PackageManager.GET_ACTIVITIES or PackageManager.GET_RECEIVERS or
                         PackageManager.GET_SERVICES or PackageManager.GET_PROVIDERS or
-                        PackageManager.GET_META_DATA,
+                        PackageManager.GET_META_DATA or
+                        // Disabled ones too: find() and query() apply the
+                        // caller's MATCH_DISABLED_COMPONENTS themselves, and
+                        // CameraX keeps its config provider on a disabled
+                        // service it reads with that flag.
+                        PackageManager.MATCH_DISABLED_COMPONENTS,
                 )
             }.getOrNull()
         }

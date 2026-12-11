@@ -219,7 +219,7 @@ set_source_files_properties(
 option(ARMBAT_SELFTEST_IN_APK "Embed the selftest suites and fixtures in the APK" OFF)
 
 add_library(armbat_jni SHARED src/jni/armbat_jni.cpp src/jni/armbat_container.cpp
-    src/jni/tessella_jni.cpp)
+    src/jni/tessella_jni.cpp src/jni/tessella_exec.cpp)
 target_link_libraries(armbat_jni PRIVATE armbat_core log armbat_warnings)
 target_compile_options(armbat_jni PRIVATE
     -ffunction-sections -fdata-sections -fvisibility=hidden)
@@ -249,6 +249,16 @@ target_link_options(tsec_wrapper PRIVATE ${ARMBAT_REPRODUCIBLE_LINK_OPTIONS})
 # The build only runs the targets the JNI library pulls in, so the stub is
 # attached to it: a library nothing depends on is configured but never linked.
 add_dependencies(armbat_jni tsec_wrapper)
+
+# An archive that runs an ARMv7 program as a process of its own (a Go or chess
+# engine, a puzzle generator) gets this helper instead: an arm64 executable the
+# phone can exec, which loads the emulator from libarmbat_jni.so and runs the
+# program in it. Named like a library so the installer extracts it into the
+# native library directory, the one place an application may exec files from.
+add_executable(tessella_exec src/exec/exec_main.c)
+target_link_libraries(tessella_exec PRIVATE dl armbat_warnings)
+target_link_options(tessella_exec PRIVATE ${ARMBAT_REPRODUCIBLE_LINK_OPTIONS})
+set_target_properties(tessella_exec PROPERTIES OUTPUT_NAME tessella_exec PREFIX lib SUFFIX .so)
 
 # --- ARMv7 unwinder ----------------------------------------------------------
 # ARM EHABI needs a real `_Unwind_*` implementation for C++ exceptions. bionic

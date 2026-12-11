@@ -83,6 +83,18 @@ public:
     // The library is remembered so a later launch can run its JNI_OnLoad again.
     LoadResult LoadGuestLibrary(const std::string& path, std::string* error);
 
+    // Runs an ARMv7 position-independent executable to its exit, the way the
+    // kernel's exec would: a Go or chess engine, a puzzle generator, that the
+    // archive starts as a process of its own (ProcessBuilder). The phone has no
+    // AArch32 to exec it, so the container's helper process does it instead:
+    // the guest's linker maps the program and its libraries, and its _start
+    // gets argc/argv/envp on the stack. Needs Start(); `cache_dir` is the one
+    // the archive's launch used, so the program finds the same sysroot and
+    // unpacked libraries. Answers the exit status, or -1 with `error` set.
+    int RunProgram(const std::string& path, const std::vector<std::string>& argv,
+                   const std::vector<std::string>& envp, const std::string& cache_dir,
+                   std::uint32_t target_sdk, std::string* error);
+
     // Re-arms the JNI_OnLoad of every library the guest has mapped. A new
     // launch defines the archive's Java classes again with a fresh class
     // loader, and each library has to bind its natives to those classes; the

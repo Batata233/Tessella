@@ -783,6 +783,11 @@ class GuestLauncher(private val host: Activity) {
                 return guestServices.bind(service, conn, flags)
             }
             refuseService("bindService", service)
+            // A device registers the connection even when no service matches
+            // and bindService answers false, so the unbindService a caller
+            // makes on that path is accepted. OpenCV's loader does exactly
+            // that and fails with "Service not registered" otherwise.
+            synchronized(refusedConnections) { refusedConnections.add(conn) }
             return false
         }
 
@@ -790,8 +795,14 @@ class GuestLauncher(private val host: Activity) {
             if (guestServicesHosted?.unbind(conn) == true) {
                 return
             }
+            if (synchronized(refusedConnections) { refusedConnections.remove(conn) }) {
+                return
+            }
             super.unbindService(conn)
         }
+
+        private val refusedConnections: MutableSet<ServiceConnection> =
+            java.util.Collections.newSetFromMap(java.util.WeakHashMap())
 
         override fun startService(service: Intent): ComponentName? {
             if (guestServices.handles(service)) {
@@ -1434,6 +1445,25 @@ class GuestLauncher(private val host: Activity) {
         }
 
         /**
+         * Activity.startActivities (TaskStackBuilder, a notification's back
+         * stack) arrives here, hidden like execStartActivity. The platform
+         * creates only the top activity and leaves the others in the back
+         * stack, unborn; the container hosts that top one the way it hosts a
+         * single start.
+         */
+        @Suppress("UNUSED_PARAMETER")
+        fun execStartActivities(
+            who: Context,
+            contextThread: IBinder?,
+            token: IBinder?,
+            target: Activity?,
+            intents: Array<Intent>,
+            options: android.os.Bundle?,
+        ) {
+            intents.lastOrNull()?.let { leaveContainer(who, target, it, -1, options) }
+        }
+
+        /**
          * Answers a permission request from the grants this process holds.
          *
          * The archive is not installed, so the platform has no record of it,
@@ -1885,7 +1915,8 @@ class GuestLauncher(private val host: Activity) {
             startGuest = { startGuestActivity(it, -1) },
         )
         GuestDisplay.setVirtual(measuredDisplay(screen.display.display))
-        GuestSoLoader.libraryDir = File(host.codeCacheDir.absolutePath + GUEST_LIBRARY_DIR)
+        val guestLibraries = File(host.codeCacheDir.absolutePath + GUEST_LIBRARY_DIR)
+        GuestSoLoader.libraryDir = guestLibraries
         // The archive's own libraries are mapped here and not on the thread that
         // read the dex: mapping runs their initializers, and native code that
         // records the thread it was loaded on records the main thread on a
@@ -1906,6 +1937,7 @@ class GuestLauncher(private val host: Activity) {
             prepared.packageName,
             GuestStorage.root().absolutePath,
         )
+        GuestExec.configure(host, prepared.packageName, guestLibraries)
         // An archive that shipped a protection SDK may have asked the container
         // to leave it out of the picture (see Silence). Applied before any of
         // the archive's own code runs, and usually absent.
@@ -2633,6 +2665,33 @@ class GuestLauncher(private val host: Activity) {
         hosted.resultCode = resultCode(hosted.activity)
         hosted.resultData = resultData(hosted.activity)
         request(Action.Finish(hosted))
+        return true
+    }
+
+    /**
+     * Activity.navigateUpTo from an archive activity, which the platform hands
+     * to the host (navigateUpToFromChild) because the host is its parent. Left
+     * to the platform, it would navigate the container's own task and end the
+     * session. As on a device: the activities above the parent finish, or the
+     * parent starts when it is not in the stack and the caller finishes.
+     */
+    fun navigateUpGuest(child: Activity, upIntent: Intent): Boolean {
+        val session = session ?: return false
+        if (session.stack.none { it.activity === child }) {
+            return false
+        }
+        val component = upIntent.component ?: return false
+        val className = resolveGuestActivity(session, component.className) ?: return false
+        val stack = session.stack.toList()
+        val parent = stack.indexOfLast { it.info.name == className && !it.finished }
+        if (parent >= 0) {
+            stack.drop(parent + 1).asReversed().forEach { finishGuestActivity(it.activity) }
+            return true
+        }
+        if (!startGuestActivity(upIntent, -1)) {
+            return false
+        }
+        stack.filter { !it.finished }.asReversed().forEach { finishGuestActivity(it.activity) }
         return true
     }
 

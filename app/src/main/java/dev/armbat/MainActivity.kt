@@ -524,6 +524,14 @@ class MainActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION")
+    override fun navigateUpToFromChild(child: Activity, upIntent: Intent): Boolean {
+        if (::guest.isInitialized && guest.navigateUpGuest(child, upIntent)) {
+            return true
+        }
+        return super.navigateUpToFromChild(child, upIntent)
+    }
+
+    @Suppress("DEPRECATION")
     override fun startActivityFromChild(child: Activity, intent: Intent, requestCode: Int) {
         if (guest.startGuestActivity(intent, requestCode)) {
             return

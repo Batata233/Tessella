@@ -91,6 +91,15 @@ thread_local std::vector<std::vector<PendingRef>> g_local_frames;
 // is released when this thread enters the next native call.
 thread_local PendingRef g_deferred_return;
 
+// References the guest deleted inside a native call that is still running, in
+// the order it deleted them. The release waits for the call to return (see
+// MarkDeleted), but a call that never returns -- python-for-android's main, a
+// game loop entered from Java -- would hold every one of them until ART's
+// global table overflows. Only the most recent deletes can still be in use
+// (a value deleted and then returned), so the oldest go once this is full.
+thread_local std::deque<PendingRef> g_deferred_deletes;
+constexpr std::size_t kDeferredDeleteWindow = 1024;
+
 // Handles this thread made on the guest's behalf. A guest thread that runs its
 // own native loop never enters Java, so no frame ever returns to release them,
 // and an archive that decodes its images through Java hands out a pixel array
@@ -1723,7 +1732,16 @@ struct JniBridge::Impl {
         entry.deleted = true;
         ref_ids.erase(entry.object);
         if (!g_local_frames.empty()) {
-            g_local_frames.back().push_back(PendingRef{index, entry.generation, guest_owned});
+            const PendingRef pending{index, entry.generation, guest_owned};
+            g_local_frames.back().push_back(pending);
+            g_deferred_deletes.push_back(pending);
+            while (g_deferred_deletes.size() > kDeferredDeleteWindow) {
+                const PendingRef oldest = g_deferred_deletes.front();
+                g_deferred_deletes.pop_front();
+                // The generation makes this a no-op for a slot the frame's end
+                // already released.
+                ReleaseRefLocked(oldest.handle, oldest.guest_owned, oldest.generation);
+            }
             return;
         }
         ReleaseRefLocked(index, guest_owned, entry.generation);

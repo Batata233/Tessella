@@ -45,7 +45,7 @@ android {
         buildConfigField("boolean", "FDROID_BUILD", fdroidBuild.toString())
         externalNativeBuild {
             cmake {
-                targets += listOf("armbat_jni", "guestsdk")
+                targets += listOf("armbat_jni", "guestsdk", "tessella_exec")
                 arguments += listOf(
                     "-DANDROID_STL=c++_static",
                     "-DANDROID_ARM_NEON=ON",
@@ -137,7 +137,10 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            // Extracted: libtessella_exec.so is a program, and the installer's
+            // native library directory is the only place an application may
+            // exec a file from (W^X for targetSdk 29+). See runtime/src/exec.
+            useLegacyPackaging = true
         }
     }
 }

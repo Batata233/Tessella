@@ -4,6 +4,7 @@
 #include "armbat/tessella_cheats.h"
 #include "armbat/tessella_hooks.h"
 
+#include <elf.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -2302,6 +2303,195 @@ GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& p
     (void)path;
     (void)error;
     return LoadResult::NotGuestImage;
+#endif
+}
+
+int GuestContainer::RunProgram(const std::string& path, const std::vector<std::string>& argv,
+                               const std::vector<std::string>& envp, const std::string& cache_dir,
+                               std::uint32_t target_sdk, std::string* error) {
+#if ARMBAT_GUEST_RUNTIME_BIONIC
+    auto fail = [error](std::string message) {
+        *error = std::move(message);
+        return -1;
+    };
+    const std::vector<unsigned char> image = ReadWholeFile(path);
+    if (image.size() < sizeof(Elf32_Ehdr)) {
+        return fail("cannot read " + path);
+    }
+    const auto* eh = reinterpret_cast<const Elf32_Ehdr*>(image.data());
+    if (std::memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 || eh->e_ident[EI_CLASS] != ELFCLASS32 ||
+        eh->e_machine != EM_ARM) {
+        return fail(path + " is not an ARMv7 image");
+    }
+    // The guest's linker maps position-independent images only; every program
+    // an NDK has built since Android 5 is one.
+    if (eh->e_type != ET_DYN) {
+        return fail(path + " is not position independent");
+    }
+    if (eh->e_phoff + std::uint64_t(eh->e_phnum) * sizeof(Elf32_Phdr) > image.size()) {
+        return fail(path + ": program headers are out of range");
+    }
+    const auto* phdrs = reinterpret_cast<const Elf32_Phdr*>(image.data() + eh->e_phoff);
+
+    // The program's stdout is a protocol (GTP, UCI) its parent reads; the boot
+    // program's self-checks and the linker's warnings would arrive there first.
+    // Both streams go to /dev/null until the program itself starts.
+    struct QuietStdio {
+        int out = ::dup(1);
+        int err = ::dup(2);
+        QuietStdio() {
+            const int null = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
+            if (null >= 0) {
+                ::dup2(null, 1);
+                ::dup2(null, 2);
+                ::close(null);
+            }
+        }
+        void Restore() {
+            if (out >= 0) {
+                ::dup2(out, 1);
+                ::close(out);
+                out = -1;
+            }
+            if (err >= 0) {
+                ::dup2(err, 2);
+                ::close(err);
+                err = -1;
+            }
+        }
+        ~QuietStdio() { Restore(); }
+    } quiet;
+
+    if (!impl_->StartBionic(cache_dir, target_sdk, error)) {
+        return -1;
+    }
+    // The same global shims an archive's libraries get (see LoadApk): name
+    // lookups and system properties answer like they do on a device.
+    impl_->bionic->Dlopen("/system/lib/libarmbat_net.so", 2 /*RTLD_NOW*/);
+    impl_->bionic->Dlopen("/system/lib/libarmbat_props.so", 2 /*RTLD_NOW*/);
+
+    // dlopen does what the kernel and the linker do for a program, short of
+    // starting it: maps the image, loads and links what it needs and runs its
+    // constructors. Android 7's linker opens a PIE like any shared object.
+    if (impl_->bionic->Dlopen(path, 2 /*RTLD_NOW*/) == 0) {
+        return fail("dlopen " + path + ": " + impl_->bionic->LastError());
+    }
+    // Where it landed: the kernel names every executable mapping by its file.
+    // The load bias is the base of a mapped segment minus that segment's page;
+    // the right one has the ELF header at the bias, since the first segment
+    // maps the file from offset zero.
+    std::string real = path;
+    {
+        std::error_code canonical_error;
+        const std::filesystem::path canonical = std::filesystem::canonical(path, canonical_error);
+        if (!canonical_error) {
+            real = canonical.string();
+        }
+    }
+    std::uint32_t bias = 0;
+    bool found = false;
+    for (const GuestModule& module : GuestModules()) {
+        if (module.path != real && module.path != path) {
+            continue;
+        }
+        for (std::uint16_t i = 0; i < eh->e_phnum && !found; ++i) {
+            if (phdrs[i].p_type != PT_LOAD) {
+                continue;
+            }
+            const std::uint32_t page = phdrs[i].p_vaddr & ~0xfffu;
+            if (module.base < page) {
+                continue;
+            }
+            const std::uint32_t candidate = module.base - page;
+            if (impl_->arena.IsMapped(candidate, SELFMAG) &&
+                std::memcmp(impl_->arena.Ptr(candidate), ELFMAG, SELFMAG) == 0) {
+                bias = candidate;
+                found = true;
+            }
+        }
+        if (found) {
+            break;
+        }
+    }
+    if (!found) {
+        return fail("cannot find where the linker mapped " + path);
+    }
+    const std::uint32_t entry = bias + eh->e_entry;
+
+    // The kernel's initial stack, below the one the boot left: _start takes
+    // argc, argv and envp from sp. bionic's __libc_init passes them to main and
+    // ends in exit(), which is the exit_group that stops this machine.
+    A32Machine& machine = *impl_->machine;
+    GuestArena& arena = impl_->arena;
+    const std::uint32_t top = (machine.Sp() - 0x400u) & ~15u;
+    std::size_t text_size = 0;
+    for (const std::string& item : argv) {
+        text_size += item.size() + 1;
+    }
+    for (const std::string& item : envp) {
+        text_size += item.size() + 1;
+    }
+    const std::size_t word_count = 1 + (argv.size() + 1) + (envp.size() + 1) + 4;
+    const std::size_t needed = text_size + word_count * 4 + 64;
+    if (needed > 0x10000 || top < needed + 0x10000 || !arena.IsMapped(top - needed, needed)) {
+        return fail("the program's arguments do not fit its stack");
+    }
+    std::uint32_t cursor = top;
+    auto push = [&](const std::string& text) {
+        cursor -= static_cast<std::uint32_t>(text.size() + 1);
+        std::memcpy(arena.Ptr(cursor), text.c_str(), text.size() + 1);
+        return cursor;
+    };
+    std::vector<std::uint32_t> words;
+    words.push_back(static_cast<std::uint32_t>(argv.size()));
+    for (const std::string& item : argv) {
+        words.push_back(push(item));
+    }
+    words.push_back(0);
+    const std::size_t env_index = words.size();
+    for (const std::string& item : envp) {
+        words.push_back(push(item));
+    }
+    words.push_back(0);
+    words.push_back(6 /*AT_PAGESZ*/);
+    words.push_back(4096);
+    words.push_back(0 /*AT_NULL*/);
+    words.push_back(0);
+    const std::uint32_t block =
+        (cursor - static_cast<std::uint32_t>(words.size() * 4)) & ~15u;
+    std::memcpy(arena.Ptr(block), words.data(), words.size() * 4);
+    const std::uint32_t env_array = block + static_cast<std::uint32_t>(env_index * 4);
+
+    // libc read its environment from the boot program's stack; getenv() in the
+    // program has to see the one the archive gave the process.
+    const std::uint32_t libc = impl_->bionic->Dlopen("libc.so", 2 /*RTLD_NOW*/);
+    const std::uint32_t environ_address = libc != 0 ? impl_->bionic->Dlsym(libc, "environ") : 0;
+    if (environ_address != 0 && arena.IsMapped(environ_address, 4)) {
+        std::memcpy(arena.Ptr(environ_address), &env_array, 4);
+    }
+
+    ARMBAT_LOG_INFO("Armbat", "exec: %s entry=0x%08x argc=%zu", path.c_str(), entry,
+                    argv.size());
+    quiet.Restore();
+    machine.SetSp(block);
+    machine.ClearError();
+    machine.CallFunction(entry, {});
+    if (impl_->kernel->ProcessExited()) {
+        const int signal = impl_->kernel->ExitSignal();
+        return signal != 0 ? 128 + signal : impl_->kernel->ExitCode();
+    }
+    if (!machine.LastError().empty()) {
+        return fail("program faulted: " + machine.LastError());
+    }
+    return fail("program returned without exiting");
+#else
+    (void)path;
+    (void)argv;
+    (void)envp;
+    (void)cache_dir;
+    (void)target_sdk;
+    *error = "the HLE runtime cannot run programs";
+    return -1;
 #endif
 }
 

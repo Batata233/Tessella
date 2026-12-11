@@ -74,13 +74,21 @@ class GuestServices(
         if (!isService(name)) {
             return false
         }
-        main.post {
-            val instance = obtain(name) ?: return@post
-            val added = synchronized(lock) {
-                instance.connections.add(connection).also { fresh ->
-                    if (fresh) bindings[connection] = name
-                }
+        // Registered now, not when the post runs: the caller may unbind before
+        // the main thread gets to it (an activity stopped on the launch thread
+        // right after it bound), and a device accepts that unbind.
+        synchronized(lock) {
+            if (bindings.containsKey(connection)) {
+                return true
             }
+            bindings[connection] = name
+        }
+        main.post {
+            if (synchronized(lock) { bindings[connection] != name }) {
+                return@post
+            }
+            val instance = obtain(name) ?: return@post
+            val added = synchronized(lock) { instance.connections.add(connection) }
             if (!added) {
                 return@post
             }

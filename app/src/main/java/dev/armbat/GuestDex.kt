@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 39
+    private const val CACHE_VERSION = 40
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -144,8 +144,17 @@ object GuestDex {
     private const val GUEST_BUILD = "Ldev/armbat/GuestBuild;"
     private const val GUEST_SO_LOADER = "Ldev/armbat/GuestSoLoader;"
     private const val SO_LOADER_CLASS = "Lcom/facebook/soloader/SoLoader;"
+    private const val GUEST_EXEC = "Ldev/armbat/GuestExec;"
+    private const val PROCESS_BUILDER_CLASS = "Ljava/lang/ProcessBuilder;"
+    private const val RUNTIME_CLASS = "Ljava/lang/Runtime;"
+    private const val PROCESS_TYPE = "Ljava/lang/Process;"
+    private const val FILE_CLASS = "Ljava/io/File;"
     private const val SO_LOADER_PACKAGE = "Lcom/facebook/soloader/"
     private val SO_LOADER_MARKERS = listOf("SoSource", "SoLoader")
+    // python-for-android (Kivy, Ren'Py) lists ApplicationInfo.nativeLibraryDir
+    // to find libpython3.x.so and its modules; the presented directory has no
+    // files on the host, and the loader dies on listFiles() == null.
+    private val LIBRARY_LISTER_PACKAGES = listOf("Lorg/kivy/android/", "Lorg/renpy/android/")
     private const val APPLICATION_INFO_CLASS = "Landroid/content/pm/ApplicationInfo;"
     private const val BUILD_CLASS = "Landroid/os/Build;"
     private const val PROCESS_CLASS = "Landroid/os/Process;"
@@ -396,6 +405,8 @@ object GuestDex {
                     BUILD_CLASS,
                     PROCESS_CLASS,
                     SO_LOADER_CLASS,
+                    PROCESS_BUILDER_CLASS,
+                    RUNTIME_CLASS,
                     ADS_SDK_CLASS,
                     PLAY_SERVICES_UTIL_CLASS,
                     PLAY_SERVICES_AVAILABILITY_CLASS,
@@ -506,6 +517,7 @@ object GuestDex {
                         actionBar(instruction)?.let { return it }
                         splashTheme(instruction)?.let { return it }
                         buildAbi(instruction)?.let { return it }
+                        guestExec(instruction)?.let { return it }
                         playServices(instruction)?.let { return it }
                         adNetwork(instruction)?.let { return it }
                         redirect(instruction)?.let { return it }
@@ -1311,12 +1323,19 @@ object GuestDex {
      * names SoLoader, which costs one scan of the file and no walk.
      */
     private fun soLoaderClasses(file: File, dex: DexFile): Set<String> {
-        if (!GuestDexScan.containsAny(file, listOf(SO_LOADER_CLASS))) {
-            return emptySet()
-        }
         val found = HashSet<String>()
+        if (!GuestDexScan.containsAny(file, listOf(SO_LOADER_CLASS))) {
+            for (type in dex.classes) {
+                if (LIBRARY_LISTER_PACKAGES.any { type.type.startsWith(it) }) {
+                    found += type.type
+                }
+            }
+            return found
+        }
         for (type in dex.classes) {
-            if (type.type.startsWith(SO_LOADER_PACKAGE)) {
+            if (type.type.startsWith(SO_LOADER_PACKAGE) ||
+                LIBRARY_LISTER_PACKAGES.any { type.type.startsWith(it) }
+            ) {
                 found += type.type
                 continue
             }
@@ -1353,7 +1372,8 @@ object GuestDex {
                 reference == null || reference.returnType != APPLICATION_INFO_CLASS ||
                     reference.name != "getApplicationInfo" ||
                     (instruction.opcode != Opcode.INVOKE_VIRTUAL && instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE) -> null
-                reference.definingClass == "Landroid/content/Context;" && reference.parameterTypes.isEmpty() ->
+                // Context's, named through any subclass (PythonActivity).
+                reference.parameterTypes.isEmpty() ->
                     ImmutableMethodReference(GUEST_SO_LOADER, "applicationInfo", listOf("Ljava/lang/Object;"), APPLICATION_INFO_CLASS)
                 reference.definingClass == "Landroid/content/pm/PackageManager;" &&
                     reference.parameterTypes.map { it.toString() } == listOf("Ljava/lang/String;", "I") ->
@@ -1385,6 +1405,40 @@ object GuestDex {
                 implementation.debugItems,
             ),
         )
+    }
+
+    /**
+     * ProcessBuilder.start() and Runtime.exec(...) go to [GuestExec], which runs
+     * an ARMv7 program through the container's helper and starts anything else
+     * unchanged. The receiver becomes the first argument; registers stay.
+     * File.canExecute() goes along: an archive checks its program before it
+     * starts it, and the one in its library directory exists as the unpacked
+     * library only.
+     */
+    private fun guestExec(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass == FILE_CLASS && reference.name == "canExecute" &&
+            reference.parameterTypes.isEmpty()
+        ) {
+            return asStatic(
+                instruction,
+                ImmutableMethodReference(GUEST_EXEC, "canExecute", listOf(FILE_CLASS), "Z"),
+            )
+        }
+        if (reference.returnType != PROCESS_TYPE) {
+            return null
+        }
+        val parameters = reference.parameterTypes.map { it.toString() }
+        val target = when {
+            reference.definingClass == PROCESS_BUILDER_CLASS && reference.name == "start" &&
+                parameters.isEmpty() ->
+                ImmutableMethodReference(GUEST_EXEC, "start", listOf(PROCESS_BUILDER_CLASS), PROCESS_TYPE)
+            reference.definingClass == RUNTIME_CLASS && reference.name == "exec" ->
+                ImmutableMethodReference(GUEST_EXEC, "exec", listOf(RUNTIME_CLASS) + parameters, PROCESS_TYPE)
+            else -> return null
+        }
+        return asStatic(instruction, target)
     }
 
     /** SplashScreen.setSplashScreenTheme(int) goes to [GuestSplash] (see there). */

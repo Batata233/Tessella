@@ -805,6 +805,101 @@ final class GuestPackageManager extends PackageManager {
         return base.getInstalledPackages(arg0);
     }
 
+    /**
+     * The newer form of the question below. The PackageManager base class
+     * throws UnsupportedOperationException for a subclass that does not answer
+     * it, and package_info_plus (in most Flutter games) asks at startup. The
+     * archive's source is the container's own: an InstallSourceInfo cannot be
+     * built by an application, and the container was installed the same way.
+     */
+    @Override
+    public android.content.pm.InstallSourceInfo getInstallSourceInfo(java.lang.String arg0)
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        return base.getInstallSourceInfo(isArchivePackage(arg0) ? hostPackage : arg0);
+    }
+
+    // More of PackageManager's non-abstract methods whose base implementation
+    // throws UnsupportedOperationException for a subclass. Each answers for the
+    // archive the way the platform answers for an installed package, and
+    // forwards anything else.
+
+    @Override
+    public int getTargetSdkVersion(java.lang.String arg0)
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        if (isArchivePackage(arg0)) {
+            return getApplicationInfo(arg0, 0).targetSdkVersion;
+        }
+        return base.getTargetSdkVersion(arg0);
+    }
+
+    @Override
+    public boolean isPackageSuspended() {
+        return false;
+    }
+
+    @Override
+    public boolean isPackageSuspended(java.lang.String arg0)
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        return !isArchivePackage(arg0) && base.isPackageSuspended(arg0);
+    }
+
+    @android.annotation.TargetApi(35)
+    @Override
+    public boolean isPackageStopped(java.lang.String arg0)
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        return !isArchivePackage(arg0) && base.isPackageStopped(arg0);
+    }
+
+    @Override
+    public boolean isAutoRevokeWhitelisted() {
+        return base.isAutoRevokeWhitelisted();
+    }
+
+    @Override
+    public boolean isAutoRevokeWhitelisted(java.lang.String arg0) {
+        return base.isAutoRevokeWhitelisted(isArchivePackage(arg0) ? hostPackage : arg0);
+    }
+
+    @Override
+    public boolean hasSigningCertificate(java.lang.String arg0, byte[] arg1, int arg2) {
+        return base.hasSigningCertificate(isArchivePackage(arg0) ? hostPackage : arg0, arg1, arg2);
+    }
+
+    @Override
+    public boolean hasSigningCertificate(int arg0, byte[] arg1, int arg2) {
+        return base.hasSigningCertificate(arg0, arg1, arg2);
+    }
+
+    @Override
+    public android.content.pm.PackageManager.Property getProperty(java.lang.String arg0,
+            java.lang.String arg1) throws android.content.pm.PackageManager.NameNotFoundException {
+        if (isArchivePackage(arg1)) {
+            throw new android.content.pm.PackageManager.NameNotFoundException(arg0);
+        }
+        return base.getProperty(arg0, arg1);
+    }
+
+    @Override
+    public android.content.pm.PackageManager.Property getProperty(java.lang.String arg0,
+            android.content.ComponentName arg1)
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        if (arg1 != null && isArchivePackage(arg1.getPackageName())) {
+            throw new android.content.pm.PackageManager.NameNotFoundException(arg0);
+        }
+        return base.getProperty(arg0, arg1);
+    }
+
+    @Override
+    public java.util.List<android.content.pm.ModuleInfo> getInstalledModules(int arg0) {
+        return base.getInstalledModules(arg0);
+    }
+
+    @Override
+    public android.content.pm.ModuleInfo getModuleInfo(java.lang.String arg0, int arg1)
+            throws android.content.pm.PackageManager.NameNotFoundException {
+        return base.getModuleInfo(arg0, arg1);
+    }
+
     @Override
     public java.lang.String getInstallerPackageName(java.lang.String arg0) {
         // An archive is not installed, so the platform has never heard of the
