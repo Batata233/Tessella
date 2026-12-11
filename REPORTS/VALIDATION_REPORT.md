@@ -247,6 +247,25 @@ alterado. O ASHM fica com as threads esperando, sem falha.
 Regressão depois dessas mudanças: STK, Mindustry, Wesnoth, HyperRogue, Ravensword,
 Avengers, Iron Man 3, MC4, OpenTTD, Freedoom e Luanti abrem como antes.
 
+- `0fbd0e0`: `LDC` A32 com escrita de volta em PC vira UNPREDICTABLE (Pocket Broomball
+  abortava no modo estático).
+- `a8a9a5a`: `GetFieldID` devolve o mesmo slot para o mesmo campo. A tabela de campos
+  do bridge enchia (4096) com pedidos repetidos e daí em diante toda leitura de campo
+  dava 0. O SDL 2.0 pede `FileDescriptor.descriptor` a cada asset: Rocks'n'Diamonds
+  lia o fd 0 e parava em "Can't seek in this data source". Agora chega ao menu.
+- `153ce8f`: os callbacks `onActivityPre*/Post*` (API 29+) são enviados em volta de cada
+  etapa do ciclo de vida. O Lifecycle do AndroidX depende deles; sem isso ficava em
+  INITIALIZED e o Compose não desenhava (lançador do DOOM & Wolfenstein RPG em branco).
+  Os dispatchers são API oculta; `GuestNatives.platformMethod` os procura numa thread
+  nativa sem frame Java, que o ART trata como confiável.
+- Lote 2 do F-Droid (JIT, todos abrem): TowerJumper, Cow's Revenge, 2 Player Battle,
+  Tux Rider, Pekka Kana 2, Open Surge, Brogue CE, Infra Arcana, Liquid Wars OS,
+  Anarch, Rocks'n'Diamonds e DOOM & Wolfenstein RPG (lançador; os jogos pedem o IPA
+  original do usuário).
+
+Regressão JIT de 35 jogos depois de `a8a9a5a` e de `153ce8f`: sem mudança. O lote 2
+inteiro (12 jogos) também abre no modo estático; Pekka Kana 2 chega ao menu.
+
 ## Commits (a partir de `794257a`, armbat 0.2.1)
 
 Lista completa: `git log --oneline 794257a..HEAD`.
@@ -309,15 +328,10 @@ Nada foi enviado ao GitHub (`git push` não foi executado).
     valores de `settings` originais (`accelerometer_rotation=1`, `user_rotation=1`) e a
     tela segue em paisagem.
 
-15. **Luanti:** o texto do menu não aparece. As páginas de glifos chegam à GPU com
-    conteúdo, então o problema está no desenho. Ainda não foi achado.
-16. **DCSS:** o `main` do jogo cai num endereço inválido logo após iniciar e sai com
-    código 0, nos dois motores. Os registradores do aviso de falha não são confiáveis
-    (lr=0x412), então a investigação precisa de trace.
-17. **Batman TDKR (repacote):** quadro preto. Ver a tabela da Gameloft acima.
-18. **`GuestWindowManager`:** a subclasse dá `VerifyError` em toda sessão e cai no
-    gerenciador do host. A tela virtual agora chega por reescrita de dex, mas o aviso
-    no log continua.
+15. **Luanti** (texto do menu), **DCSS** (`main` caía em endereço inválido) e o
+    **`GuestWindowManager`** (`VerifyError`): resolvidos em `7e74468`, `d34565a` e
+    `ec92bad`.
+16. **Batman TDKR (repacote):** quadro preto. Ver a tabela da Gameloft acima.
 
 ## Limpeza feita
 
