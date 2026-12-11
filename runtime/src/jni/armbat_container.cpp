@@ -164,6 +164,56 @@ Java_dev_armbat_GuestNatives_loadArchive(JNIEnv* env, jobject /*self*/, jstring 
 // Services an archive asks the container not to run: one library name (a
 // substring of the image's path, e.g. "libguard") per line. See
 // JniBridge::SilenceLibraries for why a container would take such a request.
+// A platform method that reflection refuses as hidden API, for the few the
+// container must call the way the platform itself would (the Pre/Post
+// lifecycle dispatchers of Activity). ART decides hidden-API access by the
+// calling class, and a JNI lookup from a thread with no Java frame on it has
+// none: ART treats it as trusted. The method is looked up from such a thread
+// and handed back as an ordinary reflected Method. Null when it does not exist.
+extern "C" JNIEXPORT jobject JNICALL
+Java_dev_armbat_GuestNatives_platformMethod(JNIEnv* env, jobject /*self*/, jclass type,
+                                            jstring name, jstring signature) {
+    JavaVM* vm = nullptr;
+    if (type == nullptr || name == nullptr || signature == nullptr || env->GetJavaVM(&vm) != JNI_OK) {
+        return nullptr;
+    }
+    const char* name_chars = env->GetStringUTFChars(name, nullptr);
+    const char* signature_chars = env->GetStringUTFChars(signature, nullptr);
+    const std::string method_name = name_chars != nullptr ? name_chars : "";
+    const std::string method_signature = signature_chars != nullptr ? signature_chars : "";
+    if (name_chars != nullptr) env->ReleaseStringUTFChars(name, name_chars);
+    if (signature_chars != nullptr) env->ReleaseStringUTFChars(signature, signature_chars);
+    const jclass global_type = static_cast<jclass>(env->NewGlobalRef(type));
+    jobject found = nullptr;
+    std::thread([&] {
+        JNIEnv* thread_env = nullptr;
+        JavaVMAttachArgs args{JNI_VERSION_1_6, "tessella-platform", nullptr};
+        if (vm->AttachCurrentThread(&thread_env, &args) != JNI_OK) {
+            return;
+        }
+        const jmethodID method =
+            thread_env->GetMethodID(global_type, method_name.c_str(), method_signature.c_str());
+        if (method == nullptr) {
+            thread_env->ExceptionClear();
+        } else {
+            jobject reflected = thread_env->ToReflectedMethod(global_type, method, JNI_FALSE);
+            if (reflected != nullptr) {
+                found = thread_env->NewGlobalRef(reflected);
+                thread_env->DeleteLocalRef(reflected);
+            }
+            thread_env->ExceptionClear();
+        }
+        vm->DetachCurrentThread();
+    }).join();
+    env->DeleteGlobalRef(global_type);
+    if (found == nullptr) {
+        return nullptr;
+    }
+    jobject local = env->NewLocalRef(found);
+    env->DeleteGlobalRef(found);
+    return local;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_dev_armbat_GuestNatives_silence(JNIEnv* env, jobject /*self*/, jstring libraries) {
     if (g_container == nullptr) {

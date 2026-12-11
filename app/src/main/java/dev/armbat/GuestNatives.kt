@@ -69,6 +69,18 @@ internal object GuestNatives {
     external fun silence(libraries: String): String
 
     /**
+     * An instance method of a platform class that reflection refuses as hidden
+     * API, looked up the way the platform's own code would reach it. Only for
+     * calls the container makes on the platform's behalf; null when the method
+     * does not exist on this release.
+     */
+    external fun platformMethod(
+        type: Class<*>,
+        name: String,
+        signature: String,
+    ): java.lang.reflect.Method?
+
+    /**
      * Runs the archive's JNI_OnLoad for the library its Java side is loading
      * through System.loadLibrary, the point where the platform calls it: the
      * entry reads Java state the caller has set up by then (Unity's proxy asks

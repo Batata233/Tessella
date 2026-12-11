@@ -3160,10 +3160,26 @@ class GuestLauncher(private val host: Activity) {
             Activity::class.java.getDeclaredMethod(name)
         }
         method.isAccessible = true
+        // Restart has no Pre/Post listeners.
+        val phase = when (name) {
+            "onCreate" -> "Created"
+            "onStart" -> "Started"
+            "onResume" -> "Resumed"
+            "onPause" -> "Paused"
+            "onStop" -> "Stopped"
+            "onDestroy" -> "Destroyed"
+            else -> null
+        }
+        if (phase != null) {
+            dispatchLifecycleCallbacks(activity, phase, false, argument)
+        }
         if (argument != null || name == "onCreate") {
             method.invoke(activity, argument)
         } else {
             method.invoke(activity)
+        }
+        if (phase != null) {
+            dispatchLifecycleCallbacks(activity, phase, true, argument)
         }
         // ...and performCreate/performStart/performResume move them up after it.
         when (name) {
@@ -3175,6 +3191,54 @@ class GuestLauncher(private val host: Activity) {
             }
         }
     }
+
+    /**
+     * The Pre and Post lifecycle callbacks the platform's perform* methods send
+     * around each callback (API 29+). AndroidX moves a ComponentActivity's
+     * Lifecycle from exactly these -- ReportFragment registers for
+     * onActivityPostStarted and the rest -- so with the callbacks alone the
+     * guest's Lifecycle stayed INITIALIZED for good: Compose keeps its frame
+     * clock paused below STARTED and drew nothing (the DOOM & Wolfenstein RPG
+     * launcher stayed white), and lifecycleScope and repeatOnLifecycle never
+     * ran.
+     *
+     * The dispatchers (dispatchActivityPostStarted and the rest) are hidden
+     * API, so they are looked up through GuestNatives.platformMethod. They
+     * reach the activity's own listeners and the Application's, in the
+     * platform's order.
+     */
+    private fun dispatchLifecycleCallbacks(activity: Activity, phase: String, post: Boolean, state: Any?) {
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            return
+        }
+        val name = "dispatchActivity${if (post) "Post" else "Pre"}$phase"
+        val withState = phase == "Created"
+        if (!lifecycleDispatchers.containsKey(name)) {
+            val method = runCatching {
+                GuestNatives.platformMethod(
+                    Activity::class.java,
+                    name,
+                    if (withState) "(Landroid/os/Bundle;)V" else "()V",
+                )?.also { it.isAccessible = true }
+            }.onFailure {
+                ArmbatLog.w(TAG, "lifecycle: $name is out of reach: $it")
+            }.getOrNull()
+            if (method == null) {
+                ArmbatLog.w(TAG, "lifecycle: $name is not on this release")
+            }
+            lifecycleDispatchers[name] = method
+        }
+        val method = lifecycleDispatchers[name] ?: return
+        try {
+            if (withState) method.invoke(activity, state) else method.invoke(activity)
+        } catch (error: java.lang.reflect.InvocationTargetException) {
+            // A listener the guest registered failed: on a device that is the
+            // guest's exception, thrown from inside perform*.
+            throw error.targetException
+        }
+    }
+
+    private val lifecycleDispatchers = HashMap<String, java.lang.reflect.Method?>()
 
     /**
      * The activity's own android.app fragments, as the platform's perform*
