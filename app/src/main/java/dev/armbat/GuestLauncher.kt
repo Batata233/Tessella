@@ -693,8 +693,55 @@ class GuestLauncher(private val host: Activity) {
             return dir
         }
 
-        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
-            super.getSharedPreferences(name, legacyMode(mode))
+        /**
+         * Each guest keeps its own preferences, in its own data tree.
+         *
+         * The framework resolves a name inside the container's directory, which
+         * every guest shares: two games that use the same name -- each
+         * cocos2d-x game writes Cocos2dxPrefsFile, every Minetest fork
+         * MinetestSettings -- read each other's values. freeminer found the
+         * version code Luanti had saved there and waited for an unpack that
+         * never ran. The file is the one native code reaches through
+         * /data/data/<package>/shared_prefs, so both halves agree as well.
+         *
+         * A file still in the container's directory from before is copied the
+         * first time the guest asks for it, so saved settings and progress stay.
+         */
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
+            val file = guestPreferences(name)
+            val open = preferencesByFile
+            if (file != null && open != null) {
+                if (!file.exists()) {
+                    val legacy = File(File(applicationInfo.dataDir, "shared_prefs"), "$name.xml")
+                    if (legacy.isFile) {
+                        runCatching { legacy.copyTo(file) }
+                    }
+                }
+                try {
+                    return open.invoke(baseContext, file, legacyMode(mode)) as SharedPreferences
+                } catch (failure: java.lang.reflect.InvocationTargetException) {
+                    throw failure.targetException
+                }
+            }
+            return super.getSharedPreferences(name, legacyMode(mode))
+        }
+
+        override fun deleteSharedPreferences(name: String?): Boolean {
+            val file = guestPreferences(name) ?: return super.deleteSharedPreferences(name)
+            File(file.path + ".bak").delete()
+            return !file.exists() || file.delete()
+        }
+
+        private fun guestPreferences(name: String?): File? {
+            if (guestPackage.isEmpty() || !GuestStorage.isAvailable()) {
+                return null
+            }
+            val dir = File(GuestStorage.dataDir(guestPackage), "shared_prefs")
+            if (!dir.isDirectory && !dir.mkdirs()) {
+                return null
+            }
+            return File(dir, "$name.xml")
+        }
 
         /**
          * A service of another package does not exist on the device the guest
@@ -3921,6 +3968,20 @@ class GuestLauncher(private val host: Activity) {
         @Volatile
         private var worldOwner: GuestLauncher? = null
         const val NATIVE_ACTIVITY = "android.app.NativeActivity"
+
+        /**
+         * Context.getSharedPreferences(File, int): out of the public SDK, but in
+         * every release since Android 7, and the framework's own path for a
+         * preferences file it did not name itself. Null leaves the guest on the
+         * container's directory.
+         */
+        val preferencesByFile: java.lang.reflect.Method? by lazy {
+            GuestNatives.platformMethod(
+                Context::class.java,
+                "getSharedPreferences",
+                "(Ljava/io/File;I)Landroid/content/SharedPreferences;",
+            )
+        }
         const val TELEPHONY_MANAGER = "android.telephony.TelephonyManager"
 
         /**

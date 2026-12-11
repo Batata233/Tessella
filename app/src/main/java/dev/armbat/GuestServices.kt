@@ -46,6 +46,9 @@ class GuestServices(
         /** Started once and not stopped yet: a bind alone does not keep it alive. */
         var started = false
 
+        /** The id of the newest start: stopSelf(startId) only ends the service with it. */
+        var lastStartId = 0
+
         val connections: MutableSet<ServiceConnection> = LinkedHashSet()
     }
 
@@ -101,6 +104,7 @@ class GuestServices(
         main.post {
             val instance = obtain(name) ?: return@post
             instance.started = true
+            instance.lastStartId = startId
             runCatching { instance.service.onStartCommand(Intent(intent), 0, startId) }
                 .onFailure {
                     ArmbatLog.e(TAG, "guest service $name did not start", it)
@@ -115,6 +119,71 @@ class GuestServices(
         val instance = synchronized(lock) { instances[name] } ?: return false
         main.post { end(instance) }
         return true
+    }
+
+    /**
+     * Service.stopSelf and stopSelfResult, reported through the activity manager
+     * the service was attached with (see [attach]).
+     *
+     * The platform rule: a start id other than the newest one leaves the
+     * service running, because a later start is still being handled; -1 stops
+     * it whatever came after. A service that is still bound stays alive until
+     * the last connection goes, as on a device. IntentService stops itself this
+     * way after each job, and the work it reports from onDestroy -- the "done"
+     * broadcast of freeminer's first-run unpack -- never happened while the
+     * call was a no-op.
+     */
+    private fun stopSelf(name: String, startId: Int): Boolean {
+        val instance = synchronized(lock) { instances[name] } ?: return false
+        val idle = synchronized(lock) {
+            if (startId >= 0 && startId != instance.lastStartId) {
+                return false
+            }
+            instance.started = false
+            instance.connections.isEmpty()
+        }
+        if (idle) {
+            main.post { end(instance) }
+        }
+        return true
+    }
+
+    /**
+     * The activity manager a hosted service is attached with: it answers
+     * stopServiceToken with [stopSelf] and every other call with the neutral
+     * value of its type, which is what a platform call that did nothing returns.
+     * Null when the interface is not there to implement.
+     */
+    private val activityManager: Any? by lazy {
+        runCatching {
+            val type = Class.forName("android.app.IActivityManager")
+            java.lang.reflect.Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, args ->
+                when (method.name) {
+                    "stopServiceToken" -> {
+                        val component = args?.getOrNull(0) as? ComponentName
+                        val startId = args?.getOrNull(2) as? Int ?: -1
+                        component?.let { stopSelf(it.className, startId) } ?: false
+                    }
+                    "equals" -> proxy === args?.getOrNull(0)
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "toString" -> "GuestServices.activityManager"
+                    else -> neutral(method.returnType)
+                }
+            }
+        }.onFailure { ArmbatLog.e(TAG, "guest services: no activity manager for stopSelf", it) }
+            .getOrNull()
+    }
+
+    private fun neutral(type: Class<*>): Any? = when (type) {
+        java.lang.Boolean.TYPE -> false
+        java.lang.Integer.TYPE -> 0
+        java.lang.Long.TYPE -> 0L
+        java.lang.Float.TYPE -> 0f
+        java.lang.Double.TYPE -> 0.0
+        java.lang.Short.TYPE -> 0.toShort()
+        java.lang.Byte.TYPE -> 0.toByte()
+        java.lang.Character.TYPE -> 0.toChar()
+        else -> null
     }
 
     /**
@@ -206,10 +275,9 @@ class GuestServices(
      *
      * A Service reaches everything through the base context it is attached to,
      * and the field setters of the platform's attach() (mClassName,
-     * mApplication) are not part of the public API. mActivityManager and mToken
-     * stay null on purpose: stopSelf answers early without them, and no library
-     * service calls startForeground, which is the only call that would need
-     * them.
+     * mApplication) are not part of the public API. mActivityManager is the
+     * container's own (see [activityManager]), so stopSelf reaches [stopSelf];
+     * mToken stays null, the proxy never looks at it.
      */
     private fun attach(service: Service, name: String) {
         val method = ContextWrapper::class.java
@@ -218,6 +286,10 @@ class GuestServices(
         method.invoke(service, context)
         field(service, "mClassName", name)
         application()?.let { field(service, "mApplication", it) }
+        activityManager?.let { manager ->
+            runCatching { field(service, "mActivityManager", manager) }
+                .onFailure { ArmbatLog.e(TAG, "guest service $name: stopSelf stays a no-op", it) }
+        }
     }
 
     private fun field(target: Any, name: String, value: Any?) {

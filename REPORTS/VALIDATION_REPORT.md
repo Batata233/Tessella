@@ -266,6 +266,45 @@ Avengers, Iron Man 3, MC4, OpenTTD, Freedoom e Luanti abrem como antes.
 Regressão JIT de 35 jogos depois de `a8a9a5a` e de `153ce8f`: sem mudança. O lote 2
 inteiro (12 jogos) também abre no modo estático; Pekka Kana 2 chega ao menu.
 
+- `fbbee51`: o context class loader da thread principal passa a ser o do jogo antes
+  de criar a Application (o LibGDX/ServiceLoader procurava as classes no container).
+  Destination Sol e Feudal Tactics passaram a abrir.
+- `01d9f79`: o sysroot do convidado ganhou shims de `libmediandk`, `libcamera2ndk` e
+  `libvulkan`. Antes o linker carregava as bibliotecas reais de 32 bits do aparelho:
+  a `libmediandk` puxava a `libandroidicu` e a `libvulkan` travava. Chamadas de mídia
+  e de câmera respondem com erro, e o Vulkan responde `VK_ERROR_INCOMPATIBLE_DRIVER`.
+  As features `android.hardware.vulkan.*` ficam escondidas quando os gráficos são
+  emulados. Com isso DuckRun (Godot 4.5) escolhe GLES e chega ao menu.
+- `f12177a`: `super.setRenderer` de subclasses de `GLSurfaceView` chama o método da
+  plataforma; antes a reescrita entrava em laço e dava ClassCastException (Bim!, axmol).
+- `97f4e9d`: apps em Go (gomobile) agora funcionam. Três correções:
+  - `/proc/self/auxv` devolve o auxv do convidado;
+  - `sigaltstack` tem semântica do Linux, e handlers com `SA_ONSTACK` rodam na pilha
+    alternativa;
+  - `Java_go_Universe__1init` (`__1` é escape, não assinatura) passou a ser registrado.
+
+  Boxcars chega à tela de login/"Play Offline".
+- *(este commit)* Duas correções de ciclo de vida e de dados:
+  - `stopSelf` de serviços hospedados funciona: o serviço recebe um
+    `IActivityManager` do container e o `onDestroy` roda, o que vale para todo
+    `IntentService`. O freeminer avisa o fim da extração no `onDestroy` e ficava em
+    "Carregando…"; agora chega ao menu.
+  - Cada jogo tem as próprias `SharedPreferences` em `android/data/<pacote>/shared_prefs`.
+    Antes todos gravavam na pasta do container e nomes iguais se misturavam: o
+    freeminer lia o `versionCode` salvo pelo Luanti. Arquivos antigos da pasta do
+    container são copiados no primeiro acesso.
+- Lote 3 do F-Droid (JIT): Meritous (pede a pasta de dados, como no aparelho), Li-Ri,
+  Open Golf, Warsmash, Burger Party, Apple Flinger, Natural Revenge, Xeonjia,
+  Ball2Box, Crawl MB, Sanmill, Retro Wars e DroidFish abrem. Destination Sol e Feudal
+  Tactics abrem depois de `fbbee51`.
+- Lote 4 do F-Droid (JIT): Vector Pinball, Fire Strike Retro, Critical Velocity, Beat
+  Feet, BlastOff, Cat a shooter, Falling Blocks, I Keep Having This Dream, Couch &
+  Cookies, Freebloks, Dima Defense, Quinb e Chess (jwtc) abrem. Bim!, DuckRun, Boxcars
+  e freeminer abrem depois das correções acima.
+
+Regressão JIT de 68 jogos (lotes 1–4) depois de `97f4e9d`: nenhuma regressão. Flicky
+Bee fica preto (ver limitações).
+
 ## Commits (a partir de `794257a`, armbat 0.2.1)
 
 Lista completa: `git log --oneline 794257a..HEAD`.
@@ -332,6 +371,15 @@ Nada foi enviado ao GitHub (`git push` não foi executado).
     **`GuestWindowManager`** (`VerifyError`): resolvidos em `7e74468`, `d34565a` e
     `ec92bad`.
 16. **Batman TDKR (repacote):** quadro preto. Ver a tabela da Gameloft acima.
+17. **Simon Tatham's Puzzles** roda o gerador `libpuzzlesgen.so` como um processo ARM32
+    separado (`ProcessBuilder`). O container não executa binários ELF de 32 bits como
+    processos, então o jogo abre a Play Store. Só ele e talvez o DroidFish (motores
+    externos) usam isso no catálogo testado.
+18. **Flicky Bee** (Godot 4.0.3, renderer "mobile"): exige Vulkan, e o Godot 4.0 não
+    tem fallback para GLES. Seria preciso uma ponte Vulkan 32→64 bits completa. Jogos
+    Godot 4.x com o renderer de compatibilidade abrem (DuckRun).
+19. **GNU Go (gobandroid)** é um plugin sem activity, não um jogo. **Meritous** pede a
+    pasta de dados pelo seletor do sistema, como no aparelho.
 
 ## Limpeza feita
 
