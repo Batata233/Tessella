@@ -2,6 +2,7 @@
 #include <android/asset_manager_jni.h>
 #include <android/configuration.h>
 #include <android/log.h>
+#include <android/looper.h>
 
 #include "armbat/log.h"
 #include <dlfcn.h>
@@ -312,6 +313,17 @@ struct LooperSource {
     std::uint32_t data = 0;
 };
 
+// A source with a callback on a looper that belongs to a platform thread. The
+// platform's loop calls HostLooperCallback with this as its data; the entry
+// stays allocated for the life of the process, because a removal from another
+// thread can race a dispatch that already holds the pointer.
+struct HostLooperSource {
+    std::uint32_t fd = 0;
+    std::uint32_t callback = 0;
+    std::uint32_t data = 0;
+    std::atomic<bool> live{true};
+};
+
 struct Looper {
     std::uint32_t handle = 0;
     int wake_read = -1;
@@ -320,6 +332,14 @@ struct Looper {
     // does, so the list is guarded; the wait itself copies it and unlocks.
     std::mutex mutex;
     std::vector<LooperSource> sources;
+    // Tessella: the platform looper of the thread, when it has one (the main
+    // thread, a HandlerThread). That thread runs the platform's loop and never
+    // the guest's ALooper_pollOnce, so a descriptor with a callback attached
+    // there was never dispatched: Flutter posts every task of its platform
+    // thread through a timerfd on the main thread's looper, and the engine
+    // waited forever for the first one. Those sources go to this looper.
+    ALooper* host = nullptr;
+    std::unordered_map<std::uint32_t, HostLooperSource*> host_sources;
 };
 
 struct LooperTable {
@@ -381,13 +401,71 @@ Looper* CreateThreadLooper() {
         table.by_handle.emplace(handle, std::move(looper));
     }
     g_thread_looper = LooperForHandle(handle);
+    if (g_thread_looper != nullptr) {
+        g_thread_looper->host = ::ALooper_forThread();
+        if (g_thread_looper->host != nullptr) {
+            ::ALooper_acquire(g_thread_looper->host);
+            ARMBAT_LOG_INFO("Armbat", "looper: %u is the platform looper of tid=%d", handle,
+                            ::gettid());
+        }
+    }
     return g_thread_looper;
+}
+
+// Runs a guest looper callback for the platform's loop.
+std::mutex g_result_runner_mutex;
+std::shared_ptr<GuestResultRunner> g_result_runner;
+
+int HostLooperCallback(int fd, int events, void* data) {
+    auto* source = static_cast<HostLooperSource*>(data);
+    if (source == nullptr || !source->live.load(std::memory_order_acquire)) {
+        return 0;
+    }
+    std::shared_ptr<GuestResultRunner> runner;
+    {
+        const std::lock_guard lock(g_result_runner_mutex);
+        runner = g_result_runner;
+    }
+    if (runner == nullptr || !*runner) {
+        source->live.store(false, std::memory_order_release);
+        return 0;
+    }
+    std::uint32_t keep = 1;
+    if (!(*runner)(source->callback,
+                   {static_cast<std::uint32_t>(fd), static_cast<std::uint32_t>(events), source->data},
+                   &keep)) {
+        return 1;
+    }
+    if (keep == 0) {
+        source->live.store(false, std::memory_order_release);
+        return 0;
+    }
+    return 1;
 }
 
 // One descriptor is one source: re-attaching the same queue replaces the entry
 // instead of handing one descriptor to two wakes.
 void LooperAddSource(Looper& looper, const LooperSource& source) {
     const std::lock_guard lock(looper.mutex);
+    if (looper.host != nullptr && source.callback != 0) {
+        auto* entry = new HostLooperSource();
+        entry->fd = source.fd;
+        entry->callback = source.callback;
+        entry->data = source.data;
+        if (const auto old = looper.host_sources.find(source.fd); old != looper.host_sources.end()) {
+            old->second->live.store(false, std::memory_order_release);
+        }
+        looper.host_sources[source.fd] = entry;
+        // The platform replaces a descriptor that is already attached.
+        ::ALooper_addFd(looper.host, static_cast<int>(source.fd), ALOOPER_POLL_CALLBACK,
+                        static_cast<int>(source.events), HostLooperCallback, entry);
+        looper.sources.erase(std::remove_if(looper.sources.begin(), looper.sources.end(),
+                                            [&source](const LooperSource& existing) {
+                                                return existing.fd == source.fd;
+                                            }),
+                             looper.sources.end());
+        return;
+    }
     for (LooperSource& existing : looper.sources) {
         if (existing.fd == source.fd) {
             existing = source;
@@ -399,6 +477,12 @@ void LooperAddSource(Looper& looper, const LooperSource& source) {
 
 bool LooperRemoveSource(Looper& looper, std::uint32_t fd) {
     const std::lock_guard lock(looper.mutex);
+    if (const auto hosted = looper.host_sources.find(fd); hosted != looper.host_sources.end()) {
+        hosted->second->live.store(false, std::memory_order_release);
+        looper.host_sources.erase(hosted);
+        ::ALooper_removeFd(looper.host, static_cast<int>(fd));
+        return true;
+    }
     const auto end = std::remove_if(looper.sources.begin(), looper.sources.end(),
                                     [fd](const LooperSource& source) {
                                         return source.fd == fd;
@@ -927,6 +1011,31 @@ std::int32_t GuestSdkVersion() {
 void SetGuestHeap(GuestHeap* heap) { g_heap = heap; }
 void SetGuestMemory(GuestMemory* memory) { g_memory = memory; }
 void SetGuestKernel(GuestKernel* kernel) { g_kernel = kernel; }
+
+void SetGuestResultRunner(GuestResultRunner runner) {
+    const bool closing = !runner;
+    {
+        const std::lock_guard lock(g_result_runner_mutex);
+        g_result_runner = closing ? nullptr
+                                  : std::make_shared<GuestResultRunner>(std::move(runner));
+    }
+    if (!closing) {
+        return;
+    }
+    // The guest these callbacks run in is going away: every source attached to
+    // a platform looper leaves it, or the platform's loop would call into an
+    // arena that no longer exists.
+    LooperTable& table = Loopers();
+    const std::lock_guard table_lock(table.mutex);
+    for (auto& [handle, looper] : table.by_handle) {
+        const std::lock_guard lock(looper->mutex);
+        for (auto& [fd, source] : looper->host_sources) {
+            source->live.store(false, std::memory_order_release);
+            ::ALooper_removeFd(looper->host, static_cast<int>(fd));
+        }
+        looper->host_sources.clear();
+    }
+}
 
 bool AttachGuestLooperSource(std::uint32_t looper_handle, std::uint32_t fd, std::uint32_t ident,
                              std::uint32_t events, std::uint32_t callback, std::uint32_t data) {
@@ -1623,7 +1732,12 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         }
         call.Return(g_thread_looper != nullptr ? g_thread_looper->handle : 0u);
     });
+    // A platform thread that has a looper of its own answers with it, as on a
+    // device; a thread the guest created has none until ALooper_prepare.
     registry.Add("ALooper_forThread", [](HleCall& call) {
+        if (g_thread_looper == nullptr && ::ALooper_forThread() != nullptr) {
+            CreateThreadLooper();
+        }
         call.Return(g_thread_looper != nullptr ? g_thread_looper->handle : 0u);
     });
     registry.Add("ALooper_acquire", [](HleCall&) {});
@@ -1636,6 +1750,9 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         Looper* looper = LooperForHandle(call.Arg(0));
         if (looper == nullptr || looper->wake_write < 0) {
             return;
+        }
+        if (looper->host != nullptr) {
+            ::ALooper_wake(looper->host);
         }
         const char byte = 1;
         // A full pipe already carries a wake the reader has not taken yet.
@@ -2337,8 +2454,13 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
             first = seen.size() < 200 && seen.insert(name).second;
         }
         if (first) {
-            Log("eglGetProcAddress(" + name + ") -> " +
-                (address != 0 ? std::to_string(address) : std::string("null")));
+            if (address == 0) {
+                // Kept at warning level: a renderer that validates its function
+                // table (Skia, Flutter's) gives up on one null without saying which.
+                ARMBAT_LOG_WARN("Armbat", "eglGetProcAddress(%s) -> null", name.c_str());
+            } else {
+                Log("eglGetProcAddress(" + name + ") -> " + std::to_string(address));
+            }
         }
         call.Return(address);
     });

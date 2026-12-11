@@ -301,6 +301,13 @@ using GuestCallRunner =
     std::function<bool(std::uint32_t entry, const std::vector<std::uint32_t>& args)>;
 void SetGuestCallRunner(GuestCallRunner runner);
 
+// The same, for a call whose answer matters: a looper callback that returns 0
+// asks to leave the looper. Used for the descriptors a guest attaches to the
+// looper of a platform thread (see ALooper_addFd), whose loop is the platform's.
+using GuestResultRunner = std::function<bool(
+    std::uint32_t entry, const std::vector<std::uint32_t>& args, std::uint32_t* result)>;
+void SetGuestResultRunner(GuestResultRunner runner);
+
 // Stops the thread that delivers those callbacks. Called before the container
 // tears down the arena that thread runs on.
 void StopGuestCallThread();

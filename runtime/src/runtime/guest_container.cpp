@@ -1722,6 +1722,11 @@ GuestContainer::GuestContainer() : impl_(std::make_unique<Impl>()) {
         std::uint32_t high = 0;
         return RunOnGuestThread(entry, args, &result, &high);
     });
+    SetGuestResultRunner([this](std::uint32_t entry, const std::vector<std::uint32_t>& args,
+                                std::uint32_t* result) {
+        std::uint32_t high = 0;
+        return RunOnGuestThread(entry, args, result, &high);
+    });
 }
 
 GuestContainer::~GuestContainer() {
@@ -1729,6 +1734,7 @@ GuestContainer::~GuestContainer() {
     // arena is.
     StopGuestCallThread();
     SetGuestCallRunner(nullptr);
+    SetGuestResultRunner(nullptr);
     // The sensor handles point into that same arena; stop the pump that feeds
     // them first.
     StopGuestSensors();
