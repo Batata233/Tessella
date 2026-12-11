@@ -220,7 +220,7 @@ internal object GuestNatives {
      * a child's finish() and startActivityForResult() to its parent, which is
      * how the container keeps both inside the guest.
      */
-    external fun setActivityParent(activity: Activity, parent: Activity): Boolean
+    external fun setActivityParent(activity: Activity, parent: Activity?): Boolean
 
     /**
      * Delivers a result the platform would have sent to the guest activity.

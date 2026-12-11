@@ -83,7 +83,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 30
+    private const val CACHE_VERSION = 31
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -137,6 +137,8 @@ object GuestDex {
 
     private const val DISPLAY_CLASS = "Landroid/view/Display;"
     private const val GUEST_DISPLAY = "Ldev/armbat/GuestDisplay;"
+    private const val GUEST_ACTION_BAR = "Ldev/armbat/GuestActionBar;"
+    private const val ACTION_BAR_CLASS = "Landroid/app/ActionBar;"
 
     private const val SSL_SOCKET_CLASS = "Ljavax/net/ssl/SSLSocket;"
     private const val GUEST_TLS = "Ldev/armbat/GuestTls;"
@@ -356,6 +358,7 @@ object GuestDex {
                     EGL11_CLASS,
                     EGL14_CLASS,
                     GL_SURFACE_VIEW_CLASS,
+                    ACTION_BAR_CLASS,
                     ADS_SDK_CLASS,
                     PLAY_SERVICES_UTIL_CLASS,
                     PLAY_SERVICES_AVAILABILITY_CLASS,
@@ -456,6 +459,7 @@ object GuestDex {
                         tlsProtocols(instruction)?.let { return it }
                         displayRotation(instruction)?.let { return it }
                         defaultDisplay(instruction)?.let { return it }
+                        actionBar(instruction)?.let { return it }
                         playServices(instruction)?.let { return it }
                         adNetwork(instruction)?.let { return it }
                         redirect(instruction)?.let { return it }
@@ -1217,6 +1221,31 @@ object GuestDex {
             "getDefaultDisplay",
             listOf("Ljava/lang/Object;"),
             DISPLAY_CLASS,
+        )
+        return asStatic(instruction, target)
+    }
+
+    /**
+     * Activity.getActionBar() answers null for a child activity, and every
+     * hosted guest is one (its mParent is the container, for finish()). The
+     * call goes to [GuestActionBar], which builds the real bar once.
+     */
+    private fun actionBar(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.name != "getActionBar" || reference.parameterTypes.isNotEmpty() ||
+            reference.returnType != ACTION_BAR_CLASS
+        ) {
+            return null
+        }
+        if (instruction.opcode != Opcode.INVOKE_VIRTUAL && instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE) {
+            return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_ACTION_BAR,
+            "get",
+            listOf("Ljava/lang/Object;"),
+            ACTION_BAR_CLASS,
         )
         return asStatic(instruction, target)
     }

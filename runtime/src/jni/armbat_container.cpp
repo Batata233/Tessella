@@ -1120,7 +1120,9 @@ namespace {
 // and write are denied.
 bool WriteTrustedField(JNIEnv* env, jobject target, const char* name, const char* signature,
                        jobject value) {
-    if (target == nullptr || value == nullptr) {
+    // A null value is a legitimate write: GuestActionBar clears mParent for
+    // the one call that builds the action bar.
+    if (target == nullptr) {
         return false;
     }
     JavaVM* vm = nullptr;
@@ -1133,7 +1135,7 @@ bool WriteTrustedField(JNIEnv* env, jobject target, const char* name, const char
     }
     auto target_class_ref = static_cast<jclass>(env->NewGlobalRef(target_class));
     jobject target_ref = env->NewGlobalRef(target);
-    jobject value_ref = env->NewGlobalRef(value);
+    jobject value_ref = value != nullptr ? env->NewGlobalRef(value) : nullptr;
     env->DeleteLocalRef(target_class);
     std::atomic<bool> written{false};
     std::thread worker([&] {
@@ -1153,7 +1155,9 @@ bool WriteTrustedField(JNIEnv* env, jobject target, const char* name, const char
         vm->DetachCurrentThread();
     });
     worker.join();
-    env->DeleteGlobalRef(value_ref);
+    if (value_ref != nullptr) {
+        env->DeleteGlobalRef(value_ref);
+    }
     env->DeleteGlobalRef(target_ref);
     env->DeleteGlobalRef(target_class_ref);
     return written;

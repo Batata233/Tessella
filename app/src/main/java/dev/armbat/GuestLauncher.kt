@@ -859,6 +859,12 @@ class GuestLauncher(private val host: Activity) {
 
     private var measuredLogged = false
 
+    // Tessella: whether the archive's code asks for its action bar. An app that
+    // builds its UI on the bar (Freedoom's launcher puts its tabs there) gets a
+    // NullPointerException from the bar the container strips off every guest
+    // window; such an app keeps the bar its theme gives it, like on a device.
+    private var guestUsesActionBar = false
+
     /**
      * Hosts the guest's decor view at the virtual aspect ratio and maps touches
      * into its coordinate space.
@@ -1517,6 +1523,12 @@ class GuestLauncher(private val host: Activity) {
         if (dexFiles.isEmpty()) {
             throw IllegalStateException(host.getString(R.string.error_no_dex))
         }
+        guestUsesActionBar = dexFiles
+            .filter { it.name != "guestplatform.dex" }
+            .any { GuestDexScan.containsAny(it, listOf("getActionBar")) }
+        if (guestUsesActionBar) {
+            ArmbatLog.i(TAG, "guest uses its action bar: the window keeps it")
+        }
         // The archive's own target SDK, read before anything native happens: the
         // guest's linker needs it to keep the behaviour this build was tested
         // against.
@@ -2111,7 +2123,17 @@ class GuestLauncher(private val host: Activity) {
         val type = prepared.loader.loadClass(request.className)
         val activity = type.getDeclaredConstructor().newInstance() as Activity
         val context = session.context
-        val theme = archiveTheme(archive)
+        val theme = archiveTheme(archive).let { declared ->
+            // An archive without a theme gets the platform default of its
+            // target SDK on a device, which is the one with the action bar.
+            if (declared == 0 && guestUsesActionBar &&
+                (archive.applicationInfo?.targetSdkVersion ?: 0) >= 14
+            ) {
+                android.R.style.Theme_DeviceDefault_Light_DarkActionBar
+            } else {
+                declared
+            }
+        }
         // PhoneWindow takes its theme from the context as well as from the
         // Activity, so the archive's theme has to land here: otherwise the
         // decor grows a title/action bar that the guest does not know about.
@@ -2124,7 +2146,9 @@ class GuestLauncher(private val host: Activity) {
         // are off by its height. The platform's own NoTitleBar style is applied
         // last, after the archive's theme, so no theme of an archive can put the
         // bar back.
-        context.theme.applyStyle(android.R.style.Theme_NoTitleBar, true)
+        if (!guestUsesActionBar) {
+            context.theme.applyStyle(android.R.style.Theme_NoTitleBar, true)
+        }
         attachBaseContext(activity, context)
         attachFragments(activity)
         field(activity, "mResources", prepared.resources)
@@ -2185,7 +2209,9 @@ class GuestLauncher(private val host: Activity) {
         // style is read from the theme: asking for the feature as well is what
         // keeps the decor from installing an action bar even when the archive's
         // theme declares one. It has to happen before any content is added.
-        window.requestFeature(Window.FEATURE_NO_TITLE)
+        if (!guestUsesActionBar) {
+            window.requestFeature(Window.FEATURE_NO_TITLE)
+        }
         // A guest dialog is a window of its own: Dialog captures the activity's
         // manager in its constructor and adds its decor through it. The window
         // below is the hosted window, and setWindowManager gives it the host's
@@ -2217,6 +2243,14 @@ class GuestLauncher(private val host: Activity) {
         // is laid out below a strip that the guest does not account for.
         if (theme != 0) {
             activity.setTheme(theme)
+            if (guestUsesActionBar) {
+                // A child activity's theme starts as a copy of its parent's --
+                // the container's, which has no action bar -- and the archive's
+                // style is laid over it without force, so the parent's
+                // windowActionBar=false stays. An archive that uses its bar
+                // needs its own style to win.
+                activity.theme.applyStyle(theme, true)
+            }
         }
         activity.setIntent(request.intent)
 
@@ -2350,7 +2384,18 @@ class GuestLauncher(private val host: Activity) {
         // the virtual area while the guest still hit-tests from 0.
         frame.setOnApplyWindowInsetsListener { _, _ -> android.view.WindowInsets.CONSUMED }
         stage(LaunchStage.READY)
-        host.setContentView(stageWith(frame))
+        val staged = stageWith(frame)
+        // The stage is reused from one activity of the archive to the next, and
+        // from the second one on it is already the host's content. Setting it
+        // again takes it out of the window and puts it back, so every view of
+        // the activity that was just added is detached at once: a
+        // GLSurfaceView then asks its GL thread to exit and waits for it from
+        // the main thread (Freedoom's game screen never appeared, its
+        // MyGLSurfaceView waiting in requestExitAndWait). A device never
+        // detaches a view that is staying on screen.
+        if (staged.parent == null) {
+            host.setContentView(staged)
+        }
         // The archive is visible from here, so a later failure keeps what the
         // session already has instead of taking the splash down with it.
         settled = true
