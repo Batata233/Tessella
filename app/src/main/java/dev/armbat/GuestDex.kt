@@ -83,7 +83,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 32
+    private const val CACHE_VERSION = 33
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -949,6 +949,9 @@ object GuestDex {
                         reference.returnType,
                     ),
                 )
+            // A super call goes to its own helper, which runs the framework's
+            // method non-virtually: the virtual one would re-enter an override
+            // with the same descriptor (Axmol's casts its argument).
             reference.name == "setRenderer" &&
                 reference.definingClass == GL_SURFACE_VIEW_CLASS &&
                 reference.parameterTypes.size == 1 ->
@@ -956,7 +959,9 @@ object GuestDex {
                     instruction,
                     ImmutableMethodReference(
                         GUEST_PRESENT,
-                        reference.name,
+                        if (instruction.opcode == Opcode.INVOKE_SUPER ||
+                            instruction.opcode == Opcode.INVOKE_SUPER_RANGE
+                        ) "setRendererSuper" else reference.name,
                         listOf(GL_SURFACE_VIEW_CLASS) + reference.parameterTypes,
                         reference.returnType,
                     ),

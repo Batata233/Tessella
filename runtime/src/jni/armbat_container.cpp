@@ -1445,6 +1445,23 @@ Java_dev_armbat_GuestPresent_nativePresent(JNIEnv* /*env*/, jobject /*self*/) {
     armbat::image::PresentNow();
 }
 
+// super.setRenderer from a GLSurfaceView subclass, rewritten to GuestPresent:
+// the framework's method, whatever the subclass overrides.
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestPresent_nativeSetRenderer(JNIEnv* env, jobject /*self*/, jobject view,
+                                               jobject renderer) {
+    jclass type = env->FindClass("android/opengl/GLSurfaceView");
+    if (type == nullptr) {
+        return;
+    }
+    const jmethodID method =
+        env->GetMethodID(type, "setRenderer", "(Landroid/opengl/GLSurfaceView$Renderer;)V");
+    if (method != nullptr) {
+        env->CallNonvirtualVoidMethod(view, type, method, renderer);
+    }
+    env->DeleteLocalRef(type);
+}
+
 // Guest dex that asks for a direct buffer gets its bytes from the guest arena.
 // The bridge mirrors a host buffer into the arena, and a mirror only travels
 // back when the guest asks for the address again; an archive that hands the

@@ -61,8 +61,54 @@ object GuestPresent {
             view.setRenderer(renderer)
             return
         }
+        // A subclass that overrides setRenderer gets the archive's own
+        // renderer: its override may keep it as its own type (Axmol casts it
+        // to AxmolRenderer), and the wrapper would fail that cast. The
+        // override's own super call reaches [setRendererSuper], which wraps.
+        if (overridesSetRenderer(view.javaClass)) {
+            view.setRenderer(renderer)
+            return
+        }
         multisample(view)
         view.setRenderer(Presenting(renderer))
+    }
+
+    /**
+     * `super.setRenderer(renderer)` from a GLSurfaceView subclass. The
+     * framework's method has to run, not the subclass's: a virtual call from
+     * here would land in the override that made this call, and the wrapper
+     * would reach the override's cast.
+     */
+    @JvmStatic
+    fun setRendererSuper(view: GLSurfaceView, renderer: GLSurfaceView.Renderer) {
+        val wrapped = if (renderer is Presenting) {
+            renderer
+        } else {
+            multisample(view)
+            Presenting(renderer)
+        }
+        nativeSetRenderer(view, wrapped)
+    }
+
+    /** GLSurfaceView.setRenderer called non-virtually (JNI CallNonvirtualVoidMethod). */
+    private external fun nativeSetRenderer(view: GLSurfaceView, renderer: GLSurfaceView.Renderer)
+
+    private val overrides = java.util.concurrent.ConcurrentHashMap<Class<*>, Boolean>()
+
+    private fun overridesSetRenderer(type: Class<*>): Boolean = overrides.getOrPut(type) {
+        var current: Class<*>? = type
+        var found = false
+        while (current != null && current != GLSurfaceView::class.java) {
+            if (runCatching {
+                    current!!.getDeclaredMethod("setRenderer", GLSurfaceView.Renderer::class.java)
+                }.isSuccess
+            ) {
+                found = true
+                break
+            }
+            current = current.superclass
+        }
+        found
     }
 
     /**
