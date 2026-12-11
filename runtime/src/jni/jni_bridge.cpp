@@ -955,6 +955,13 @@ struct JniBridge::Impl {
     // VM. Callers key their own caches by it (Unity's proxy bridge does), so a
     // fresh index per call turns a cached method into an unknown one.
     std::unordered_map<jmethodID, std::uint32_t> method_ids;
+    // The same for fields. ART hands out one jfieldID per field, so a guest
+    // that asks again gets the slot it got before. Without it every
+    // GetFieldID took a new slot: SDL 2.0's asset open asks for
+    // FileDescriptor.descriptor on every file, the table was full after a few
+    // thousand files, and from then on every field read answered 0 -- Rocks'n'
+    // Diamonds sought its images on fd 0 and stopped at "Can't seek".
+    std::unordered_map<jfieldID, std::uint32_t> field_ids;
 
     jobject loader = nullptr;
     jmethodID loader_load_class = nullptr;
@@ -2868,6 +2875,12 @@ struct JniBridge::Impl {
             jfieldID field = env->GetFieldID(type, name.c_str(), signature.c_str());
             if (field == nullptr) {
                 env->ExceptionClear();
+                // A null field id reads as 0 and writes nowhere, and the guest
+                // rarely checks it: name it once.
+                if (LogAllowed("jni-missing-field", 32)) {
+                    ARMBAT_LOG_WARN("Armbat", "jni: GetFieldID(%s %s) not found", name.c_str(),
+                                    signature.c_str());
+                }
                 call.Return(0);
                 return;
             }
@@ -2887,6 +2900,12 @@ struct JniBridge::Impl {
             jfieldID field = env->GetStaticFieldID(type, name.c_str(), signature.c_str());
             if (field == nullptr) {
                 env->ExceptionClear();
+                // A null field id reads as 0 and writes nowhere, and the guest
+                // rarely checks it: name it once.
+                if (LogAllowed("jni-missing-field", 32)) {
+                    ARMBAT_LOG_WARN("Armbat", "jni: GetStaticFieldID(%s %s) not found", name.c_str(),
+                                    signature.c_str());
+                }
                 call.Return(0);
                 return;
             }
@@ -3237,12 +3256,21 @@ struct JniBridge::Impl {
 
     std::uint32_t AddField(jfieldID field, const std::string& signature, bool is_static) {
         const std::lock_guard lock(refs_mutex);
+        if (const auto found = field_ids.find(field); found != field_ids.end()) {
+            return found->second;
+        }
         const std::uint32_t count = field_count.load(std::memory_order_relaxed);
         if (count >= kMaxFields) {
+            static std::atomic<int> reported{0};
+            if (reported.fetch_add(1, std::memory_order_relaxed) < 4) {
+                ARMBAT_LOG_ERROR("Armbat", "jni: field table is full, %s is not readable",
+                                 signature.c_str());
+            }
             return 0;
         }
         field_slots[count].store(new FieldRef{field, signature, is_static},
                                  std::memory_order_relaxed);
+        field_ids.emplace(field, count + 1);
         field_count.store(count + 1, std::memory_order_release);
         return count + 1;
     }
