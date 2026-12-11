@@ -36,7 +36,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
-import android.view.WindowManagerImpl
 import android.view.WindowMetrics
 import android.widget.FrameLayout
 import dalvik.system.DexClassLoader
@@ -442,7 +441,7 @@ class GuestLauncher(private val host: Activity) {
          *
          * Guest code that asks how big its screen is goes through the window
          * manager, which still answers with the virtual display and its guest
-         * metrics (see guestWindowManager). A WebView, however, creates a
+         * metrics (see GuestDex.defaultDisplay). A WebView, however, creates a
          * window context on the display it reads from its context; when that
          * was the virtual display, Chromium rendered into a display whose
          * SurfaceTexture nobody consumes, and the page was never visible --
@@ -833,40 +832,6 @@ class GuestLauncher(private val host: Activity) {
         }
     }
 
-    /**
-     * The window manager a guest Activity uses for its own windows.
-     *
-     * Two answers have to disagree here. getDefaultDisplay() has to describe
-     * the virtual screen, because engines of the 2.x era read the display to
-     * map input: N.O.V.A 3 scales every touch by 1920/screenHeight before it
-     * hit-tests its own canvas, so with the panel's size no touch reached the
-     * button it landed on. Adds, however, have to reach the container's
-     * display: the virtual display's surface has no consumer, and a window
-     * added on it is never visible. The platform derives both from the
-     * manager's context, so the split is only possible in a subclass -- the
-     * context is the host Activity, while getDefaultDisplay() is overridden
-     * with the guest's display.
-     *
-     * The default token is the host's activity token. A Dialog captures this
-     * manager from Context.getSystemService(WINDOW_SERVICE) in its constructor
-     * and calls addView on it from show(); without a parent window and without
-     * a default token the platform would add the dialog with a null token and
-     * WindowManager throws BadTokenException.
-     *
-     * WindowManagerImpl itself is @hide but public at runtime, and the app is
-     * debuggable, which is what lets the subclass link against it. The
-     * (Context) constructor is the one that exists on every supported release.
-     */
-    private class GuestWindowManager(
-        context: Context,
-        private val guestDisplay: Display,
-    ) : WindowManagerImpl(context) {
-        override fun getDefaultDisplay(): Display = guestDisplay
-    }
-
-    private fun guestWindowManager(screen: Display): WindowManagerImpl? = runCatching {
-        GuestWindowManager(host, measuredDisplay(screen)).also { it.setDefaultToken(hostToken) }
-    }.onFailure { ArmbatLog.w(TAG, "guest window manager failed: $it") }.getOrNull()
 
     /**
      * The virtual display as a guest measures it.
@@ -2258,15 +2223,12 @@ class GuestLauncher(private val host: Activity) {
         // null token. The platform casts the argument to WindowManagerImpl,
         // which is what the container's own manager is.
         window.setWindowManager(host.windowManager, hostToken, host.packageName)
-        // The manager the guest reads its screen size from and adds dialogs
-        // through. It answers getDefaultDisplay() with the virtual screen,
-        // while adds reach the host's display; see guestWindowManager.
-        field(
-            activity,
-            "mWindowManager",
-            guestWindowManager(session.screen.display.display)
-                ?: window.windowManager,
-        )
+        // The manager the guest adds dialogs through: the window's own, which
+        // carries the host token and reaches the host's display. The virtual
+        // screen size comes from the dex rewrite of getDefaultDisplay()
+        // (GuestDex.defaultDisplay); a WindowManagerImpl subclass cannot do it,
+        // because the class is final on current releases and failed to verify.
+        field(activity, "mWindowManager", window.windowManager)
         field(activity, "mWindow", window)
         window.callback = activity
         val attributes = window.attributes
