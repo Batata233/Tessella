@@ -107,7 +107,11 @@ std::uint32_t ReadWord(const GuestArena& arena, std::uint32_t address) {
 // from /proc/self/maps. False when the page could not be opened.
 bool WriteWord(GuestArena& arena, std::uint32_t address, std::uint32_t word) {
     const auto host = reinterpret_cast<std::uintptr_t>(arena.Ptr(address));
-    constexpr std::uintptr_t kPage = 4096;
+    // The host page size is not fixed (16 KiB kernels exist): the window has
+    // to cover exactly the pages the word lives on.
+    const long host_page = ::sysconf(_SC_PAGESIZE);
+    const std::uintptr_t kPage =
+        host_page > 0 ? static_cast<std::uintptr_t>(host_page) : 4096;
     const std::uintptr_t begin = host & ~(kPage - 1);
     int original = PROT_READ;
     if (std::FILE* maps = std::fopen("/proc/self/maps", "re")) {
@@ -158,6 +162,11 @@ bool MatchNativeStartGate(const GuestArena& arena, std::uint32_t gate) {
 std::uint32_t FindNativeStartEpilogue(const GuestArena& arena, std::uint32_t gate,
                                       std::uint32_t end) {
     for (std::uint32_t offset = 0x5c; gate + offset + 4 <= end; offset += 4) {
+        // The scan window may run past the mapped image on a short library:
+        // never read a word the arena does not own.
+        if (!arena.IsMapped(gate + offset, 4)) {
+            break;
+        }
         if (ReadWord(arena, gate + offset) == 0xe8bd4010u) {
             return gate + offset;
         }
@@ -284,6 +293,30 @@ void SetLicenseCompatPatches(bool enabled) {
 
 bool LicenseCompatEnabled() {
     return g_license_compat.load(std::memory_order_acquire);
+}
+
+// The offline license flow never runs the installer's server round-trip, so
+// the engine's "licence checked" flag stays zero and its zero path writes
+// through lock pointers only that flow fills (N.O.V.A. 3's GL2JNILib_init
+// crashes on both: *lockPointer4 = 1 and (*lockPointer3)++). Under the
+// compat switch the container seeds the flag the way a passed check leaves
+// it, keyed on the exported symbol name and only while it still reads zero,
+// so a real check's answer is never overwritten.
+bool SeedLicenseCompatWord(GuestArena& arena, std::uint32_t address,
+                           std::string_view name, std::uint32_t value) {
+    if (!LicenseCompatEnabled() || address == 0 || !arena.IsMapped(address, 4)) {
+        return false;
+    }
+    if (ReadWord(arena, address) != 0) {
+        return false;
+    }
+    if (!WriteWord(arena, address, value)) {
+        return false;
+    }
+    const std::string label(name);
+    ARMBAT_LOG_INFO("Armbat", "license compat: seeded '%s' 0x%08x = %u (was 0)",
+                    label.c_str(), address, value);
+    return true;
 }
 
 bool LicenseNativeStartPatched() {

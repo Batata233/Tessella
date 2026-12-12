@@ -2664,6 +2664,13 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
             return false;
         }
         TessellaLibraryLoaded(impl_->arena, impl_->machine.get(), impl_->hle.get(), path);
+        // The offline flow never sets the engine's licence flag; seed it the
+        // way a passed check leaves it so GL init's zero path -- the writes
+        // through the lock pointers only the server flow fills -- is skipped.
+        if (armbat::LicenseCompatEnabled()) {
+            const std::uint32_t flag = impl_->bionic->Dlsym(handle, "isCheckLicence");
+            armbat::SeedLicenseCompatWord(impl_->arena, flag, "isCheckLicence", 1);
+        }
         const std::uint32_t on_load = impl_->bionic->Dlsym(handle, "JNI_OnLoad");
         if (on_load != 0) {
             impl_->on_load.push_back(PendingOnLoad{path, library.file, library.soname, on_load});

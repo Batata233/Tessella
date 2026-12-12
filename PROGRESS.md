@@ -1,22 +1,23 @@
 # PROGRESS
 
-## 2026-12-12 — Gameloft gameplay unblock (webkit + InertProgressDialog + nativeStart)
+## 2026-12-12 — N.O.V.A. 3 em gameplay + blindagens do license compat
 
-- Stubs `android.webkit` (`platform/src/android/webkit/`) + delegação
-  child-first em `GuestClassLoader`/`GuestDexClassLoader` (validado no 9mm e
-  no TASM2) + stubs de billing/IAB (`drmBillingInit/SendData/Active`,
-  GDRMPolicy) sob `drmGate`.
-- 9mm HD: `InertProgressDialog` (dismiss + troca do campo `v`) elimina o roubo
-  de foco; vídeo toca e `GLGame_nativeInit OK!` chega nativo. Restante:
-  SIGSEGV na render thread (`NVThreadGetCurrentJNIEnv` caminho 0x283db4,
-  global de VM NULL — estado do engine; próximo passo: watchpoint no guest).
-- NOVA3: `PatchNativeStartGateAt` (WriteWord via mprotect + invalidação de
-  cache) com wiring no bulk load de `guest_container.cpp`: gate patchado 2x +
-  `patched nativeStart ran the allocation`. Restante: `GL2JNILib_init+0x8ac`
-  (`isCheckLicence`==0 → deref NULL de `lockPointer3` — estado de licença do
-  engine, ambos símbolos `.bss` identificados).
-- TASM2: `GameLauncherActivity` shown; processos mortos por SIGKILL do
-  sistema (sem fault do guest); OBB ausente (pasta obb inexistente, nada em
-  `~/Downloads/`).
+- NOVA3 chega a **gameplay** no Thor: `SeedLicenseCompatWord` semeia o símbolo
+  exportado `isCheckLicence` com 1 (só enquanto lê 0, sob
+  `LicenseCompatEnabled()`, via `Dlsym` do guest + `WriteWord` com mprotect),
+  pulando os dois caminhos de zero que dereferenciam `lockPointer3/4` NULL em
+  `GL2JNILib_init+0x8ac/+0xb8`. Run v3: seed nas 2 libs + gate patchado 2x +
+  engine renderizando (267k `glDrawElements`); screenshot
+  `build/lab/nova3/gameplay.png`.
+- Blindagens de revisão: `WriteWord` com `::sysconf(_SC_PAGESIZE)` (fallback
+  4096) e `FindNativeStartEpilogue` com guarda `IsMapped` antes de cada word.
+- RE da família de licença (`libNOVA3_neon.so`): `LicenseCheck`,
+  `isCheckLicence`, `lockPointer1..4` (GLOBAL OBJECT em `.bss`);
+  `lockPointerN` só é preenchido em `GDRMPolicy_nativeAllow` (stubada offline);
+  `isCheckLicence` só é lido em `GL2JNILib_init`.
+- Ciclos anteriores do dia mantidos: stubs `android.webkit` + child-first,
+  billing/IAB stubs, `InertProgressDialog` (9mm até `GLGame_nativeInit OK!`,
+  restante: render thread `NVThreadGetCurrentJNIEnv` 0x283db4), TASM2 com OBB
+  ausente (SIGKILL do sistema, sem fault do guest).
 - Gate: `BUILD SUCCESSFUL`, 174 testes 0 falhas, 0 warnings novos. Relatório:
   `REPORTS/gameloft_gameplay_unblock.md`.

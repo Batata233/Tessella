@@ -90,6 +90,13 @@ void SetLicenseCompatPatches(bool enabled);
 // libraries are mapped.
 bool LicenseCompatEnabled();
 
+// Seeds one exported word of the engine's license state under the compat
+// switch: only while the word still reads zero (a real check's answer is
+// never overwritten). `address` comes from the guest's own symbol lookup.
+// True when the seed landed.
+bool SeedLicenseCompatWord(GuestArena& arena, std::uint32_t address,
+                           std::string_view name, std::uint32_t value);
+
 // Patches one library's native start gate in place, keyed on a single export
 // entry: `name` is the export's name (only the installer's native start
 // wrapper matches, every other export is skipped silently), `entry` its

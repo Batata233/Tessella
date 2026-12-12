@@ -91,20 +91,36 @@ ciclo).
   epilogue=0x233236f8) + `offlineLicenseCompat: patched nativeStart ran the
   allocation`. O crash saiu de `GL2JNILib_init+0xa4` (v1) para `+0x8ac` (v2):
   o gate patchado funcionou e a init progrediu ~2 KB adiante.
-- **Diagnóstico do crash remanescente (documentado, não forçado):**
-  `GL2JNILib_init+0x888..0x8ac` é `if (isCheckLicence == 0) { (*lockPointer3)++; }`.
-  Os slots GOT `.got+0x9e8` e `.got+0x1210` têm `R_ARM_RELATIVE` (aplicados
-  corretamente pelo runtime — verificado via `llvm-readelf -r`): alvos
-  image-relativos `.bss+0xdc64` = **`isCheckLicence`** e `.bss+0x2c7f8` =
-  **`lockPointer3`** (símbolos GLOBAL OBJECT em `.dynsym`). Offline o fluxo de
-  licença nunca seta `isCheckLicence` (fica 0) → caminho de fallback
-  dereferencia `lockPointer3`, que permanece NULL (só o fluxo com servidor o
-  preenche). Estado interno de licença do engine — mesma classe do global de
-  VM do 9mm. Próximo passo: watchpoint nos writers de `lockPointer3` /
-  `isCheckLicence` num device real para descobrir a fase de init que os
-  preenche.
-- Sem screenshot de gameplay (o jogo não alcança o menu); os logs acima são o
-  registro (`build/lab/nova3/` conserva as libs para RE).
+- **Diagnóstico do crash `+0x8ac` (resolvido nesta ciclo):**
+  `GL2JNILib_init+0x888..0x8ac` é `if (isCheckLicence == 0) { (*lockPointer3)++; }`
+  e `+0xa8..0xb8` é `if (isCheckLicence == 0) { *lockPointer4 = 1; }`. Os
+  slots GOT `.got+0x9e8`/`.got+0x1210`/`.got+0x13dc` têm `R_ARM_RELATIVE`
+  (aplicados corretamente pelo runtime — verificado via `llvm-readelf -r`):
+  alvos image-relativos `.bss+0xdc64` = **`isCheckLicence`**,
+  `.bss+0x2c7f8` = **`lockPointer3`** e `.bss+0x2c800` = **`lockPointer4`**
+  (símbolos GLOBAL OBJECT em `.dynsym`; a família completa é
+  `LicenseCheck`, `isCheckLicence`, `lockPointer1..4`). `isCheckLicence` só é
+  lido em `GL2JNILib_init`; os `lockPointerN` são preenchidos dentro de
+  `GDRMPolicy_nativeAllow` — que o `drmCompat` stuba offline, logo nunca
+  rodam. Offline o flag fica 0 e ambos os caminhos de zero dereferenciam
+  ponteiros NULL.
+- **Fix (runtime, sob `LicenseCompatEnabled()`, sem tocar no APK):**
+  `SeedLicenseCompatWord` (`runtime/src/loader/dynamic_loader.cpp`) semeia a
+  word exportada `isCheckLicence` com `1` (o valor que um check passado deixa)
+  via `WriteWord` ciente de proteção, **somente enquanto lê zero** (a resposta
+  de um check real nunca é sobrescrita), chaveada pelo símbolo exportado
+  resolvido pelo `Dlsym` do próprio guest em `open_library`
+  (`runtime/src/runtime/guest_container.cpp`). Blindagens de revisão no mesmo
+  arquivo: `WriteWord` usa `::sysconf(_SC_PAGESIZE)` (fallback 4096) em vez de
+  constante, e `FindNativeStartEpilogue` valida `arena.IsMapped(gate+offset, 4)`
+  antes de ler cada word.
+- Run v3 (`/data/local/tmp/nova3-v3.log`):
+  `license compat: seeded 'isCheckLicence' 0x240081dc = 1 (was 0)` e
+  `0x258181f4 = 1` (as duas libs) + gate patchado 2x + `GL2JNIActivity` shown
+  **sem nenhum fault**; o engine renderiza (`samurai iWidth: 1920 iHeight:
+  1080`, `glDrawElements=267928`, `glBindTexture=418178`) e o jogo chega a
+  **gameplay** — screenshot em `build/lab/nova3/gameplay.png` (vista em
+  primeira pessoa com HUD de munição 18/180 e prompt "Toque para recarregar!").
 
 ## 5. TASM2 (`GloftASHM`) — launch registrado, OBB ausente
 
@@ -137,9 +153,11 @@ ciclo).
 
 ## Entregáveis reutilizáveis
 
-- `PatchNativeStartGateAt` + `LicenseCompatEnabled`: patch em memória do gate
-  de `nativeStart` para qualquer build Gameloft 32-bit com o mesmo padrão de
-  instruções, nos dois caminhos de carga (dlopen e bulk load).
+- `PatchNativeStartGateAt` + `LicenseCompatEnabled` + `SeedLicenseCompatWord`:
+  patch em memória do gate de `nativeStart` e seed do flag de licença do
+  engine para qualquer build Gameloft 32-bit com o mesmo padrão de instruções
+  e a mesma família de símbolos (`isCheckLicence`/`lockPointerN`), nos dois
+  caminhos de carga (dlopen e bulk load).
 - Stand-ins `android.webkit` + delegação child-first: qualquer guest que use
   webview como máquina de estados.
 - `InertProgressDialog`: qualquer installer Gameloft que reapresente
