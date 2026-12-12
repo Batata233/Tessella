@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <array>
+#include <csetjmp>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "armbat/a32_machine.h"
+#include "armbat/crash_handler.h"
 #include "armbat/guest_arena.h"
 #include "armbat/guest_modules.h"
 #include "armbat/hle.h"
@@ -1111,24 +1113,41 @@ bool ScanClientIndices(HleCall& call, std::uint32_t address, int count, unsigned
     if (indices == nullptr) {
         return false;
     }
+    // The table can say mapped while the host page is already PROT_NONE: the
+    // guest may be unmapping the range on another thread while this draw runs.
+    // The read runs under a probe, so that fault drops the draw instead of
+    // ending the container.
+    ::sigjmp_buf jump;
     std::uint64_t largest = 0;
-    for (int i = 0; i < count; ++i) {
-        std::uint32_t value = 0;
-        if (element == 1) {
-            value = static_cast<unsigned char>(indices[i]);
-        } else if (element == 2) {
-            std::uint16_t half = 0;
-            std::memcpy(&half, indices + static_cast<std::size_t>(i) * 2, sizeof(half));
-            value = half;
-        } else {
-            std::memcpy(&value, indices + static_cast<std::size_t>(i) * 4, sizeof(value));
+    BeginGuestReadProbe(&jump);
+    if (::sigsetjmp(jump, 0) == 0) {
+        for (int i = 0; i < count; ++i) {
+            std::uint32_t value = 0;
+            if (element == 1) {
+                value = static_cast<unsigned char>(indices[i]);
+            } else if (element == 2) {
+                std::uint16_t half = 0;
+                std::memcpy(&half, indices + static_cast<std::size_t>(i) * 2, sizeof(half));
+                value = half;
+            } else {
+                std::memcpy(&value, indices + static_cast<std::size_t>(i) * 4, sizeof(value));
+            }
+            if (value > largest) {
+                largest = value;
+            }
         }
-        if (value > largest) {
-            largest = value;
-        }
+        EndGuestReadProbe();
+        *max_index = largest;
+        return true;
     }
-    *max_index = largest;
-    return true;
+    EndGuestReadProbe();
+    static std::atomic<int> faulted{0};
+    if (faulted.fetch_add(1) < 8) {
+        ARMBAT_LOG_WARN("Armbat",
+                        "gles: index scan faulted on 0x%08x+%zu, draw dropped (guest race)",
+                        address, length);
+    }
+    return false;
 }
 
 // The buffer the container believes is bound to target, in the terms the guest

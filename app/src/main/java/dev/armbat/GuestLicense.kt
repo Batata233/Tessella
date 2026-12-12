@@ -580,6 +580,27 @@ object GuestLicense {
         )
     }
 
+    @Volatile
+    private var videoFocusChanges = 0
+
+    /**
+     * The Avatar HD intro-video focus absorber.
+     *
+     * The handoff video → game activity steals the video window's focus and
+     * the original `onWindowFocusChanged(false)` calls `moveTaskToBack(true)`:
+     * the whole guest task goes to the back and the host shows, leaving the
+     * game running hidden behind it. The rewrite calls this instead, so the
+     * focus change is logged and absorbed and the task stays in front.
+     */
+    @JvmStatic
+    fun videoFocusChanged(installer: Any?, hasFocus: Boolean) {
+        videoFocusChanges++
+        ArmbatLog.i(
+            "Armbat",
+            "offlineLicenseCompat: video focus=$hasFocus absorbed, task kept",
+        )
+    }
+
     /** The installer behind a screen: the receiver itself or one of its fields. */
     private fun findInstaller(screen: Any?): Any? {
         if (screen == null || startsGame(screen.javaClass)) {

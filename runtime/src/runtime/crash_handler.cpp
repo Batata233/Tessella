@@ -44,6 +44,8 @@ SignalSlot g_slots[kSignalCount];
 thread_local A32Machine* t_machine = nullptr;
 A32Machine* CurrentMachine() { return t_machine; }
 
+thread_local ::sigjmp_buf* t_read_probe = nullptr;
+
 // A report is built in place: a crash handler may not allocate, and a handler
 // that needs a std::string is a handler that may not survive the fault it is
 // reporting.
@@ -319,6 +321,14 @@ void ChainToPlatform(int signal, siginfo_t* info, void* context) {
 }
 
 void Handler(int signal, siginfo_t* info, void* context) {
+    // A fault taken under a guest-read probe belongs to the reader: the guest
+    // was unmapping the range the copy was reading from, and the operation is
+    // dropped instead of the container dying over it.
+    ::sigjmp_buf* probe = t_read_probe;
+    if (probe != nullptr) {
+        t_read_probe = nullptr;
+        ::siglongjmp(*probe, 1);
+    }
     const auto* uc = static_cast<const ucontext_t*>(context);
     std::uintptr_t pc = 0;
 #if defined(__aarch64__)
@@ -467,6 +477,10 @@ std::atomic<bool> g_sample{false};
 }
 
 void RequestGuestSample() { g_sample.store(true); }
+
+void BeginGuestReadProbe(::sigjmp_buf* jump) { t_read_probe = jump; }
+
+void EndGuestReadProbe() { t_read_probe = nullptr; }
 bool TakeGuestSample() {
     // The JIT asks once per instruction it translates, which is millions of
     // times while a game loads. The exchange only has to happen when a sample

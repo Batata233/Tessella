@@ -1,5 +1,18 @@
 # PROGRESS
 
+## 2026-12-12 — Avatar HD: in-game com texturas brancas; corrida nativa corrigida (relatório §9.9)
+
+- **v49**: `videoFocusChanged` absorve o `onWindowFocusChanged` do vídeo de
+  intro (a task não vai mais pro back no handoff vídeo→`Avatar`).
+- **Causa real do "volta pra home"**: SIGSEGV do guest em `ScanClientIndices`
+  (`glDrawElements` race: loader munmapando o buffer enquanto o renderer
+  desenha). Fix: `BeginGuestReadProbe`/`EndGuestReadProbe` — fault sob probe
+  descarta o draw e não mata o container.
+- **Thor v12**: guest vivo em foreground, renderer rodando (17k+
+  `glDrawElements`), menu interativo próprio; texturas renderizam branco
+  (obstáculo estrutural novo = ciclo dedicado seguinte).
+- Gate: `BUILD SUCCESSFUL`, 180 testes verdes; `build/lab/avatar/gameplay.png`.
+
 ## 2026-12-12 — Avatar HD: gate do installer quebrado; handoff para a activity do jogo (relatório §9.8)
 
 - **Três armadilhas decodificadas do bytecode**: `e(29)` re-exibe a pergunta

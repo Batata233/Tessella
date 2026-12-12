@@ -556,3 +556,38 @@ manifesto para gerar os arquivos que a ingestão não trouxe.
   (libs `.so` do jogo / re-check próprio) é o ciclo dedicado seguinte; este
   commit fecha o checkpoint já validado.
 - Gate: `BUILD SUCCESSFUL`, 179 testes, 0 falhas; APK instalado no Thor.
+
+## 9.9 Avatar HD — do handoff ao in-game: `moveTaskToBack` e a corrida nativa (checkpoint v49 + probe GLES)
+
+- **O segundo "volta pra home" não era `moveTaskToBack`**: no v11 o absorvedor
+  de foco do vídeo funcionou (`video focus=true/false absorbed, task kept`) e a
+  task ficou em foreground — mas o processo guest **morreu de SIGSEGV**
+  (`SEGV_ACCERR` numa página `---p`, `tombstone_20`, `Process …:guest has
+  died`) ~4,4 s após `Avatar` shown; o host voltou à home porque o processo
+  morreu, não porque alguém mandou a task pro back.
+- **Causa exata (symbolização do backtrace)**: `memcpy` dentro de
+  `ScanClientIndices` (`runtime/src/hle/guest_gles.cpp`), no caminho
+  `glDrawElements` sem element buffer; os args do draw crashed vieram dos
+  regs guest: `GL_TRIANGLES, 3168, GL_UNSIGNED_SHORT, 0x201fd000`. A tabela de
+  páginas dizia "mapped" enquanto a página host já era `PROT_NONE`: **corrida
+  do próprio guest** (loader munmapando o buffer enquanto o renderer desenha) —
+  `IsMapped` passa, `Unmap` concorrente withdraw+mprotect, `memcpy` faulta e
+  mata o container.
+- **Fix (só runtime)**: `BeginGuestReadProbe`/`EndGuestReadProbe`
+  (`crash_handler.h/.cpp`): um fault host sob probe ativo faz `siglongjmp` de
+  volta ao leitor antes de qualquer relatório; `ScanClientIndices` roda sob
+  `sigsetjmp` e, em fault, **descarta o draw** com log limitado
+  (`index scan faulted … draw dropped (guest race)`) em vez de matar o
+  processo.
+- **v49**: `videoFocusChanged` absorve `MyVideoView.onWindowFocusChanged` — o
+  vídeo de intro não manda mais a task pro back no handoff vídeo→`Avatar`.
+- **Thor v12**: sem SIGSEGV, sem `has died`, guest em foreground contínuo; o
+  renderer roda (`glDrawElements` 475→17247 em ~2,5 min, `glClear`/
+  `glViewport` por frame); o jogo chega ao **menu interativo próprio** (o tap
+  muda a tela) — mas as texturas renderizam **branco** (56
+  `glCompressedTexImage2D` sem efeito visível; UI toda branca com contornos
+  azuis). **Obstáculo estrutural novo** (formato de textura/material), fora do
+  escopo deste checkpoint: ciclo dedicado seguinte, antes da fila
+  (Sandstorm → MC3 → Dead Space).
+- Gate: `BUILD SUCCESSFUL`, 180 testes, 0 falhas; APK instalado no Thor.
+  Evidência: `build/lab/avatar/gameplay.png` (menu in-game, texturas brancas).

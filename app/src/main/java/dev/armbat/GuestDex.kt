@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 48
+    private const val CACHE_VERSION = 49
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -274,6 +274,8 @@ object GuestDex {
     private const val GAMELOFT_LICENSE_CLASS = "Llicensing/d;"
     private const val GAND_AVHP_INSTALLER =
         "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;"
+    private const val GAND_AVHP_VIDEO =
+        "Lcom/gameloft/android/GAND/GloftAVHP/MyVideoView;"
 
     /** One lock per archive root, so a launch and import prewarm cannot race. */
     private val locks = ConcurrentHashMap<String, Any>()
@@ -666,6 +668,19 @@ object GuestDex {
                                 method.name == "b" && method.parameterTypes == listOf("I") &&
                                 method.definingClass == GAND_AVHP_INSTALLER ->
                                 "skipInstallerDialog"
+                             // The Avatar HD intro video: the handoff to the
+                             // game activity steals its window focus, and the
+                             // original onWindowFocusChanged(false) calls
+                             // moveTaskToBack(true) -- the whole guest task
+                             // goes to the back and the host shows, leaving
+                             // the game running hidden. The helper absorbs
+                             // the focus change instead. See
+                             // GuestLicense.videoFocusChanged.
+                             drmGate && isInstance && method.returnType == "V" &&
+                                 method.name == "onWindowFocusChanged" &&
+                                 method.parameterTypes == listOf("Z") &&
+                                 method.definingClass == GAND_AVHP_VIDEO ->
+                                 "videoFocusChanged"
                             else -> null
                         }
                         if (helper != null) {
@@ -681,26 +696,28 @@ object GuestDex {
                                 // 4-bit encoding of INVOKE_STATIC cannot reach
                                 // it, the range form has no such limit.
                                 // The window spawner takes the layout id
-                                // through; the no-argument helpers do not.
-                                val carriesInt = helper == "skipInstallerDialog"
+                                // through and the focus absorber takes the
+                                // boolean; the no-argument helpers do not.
+                                val carried = when (helper) {
+                                    "skipInstallerDialog" -> listOf("Ljava/lang/Object;", "I")
+                                    "videoFocusChanged" -> listOf("Ljava/lang/Object;", "Z")
+                                    else -> listOf("Ljava/lang/Object;")
+                                }
                                 val skip = ImmutableInstruction3rc(
                                     Opcode.INVOKE_STATIC_RANGE,
                                     receiver,
-                                    if (carriesInt) 2 else 1,
+                                    if (carried.size == 1) 1 else 2,
                                     ImmutableMethodReference(
                                         if (helper == "skipInstaller" || helper == "skipUpdateCheck" ||
-                                            helper == "skipInstallerDialog"
+                                            helper == "skipInstallerDialog" ||
+                                            helper == "videoFocusChanged"
                                         ) {
                                             GUEST_LICENSE
                                         } else {
                                             GUEST_ADS
                                         },
                                         helper,
-                                        if (carriesInt) {
-                                            listOf("Ljava/lang/Object;", "I")
-                                        } else {
-                                            listOf("Ljava/lang/Object;")
-                                        },
+                                        carried,
                                         "V",
                                     ),
                                 )

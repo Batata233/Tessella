@@ -1,5 +1,7 @@
 #pragma once
 
+#include <csetjmp>
+
 namespace armbat {
 
 class A32Machine;
@@ -29,5 +31,14 @@ void RequestGuestSample();
 // the host stack still names the import or the JIT entry it is under.
 void DumpThreadStacks();
 bool TakeGuestSample();
+
+// Reads the container performs on guest memory can race with the guest itself
+// unmapping the range (a loader freeing a buffer the renderer still draws):
+// the page table says mapped while the host page is already PROT_NONE, and
+// the copy would fault the whole container. A reader under a probe takes that
+// fault instead: the crash handler unwinds to the active probe before it
+// reports anything, and the reader drops the operation it could not finish.
+void BeginGuestReadProbe(::sigjmp_buf* jump);
+void EndGuestReadProbe();
 
 }  // namespace armbat
