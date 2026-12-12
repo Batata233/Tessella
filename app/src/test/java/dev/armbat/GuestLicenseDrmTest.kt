@@ -75,4 +75,55 @@ class GuestLicenseDrmTest {
 
     /** Stands in for the obfuscated screen class: the installer is a field. */
     private class FakeScreen(@Suppress("unused") val installer: FakeInstaller)
+
+    @Test
+    fun codedOnlyLicensingCallbackFiresAllowNotError() {
+        // GT Racing 2's shape: the obfuscated interface keeps no no-arg
+        // method, so the old shapes find nothing. The coded fallback must
+        // fire the allow slot (`a`, the licensed policy) and never the
+        // error slot (`b`).
+        val callback = CodedOnlyCallback()
+
+        GuestLicense.checkAccess(null, callback)
+
+        assertTrue(callback.allowCode == 256)
+        assertTrue(callback.errorCode == null)
+    }
+
+    @Test
+    fun codedOnlyFallbackStaysInsideTheLicensingPackage() {
+        // A target with the same coded shape but outside the licensing
+        // package is not an LVL callback: the fallback must leave it alone
+        // rather than fire a blind int method.
+        val callback = PlainCodedCallback()
+
+        GuestLicense.checkAccess(null, callback)
+
+        assertTrue(callback.allowCode == null)
+    }
+
+    /** Stands in for the coded-only obfuscated callback (allow + error). */
+    private class CodedOnlyCallback :
+        com.google.android.vending.licensing.ObfuscatedLicenseCallback {
+        var allowCode: Int? = null
+        var errorCode: Int? = null
+
+        override fun a(policy: Int) {
+            allowCode = policy
+        }
+
+        override fun b(error: Int) {
+            errorCode = error
+        }
+    }
+
+    /** Same coded shape, but not an LVL callback: the fallback skips it. */
+    private class PlainCodedCallback {
+        var allowCode: Int? = null
+
+        @Suppress("unused")
+        fun a(policy: Int) {
+            allowCode = policy
+        }
+    }
 }

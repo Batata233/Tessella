@@ -500,10 +500,16 @@ object GuestLicense {
                 codedVoid.any { it.name == candidate.name }
             }
             ?: noArgVoid.minByOrNull { it.name }
+            ?: codedAllowSlot(target, codedVoid)
         if (chosen == null) {
             return false
         }
-        val argument = if (chosen.name == "allow" && chosen.parameterCount == 1) {
+        // The coded slots take the policy code the way the published
+        // `allow(int)` does; a no-arg slot takes nothing.
+        val argument = if (
+            chosen.parameterCount == 1 &&
+            chosen.parameterTypes.firstOrNull() == Integer.TYPE
+        ) {
             POLICY_LICENSED
         } else {
             null
@@ -531,6 +537,32 @@ object GuestLicense {
                 error,
             )
             false
+        }
+    }
+
+    /**
+     * The coded-only callback shape: a build whose obfuscated LVL interface
+     * keeps no no-arg method at all (GT Racing 2's `installer.ao` carries
+     * `a(I)`, `b(I)` and `c(I)` and nothing else). Its bytecode says which
+     * slot is the allow one: `a` walks the installer's download queue and
+     * drops the main/patch components the device already holds, while `b`
+     * switches over error codes and raises the error screen. So the allow
+     * slot is the coded int method named `a` of a target that implements an
+     * interface of the licensing package, and the error slot is never fired
+     * blind.
+     */
+    private fun codedAllowSlot(
+        target: Any,
+        codedVoid: List<java.lang.reflect.Method>,
+    ): java.lang.reflect.Method? {
+        val obfuscated = target.javaClass.interfaces.any {
+            it.name.startsWith("com.google.android.vending.licensing.")
+        }
+        if (!obfuscated) {
+            return null
+        }
+        return codedVoid.firstOrNull {
+            it.name == "a" && it.parameterTypes.firstOrNull() == Integer.TYPE
         }
     }
 

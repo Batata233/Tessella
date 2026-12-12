@@ -1,5 +1,19 @@
 # PROGRESS
 
+## 2026-12-12 — GT2 ciclo dedicado: callback LVL só-coded mapeado e disparando (relatório §9.2)
+
+- **Slot allow mapeado pelo bytecode** de `installer.ao`: `a(I)` = allow/sucesso
+  (remove `main`/`patch` da fila de download + grava `TimeStamp`), `b(I)` =
+  onError (`sparse-switch` → tela de erro), `c(I)` = terceiro slot.
+- **Fix**: `fireValid` + `codedAllowSlot` — alvo sem void no-arg que implementa
+  interface de `com.google.android.vending.licensing.*` dispara `a` com
+  `POLICY_LICENSED`; slot de erro nunca disparado às cegas. 2 testes novos.
+- **Thor v6**: `LVL success fired (…installer.ao.a())` — fix confirmado. Mas o
+  guest congela idêntico ao v5 (`calls=44614`, 6 threads futex): o LicenseChecker
+  **não** era o bloqueio da progressão; obstáculo seguinte = progressão do
+  installer (fila de download/OBB guest-host), ciclo dedicado.
+- Gate: `BUILD SUCCESSFUL`, testes verdes (174+2).
+
 ## 2026-12-12 — Lote 6 jogos: Neon Shadow IN GAME + diagnóstico fino dos gates (relatório §9)
 
 - **Neon Shadow in-game**: menu → tap NEW GAME → prólogo in-game, 0 faults

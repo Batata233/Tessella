@@ -398,14 +398,35 @@ tentativa de socket no host: o installer **não** espera rede, espera o callback
 de licença que o compat não soube disparar.
 
 RE do callback (`dexdump` do APK): `installer.ao` implementa
-`com.google.android.vending.licensing.a` (LVL obfuscado) e expõe
+`com.google.android.vending/licensing/e` (o callback LVL obfuscado) e expõe
 `a(I)V`, `b(I)V`, `c(I)V` — **todos com `int`, nenhum void sem argumento**.
 `GuestLicense.fireValid` escolhe entre `allow`, no-arg com "valid" no nome,
 no-arg que comparte nome com coded, ou o menor no-arg — e devolve `false`
 quando a classe não tem nenhum no-arg. Este formato (só coded) é uma variante
-nova: o fix exige mapear qual dos três slots é o "allow" (interface
-`licensing/a` + call sites do installer) antes de disparar — RE dedicado, não
-chutado nesta rodada.
+nova.
+
+Mapeamento dos slots pelo bytecode de `ao`:
+- `a(I)` = **allow/sucesso**: percorre a fila de `DownloadComponent` do
+  installer e **remove** os componentes `main`/`patch` (os dados já existem),
+  grava `TimeStamp` em `ExpansionPrefs` e parseia a versão da resposta;
+- `b(I)` = **onError**: `sparse-switch` sobre o código →
+  `GameInstaller.show(3|5)` (tela de erro);
+- `c(I)` = terceiro slot (`show(4)`).
+
+**Fix aplicado** (`GuestLicense.fireValid` + `codedAllowSlot`): quando o alvo
+não tem nenhum void no-arg e implementa uma interface de
+`com.google.android.vending.licensing.*`, dispara o slot coded `(I)V` nomeado
+`a` com `POLICY_LICENSED`; o slot de erro nunca é disparado às cegas.
+Coberto por teste unitário (`GuestLicenseDrmTest`: `a` dispara com 256 e `b`
+não; alvo coded fora do pacote licensing é ignorado).
+
+**Validação no Thor (v6, `--es controller native`)**:
+`offlineLicenseCompat: LVL success fired (…installer.ao.a())` — o fix funciona.
+Porém o guest congela **idêntico** ao v5 (`calls=44614`, mesmas 6 threads em
+futex, main `halt=svc syscall=125`): o callback de licença **não** era o
+bloqueio da progressão do guest. O obstáculo seguinte da progressão do
+installer é outro (a fila de download / verificação OBB no lado guest-host),
+não o LicenseChecker — ciclo dedicado seguinte.
 
 ### 9.3 MC Sandstorm HD — o vídeo **inicia**; o travamento é outro
 
