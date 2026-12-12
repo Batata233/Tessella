@@ -376,3 +376,71 @@ com `flags` `long` em Android 13; hook faz `(Integer) args[1]` → fallback
   abertura por path do `nativeSetPaths`? dlopen do guest a partir de fd?) e por
   que falha nesse ambiente — o asset existe e o AssetManager é o correto, então
   a falha está no protocolo interno do tradutor, não no container.
+
+## 9. Rodada seguinte (pós-commit `f6c8961`): Neon in-game + diagnóstico fino dos 4 gates
+
+### 9.1 Neon Shadow — **IN GAME**
+
+Run v6: launch → menu (v5) → tap NEW GAME → cena de prólogo in-game
+("ARE YOU JUST GOING TO ABANDON HUMANITY?" com NO WAY!/YES, cena 3D completa),
+0 faults, GL contínuo. Screenshots `build/lab/neonshadow/v6-menu.png` e
+`v6-ingame.png`. Lote 3 de 6 jogos confirmados in-game (RR2, NOVA3, Neon).
+
+### 9.2 GT Racing 2 — installer spinner: callback de licença em formato novo
+
+Run v5 limpo (`/data/local/tmp/gt2-v5-native.log`, modo `native`):
+`GameInstaller` shown → stand-ins webkit carregados
+(`WebSettings/WebViewClient/WebChromeClient`) → `bindService refused`
+(GMS AnalyticsService, esperado) → **`offlineLicenseCompat: no license callback
+found on …installer.ao`** → 6 threads guest em futex, main `halt=svc
+syscall=125`, `calls` congelado em 44614 (determinístico, igual v4). Nenhuma
+tentativa de socket no host: o installer **não** espera rede, espera o callback
+de licença que o compat não soube disparar.
+
+RE do callback (`dexdump` do APK): `installer.ao` implementa
+`com.google.android.vending.licensing.a` (LVL obfuscado) e expõe
+`a(I)V`, `b(I)V`, `c(I)V` — **todos com `int`, nenhum void sem argumento**.
+`GuestLicense.fireValid` escolhe entre `allow`, no-arg com "valid" no nome,
+no-arg que comparte nome com coded, ou o menor no-arg — e devolve `false`
+quando a classe não tem nenhum no-arg. Este formato (só coded) é uma variante
+nova: o fix exige mapear qual dos três slots é o "allow" (interface
+`licensing/a` + call sites do installer) antes de disparar — RE dedicado, não
+chutado nesta rodada.
+
+### 9.3 MC Sandstorm HD — o vídeo **inicia**; o travamento é outro
+
+Correção do diagnóstico anterior (§8.1): o log v2 mostra a pilha de mídia real
+subindo — `CCodec: allocate(c2.android.vorbis.decoder)` + `c2.android.aac` às
+17:11:33.5 (o `VideoView`/`MediaPlayer` do guest resolve para o framework real
+do host; não há stand-in de `android.widget`/`android.media` no `platform/`).
+O que falta é o codec de **vídeo** do `LOGO.mp4` (nenhum `h264`/`vp*` alocado)
+e/ou o `onCompletion` nunca chegar: o gfx fica chato e ~60 s depois o guest
+colapsa para o menu. Tap no meio da tela **não** pula a intro (run v3,
+`mcsandstorm-v3.log`: gfx `1,1,1,1`, sem handoff). Próximos passos: (a) verificar
+se o `LOGO.mp4` tem trilha de vídeo suportada e se o SurfaceView do VideoView
+recebe surface no mundo guest; (b) alternativa: stand-in de `VideoView` que
+dispara `onPrepared`+`onCompletion` (pula intro) — superfície de membros a
+extrair do dex antes.
+
+### 9.4 Avatar HD — gate do installer aponta para `pack.info`
+
+Strings do dex: `/sdcard/gameloft/games/Avatar/data/…`,
+`/data/data/com.gameloft.android.GAND.GloftAVHP/pack.info`, `crc32`,
+`FileExists`, `downloadFinishTracker`. O installer valida a ingestão por um
+manifesto `pack.info` (CRC32 por arquivo) que a ingestão do cache zip não
+trouxe; sem ele, `FileExists` falha e o gate pede download. Próximo passo:
+reconstruir `pack.info` a partir dos arquivos presentes (ou hook do check),
+ciclo dedicado.
+
+### 9.5 Estado consolidado do lote após a rodada
+
+| Jogo | Estado | Bloqueio seguinte |
+|---|---|---|
+| Real Racing 2 | **in game** | — |
+| N.O.V.A. 3 | **in game** (regressão verde) | — |
+| Neon Shadow | **in game** (prólogo, v6) | — |
+| MC Sandstorm HD | intro `MyVideoView` | codec de vídeo / `onCompletion`; tap não pula |
+| Avatar HD | installer | `pack.info` (CRC32) ausente na ingestão |
+| GT Racing 2 | installer spinner | callback LVL `ao` só-coded (`a/b/c(I)V`) |
+| MC3 Fallen Nation | splash + diálogo licença | `offlineLicenseCompat` parcial (apêndice §8.3) |
+| Dead Space | SIGABRT no tradutor EA | protocolo `nativeLoadGuest` (§8.4) |

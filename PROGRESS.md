@@ -1,5 +1,18 @@
 # PROGRESS
 
+## 2026-12-12 — Lote 6 jogos: Neon Shadow IN GAME + diagnóstico fino dos gates (relatório §9)
+
+- **Neon Shadow in-game**: menu → tap NEW GAME → prólogo in-game, 0 faults
+  (`build/lab/neonshadow/v6-ingame.png`). 3/6 in-game (RR2, NOVA3, Neon).
+- **GT2**: installer spinner = callback LVL obfuscado `installer.ao` só-coded
+  (`a/b/c(I)V`, nenhum no-arg) → `fireValid` não reconhece; mapear slot "allow"
+  antes de disparar (RE dedicado). Sem espera de rede no host.
+- **Sandstorm**: o vídeo INICIA (codecs vorbis/aac do host sobem); falta codec de
+  vídeo / `onCompletion`; tap não pula a intro (v3). Stand-in de `VideoView` é
+  alternativa.
+- **Avatar**: gate valida `pack.info` (CRC32 por arquivo) ausente na ingestão.
+- Gate: `BUILD SUCCESSFUL`, 174 testes verdes. Relatório §9 consolidado.
+
 ## 2026-12-12 — Lote 6 jogos: fase de correções fechada (relatório §8)
 
 - **Fixes de runtime:** `KILL_BACKGROUND_PROCESSES` no manifest; `undeclaredArchiveActivity()`
