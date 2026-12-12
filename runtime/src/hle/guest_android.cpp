@@ -534,8 +534,13 @@ struct GuestInputEvent {
     // carries milliseconds, so the reader scales them.
     std::int64_t down_time;
     std::int64_t event_time;
+    // The gamepad axes of a controller event, indexed by the
+    // AMOTION_EVENT_AXIS_* id (kGuestAxisCount slots). A touch event carries
+    // none: has_axes stays 0 and the pointers answer every axis.
+    std::int32_t has_axes;
+    float axes[kGuestAxisCount];
 };
-static_assert(sizeof(GuestInputEvent) == 64, "the guest layout is 32-bit");
+static_assert(sizeof(GuestInputEvent) == 168, "the guest layout is 32-bit");
 
 struct GuestInputPointer {
     std::int32_t id;
@@ -692,6 +697,10 @@ std::uint32_t StoreInputEvent(HleRegistry& registry, const InputEvent& event) {
         event.pointers.size(), kInputPointers));
     header.down_time = event.down_time;
     header.event_time = event.event_time;
+    header.has_axes = event.has_axes;
+    for (std::int32_t axis = 0; axis < kGuestAxisCount; ++axis) {
+        header.axes[axis] = event.axes[axis];
+    }
     std::memcpy(memory, &header, sizeof(header));
     for (std::uint32_t index = 0; index < kInputPointers; ++index) {
         GuestInputPointer pointer{};
@@ -2003,14 +2012,24 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
     // AMOTION_EVENT_ORIENTATION_0: the touch surface is upright, which is what
     // the guest's virtual screen is, whatever the device's rotation.
     registry.Add("AMotionEvent_getOrientation", [](HleCall& call) { call.Return(0); });
-    registry.Add("AMotionEvent_getAxisValue", [](HleCall& call) {
+    // The axis answer, shared by the current and the historical query: a
+    // controller event answers its axes from the event itself, the pointers
+    // carry no analog value there; a touch event answers from its pointer.
+    const auto read_axis_value = [](HleCall& call) {
+        const GuestInputEvent* motion = MotionEventAt(call, call.Arg(0));
+        const auto axis = static_cast<std::int32_t>(call.Arg(1));
+        if (motion != nullptr && motion->has_axes != 0 &&
+            axis >= 0 && axis < kGuestAxisCount) {
+            ReturnFloat(call, motion->axes[axis]);
+            return;
+        }
         const GuestInputPointer* pointer = InputPointerAt(call, call.Arg(0), call.Arg(2));
         if (pointer == nullptr) {
             ReturnFloat(call, 0.0f);
             return;
         }
         float value = 0.0f;
-        switch (static_cast<int>(call.Arg(1))) {
+        switch (axis) {
             case 0: value = pointer->x; break;            // AMOTION_EVENT_AXIS_X
             case 1: value = pointer->y; break;            // AMOTION_EVENT_AXIS_Y
             case 2: value = pointer->pressure; break;     // AMOTION_EVENT_AXIS_PRESSURE
@@ -2022,7 +2041,12 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
             default: break;
         }
         ReturnFloat(call, value);
-    });
+    };
+    registry.Add("AMotionEvent_getAxisValue", read_axis_value);
+    // The container queues one sample per event, so the historical one is the
+    // sample the event carries -- the same bargain the historical pointers
+    // above make.
+    registry.Add("AMotionEvent_getHistoricalAxisValue", read_axis_value);
     registry.Add("AKeyEvent_getAction", [](HleCall& call) {
         const GuestInputEvent* event = KeyEventAt(call, call.Arg(0));
         call.Return(event != nullptr ? static_cast<std::uint32_t>(event->action) : 0u);

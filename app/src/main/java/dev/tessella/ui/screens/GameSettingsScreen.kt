@@ -68,6 +68,8 @@ fun GameSettingsScreen(
     onNetwork: (Boolean) -> Unit,
     offlineLicense: Boolean,
     onOfflineLicense: (Boolean) -> Unit,
+    controllerXbox: Boolean,
+    onControllerXbox: (Boolean) -> Unit,
     frameworkShown: Boolean,
     onFramework: (Boolean) -> Unit,
     silenceState: Silence.State,
@@ -150,6 +152,14 @@ fun GameSettingsScreen(
                             onCheckedChange = onOfflineLicense,
                             title = stringResource(R.string.license_compat),
                             description = stringResource(if (offlineLicense) R.string.license_compat_on else R.string.license_compat_off),
+                        )
+                        TessellaSwitchRow(
+                            checked = controllerXbox,
+                            onCheckedChange = onControllerXbox,
+                            title = stringResource(R.string.controller_xbox),
+                            description = stringResource(
+                                if (controllerXbox) R.string.controller_xbox_on else R.string.controller_xbox_off,
+                            ),
                         )
                         TessellaSwitchRow(
                             checked = frameworkShown,

@@ -191,6 +191,7 @@ class MainActivity : ComponentActivity() {
         applyModeExtra(intent)
         applyNetworkExtra(intent)
         applyLicenseExtra(intent)
+        applyControllerExtra(intent)
         applyGraphicsExtras(intent)
         applyShowUpdateExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
@@ -274,6 +275,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Só depuração: `--es controller xbox|native|off` junto com `--es launch`
+     * define o modo de controle do jogo (testes pelo adb).
+     */
+    private fun applyControllerExtra(request: Intent?) {
+        if (BuildConfig.BUILD_TYPE != "debug") return
+        val target = request?.getStringExtra(EXTRA_LAUNCH) ?: return
+        val controller = request.getStringExtra(EXTRA_CONTROLLER) ?: return
+        request.removeExtra(EXTRA_CONTROLLER)
+        GuestController.setMode(this, target, controller)
+        ArmbatLog.i("Tessella", "controllerCompat de $target definida por intent: $controller")
+    }
+
+    /**
      * Tessella: com `--es launch <pacote>`, o build de depuração aceita
      * `--es aspect era|panel|21:9|32:9|default`, `--es fps on|off`,
      * `--ei msaa 0|2|4` e `--ei aniso 0|4|8|16`, gravados no jogo antes do
@@ -315,6 +329,7 @@ class MainActivity : ComponentActivity() {
         applyModeExtra(intent)
         applyNetworkExtra(intent)
         applyLicenseExtra(intent)
+        applyControllerExtra(intent)
         // Tessella (só depuração): abre o editor de controles sobre o jogo em
         // execução, o mesmo que segurar SELECT+START no gamepad.
         if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(EXTRA_CONTROLS_EDITOR, false)) {
@@ -1591,6 +1606,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CHEATS = "cheats"
         const val EXTRA_NETWORK = "network"
         const val EXTRA_LICENSE = "license"
+        const val EXTRA_CONTROLLER = "controller"
         const val EXTRA_ASPECT = "aspect"
         const val EXTRA_FPS = "fps"
         const val EXTRA_MSAA = "msaa"

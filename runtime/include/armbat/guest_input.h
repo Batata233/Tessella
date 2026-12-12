@@ -7,6 +7,12 @@
 
 namespace armbat {
 
+// The axis ids a controller event can carry, in the AMOTION_EVENT_AXIS_*
+// numbering the AInputEvent family answers. The array in InputEvent is
+// indexed by the id itself: X=0, Y=1, Z=11, RX=12, RY=13, RZ=14, HAT_X=15,
+// HAT_Y=16, LTRIGGER=17, RTRIGGER=18, GAS=22, BRAKE=23.
+constexpr std::int32_t kGuestAxisCount = 24;
+
 // One finger of a touch event, in the guest's own window pixels.
 //
 // The numbers are already in the archive's space: the container undoes the
@@ -48,6 +54,11 @@ struct InputEvent {
     std::int64_t down_time = 0;
     std::int64_t event_time = 0;
     std::vector<InputPointer> pointers;
+    // The gamepad axes of a controller event, indexed by the
+    // AMOTION_EVENT_AXIS_* id (see kGuestAxisCount). A touch event carries
+    // none: has_axes stays 0 and the pointers answer every axis.
+    std::int32_t has_axes = 0;
+    float axes[kGuestAxisCount] = {};
 };
 
 // The queue between the host's input and the guest's native activity.

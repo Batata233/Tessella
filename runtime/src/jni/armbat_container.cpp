@@ -942,6 +942,8 @@ struct MotionAccessors {
     jmethodID edge_flags = nullptr;
     jmethodID down_time = nullptr;
     jmethodID event_time = nullptr;
+    // The analog axes of a controller event: getAxisValue(axis, pointerIndex).
+    jmethodID axis_value = nullptr;
 };
 
 const MotionAccessors& Accessors(JNIEnv* env, jobject event) {
@@ -970,6 +972,7 @@ const MotionAccessors& Accessors(JNIEnv* env, jobject event) {
     accessors.edge_flags = env->GetMethodID(type, "getEdgeFlags", "()I");
     accessors.down_time = env->GetMethodID(type, "getDownTime", "()J");
     accessors.event_time = env->GetMethodID(type, "getEventTime", "()J");
+    accessors.axis_value = env->GetMethodID(type, "getAxisValue", "(II)F");
     env->DeleteLocalRef(type);
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
@@ -1052,6 +1055,23 @@ Java_dev_armbat_GuestNatives_touch(JNIEnv* env, jobject /*self*/, jobject event)
     input.edge_flags = env->CallIntMethod(event, methods.edge_flags);
     input.down_time = env->CallLongMethod(event, methods.down_time);
     input.event_time = env->CallLongMethod(event, methods.event_time);
+    // A controller event carries its analog axes in the event itself; a touch
+    // carries none. The queue keeps both in one shape, and the guest's
+    // AMotionEvent_getAxisValue answers them by their AMOTION_EVENT_AXIS_* id.
+    // The device bits of GAMEPAD (0x400) and JOYSTICK (0x1000000), without
+    // the CLASS_BUTTON bit they share with KEYBOARD: a partial mask would
+    // read axes of every button device's motion events.
+    if ((input.source & 0x01000400) != 0 && methods.axis_value != nullptr) {
+        input.has_axes = 1;
+        // The ids the axes of a standard gamepad arrive under, nothing else
+        // read: the JNI crossing stays as short as the touch path's.
+        static const std::int32_t kForwardedAxes[] = {
+            0, 1, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23,
+        };
+        for (std::int32_t axis : kForwardedAxes) {
+            input.axes[axis] = env->CallFloatMethod(event, methods.axis_value, axis, 0);
+        }
+    }
     const jint count = env->CallIntMethod(event, methods.pointer_count);
     for (jint index = 0; index < count && index < 10; ++index) {
         armbat::InputPointer pointer;
@@ -1076,10 +1096,12 @@ Java_dev_armbat_GuestNatives_touch(JNIEnv* env, jobject /*self*/, jobject event)
         env->ExceptionClear();
         return JNI_FALSE;
     }
-    if (input.pointers.empty()) {
+    // A controller event has no pointers of its own; its axes are the event.
+    if (input.pointers.empty() && input.has_axes == 0) {
         return JNI_FALSE;
     }
-    if (g_first_touch.exchange(false, std::memory_order_relaxed)) {
+    if (!input.pointers.empty() &&
+        g_first_touch.exchange(false, std::memory_order_relaxed)) {
         ARMBAT_LOG_INFO("Armbat", "input: first touch action=%d pointers=%d x=%.1f y=%.1f",
                         static_cast<int>(input.action),
                         static_cast<int>(input.pointers.size()), input.pointers[0].x,

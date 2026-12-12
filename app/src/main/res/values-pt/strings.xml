@@ -119,6 +119,9 @@
     <string name="license_compat">Compatibilidade de licença</string>
     <string name="license_compat_on">Verificação respondida offline</string>
     <string name="license_compat_off">Verificação oficial</string>
+    <string name="controller_xbox">Xbox Wireless Controller</string>
+    <string name="controller_xbox_on">O controle físico chega ao jogo como um Xbox Wireless Controller padrão</string>
+    <string name="controller_xbox_off">Sem encaminhamento de controle (apenas remapeamento)</string>
     <string name="services_framework_hidden">Oculto</string>
     <string name="services_framework_shown">Visível</string>
     <string name="silence_hint">Uma entrada por linha. Vazio desliga.</string>

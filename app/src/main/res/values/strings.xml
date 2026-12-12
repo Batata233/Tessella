@@ -134,6 +134,9 @@
     <string name="license_compat">License compatibility</string>
     <string name="license_compat_on">Check answered offline</string>
     <string name="license_compat_off">Official check</string>
+    <string name="controller_xbox">Xbox Wireless Controller</string>
+    <string name="controller_xbox_on">The physical controller reaches the game as a standard Xbox Wireless Controller</string>
+    <string name="controller_xbox_off">No controller forwarding (remapping only)</string>
     <string name="services_framework" translatable="false">Google Services Framework</string>
     <string name="services_framework_hidden">Hidden</string>
     <string name="services_framework_shown">Shown</string>

@@ -122,6 +122,16 @@ class GuestLauncher(private val host: Activity) {
             if (name == NVSI_UTIL && !hostImage) {
                 runCatching { findClass(name) }.getOrNull()?.let { return it }
             }
+            // The Xbox switch: while it is on for the archive, the gamepad
+            // queries land on the container's stand-in, which answers with
+            // the identity a standard Xbox Wireless Controller carries (the
+            // nested names resolve through the same loader, hence the
+            // prefix).
+            if (GuestController.spoofing &&
+                (name == INPUT_DEVICE || name.startsWith(INPUT_DEVICE + "$"))
+            ) {
+                runCatching { findClass(name) }.getOrNull()?.let { return it }
+            }
             if (name.startsWith(CONTAINER_PACKAGE)) {
                 return super.loadClass(name, resolve)
             }
@@ -1100,6 +1110,46 @@ class GuestLauncher(private val host: Activity) {
         fun deliverKey(event: KeyEvent): Boolean =
             (native && GuestNatives.key(event)) || super.dispatchKeyEvent(event)
 
+        /**
+         * Só a fila nativa, sem o desvio pela árvore de views: o caminho do
+         * controle físico ([onInputKey]/[onInputMotion]) chama isto e decide
+         * sozinho o que fazer quando o archive não pegou a fila.
+         */
+        internal var keyForwardReported = false
+        private var motionForwardReported = false
+
+        fun deliverKeyQueue(event: KeyEvent): Boolean {
+            if (!native || !GuestNatives.key(event)) {
+                return false
+            }
+            if (!keyForwardReported) {
+                keyForwardReported = true
+                ArmbatLog.i(
+                    TAG,
+                    "controllerCompat: first gamepad key ${event.keyCode} " +
+                        "(source=${event.source}) delivered to the archive",
+                )
+            }
+            return true
+        }
+
+        /** Um evento de eixos do controle, na forma que o AInputEvent do archive responde. */
+        fun deliverMotionQueue(event: MotionEvent): Boolean {
+            if (!native || !GuestNatives.touch(event)) {
+                return false
+            }
+            if (!motionForwardReported) {
+                motionForwardReported = true
+                ArmbatLog.i(
+                    TAG,
+                    "controllerCompat: first gamepad axes event " +
+                        "(action=${event.actionMasked} source=${event.source} device=${event.deviceId}) " +
+                        "delivered to the archive",
+                )
+            }
+            return true
+        }
+
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             // This frame is the guest's window: the one place an event enters
             // the archive, already in the archive's own pixels.
@@ -1833,6 +1883,11 @@ class GuestLauncher(private val host: Activity) {
         if (GuestLicense.bind(host, prepared.packageName)) {
             ArmbatLog.i("Armbat", "offlineLicenseCompat: active for ${prepared.packageName}")
         }
+        // The archive's controller switch. From here on the host's gamepad
+        // keys and axes reach the archive's own input queue (see
+        // onInputKey/onInputMotion), and while the Xbox mode is on the
+        // archive's InputDevice queries are answered by the stand-in.
+        GuestController.bind(host, prepared.packageName)
         // How the finished frame is treated on its way to the panel. The mode
         // is read here and nowhere else: the guest's context is created later,
         // and the native side takes it before that happens. The path is where
@@ -2466,12 +2521,16 @@ class GuestLauncher(private val host: Activity) {
     /** Raiz que segura o frame do guest e, por cima, o overlay de controles. */
     private var stageRoot: FrameLayout? = null
 
+    /** O frame em cena, para o caminho do controle físico (see onInputKey). */
+    private var stagedFrame: GuestFrame? = null
+
     private fun stageWith(frame: GuestFrame): FrameLayout {
         val root = stageRoot ?: FrameLayout(host).also { stageRoot = it }
         input?.detach()
         (frame.parent as? ViewGroup)?.removeView(frame)
         root.removeAllViews()
         root.addView(frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        stagedFrame = frame
         val session = session
         val pkg = currentGuestPackage
         if (session != null && pkg != null) {
@@ -2506,11 +2565,74 @@ class GuestLauncher(private val host: Activity) {
     }
 
     /** Tecla física: os controles do Tessella decidem primeiro (true = consumida). */
-    fun onInputKey(event: KeyEvent): Boolean = runCatching { input?.onKeyEvent(event) == true }.getOrDefault(false)
+    fun onInputKey(event: KeyEvent): Boolean {
+        if (runCatching { input?.onKeyEvent(event) == true }.getOrDefault(false)) {
+            return true
+        }
+        return forwardControllerKey(event)
+    }
 
-    /** Eixos do gamepad: idem. */
-    fun onInputMotion(event: MotionEvent): Boolean =
-        runCatching { input?.onGenericMotionEvent(event) == true }.getOrDefault(false)
+    /** Eixos do gamepad: idem, e depois a fila de input do próprio archive. */
+    fun onInputMotion(event: MotionEvent): Boolean {
+        if (runCatching { input?.onGenericMotionEvent(event) == true }.getOrDefault(false)) {
+            return true
+        }
+        return forwardControllerMotion(event)
+    }
+
+    /**
+     * O caminho do controle físico: a tecla de um gamepad chega à fila de
+     * input do archive como num aparelho, em vez de morrer na árvore de views
+     * do host. Só com o switch ligado e quando o evento vem do próprio
+     * gamepad; BACK continua com o tratamento de sempre (o escape hatch).
+     */
+    private fun forwardControllerKey(event: KeyEvent): Boolean {
+        if (!GuestController.forwards || event.keyCode == KeyEvent.KEYCODE_BACK) {
+            return false
+        }
+        // The full constants compared as a mask: a plain keyboard shares the
+        // CLASS_BUTTON bit with GAMEPAD and DPAD, and a partial mask would
+        // forward every key of the host to the archive.
+        val fromController =
+            (event.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+                (event.source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+        if (!fromController) {
+            return false
+        }
+        val frame = stagedFrame ?: return false
+        if (frame.deliverKeyQueue(event)) {
+            return true
+        }
+        // The archive's activity is not a NativeActivity: it has no native
+        // input queue, and the key keeps going through the view tree like
+        // every other key of the host -- the guest's own views take it.
+        if (frame.deliverKey(event)) {
+            if (!frame.keyForwardReported) {
+                frame.keyForwardReported = true
+                ArmbatLog.i(
+                    TAG,
+                    "controllerCompat: first gamepad key ${event.keyCode} " +
+                        "(source=${event.source}) delivered to the archive",
+                )
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun forwardControllerMotion(event: MotionEvent): Boolean {
+        if (!GuestController.forwards) {
+            return false
+        }
+        val fromController =
+            (event.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+        if (!fromController) {
+            return false
+        }
+        return stagedFrame?.deliverMotionQueue(event) == true
+    }
 
     /** Abre o editor de controles sobre o jogo. */
     fun openControlsEditor() {
@@ -3158,6 +3280,7 @@ class GuestLauncher(private val host: Activity) {
         input = null
         stageRoot?.removeAllViews()
         stageRoot = null
+        stagedFrame = null
         displayListener?.let { listener ->
             runCatching {
                 val displays = host.getSystemService(DisplayManager::class.java)
@@ -4070,6 +4193,9 @@ class GuestLauncher(private val host: Activity) {
         @Volatile
         private var worldOwner: GuestLauncher? = null
         const val NATIVE_ACTIVITY = "android.app.NativeActivity"
+
+        /** The platform class the Xbox switch answers with the stand-in. */
+        const val INPUT_DEVICE = "android.view.InputDevice"
 
         /**
          * Context.getSharedPreferences(File, int): out of the public SDK, but in
