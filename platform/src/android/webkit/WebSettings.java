@@ -21,6 +21,10 @@ public class WebSettings {
     private boolean javaScriptEnabled;
     private boolean loadsImagesAutomatically = true;
     private String defaultTextEncodingName = "UTF-8";
+    private boolean supportMultipleWindows;
+    private boolean loadWithOverviewMode;
+    private boolean useWideViewPort;
+    private boolean builtInZoomControls;
 
     public String getUserAgentString() {
         return USER_AGENT;
@@ -54,6 +58,46 @@ public class WebSettings {
         if (encoding != null) {
             defaultTextEncodingName = encoding;
         }
+    }
+
+    // The switches an ad SDK's ad view turns on before loading its page. The
+    // names follow the platform exactly -- including the getter of the first
+    // pair, which the platform spells without the "get" prefix -- because the
+    // archive's dex resolves its calls against these descriptors and a shape
+    // that differs is a method the archive never finds.
+    public void setSupportMultipleWindows(boolean flag) {
+        supportMultipleWindows = flag;
+    }
+
+    public boolean supportMultipleWindows() {
+        return supportMultipleWindows;
+    }
+
+    public void setLoadWithOverviewMode(boolean flag) {
+        loadWithOverviewMode = flag;
+    }
+
+    public boolean getLoadWithOverviewMode() {
+        return loadWithOverviewMode;
+    }
+
+    public void setUseWideViewPort(boolean flag) {
+        useWideViewPort = flag;
+    }
+
+    public boolean getUseWideViewPort() {
+        return useWideViewPort;
+    }
+
+    public void setBuiltInZoomControls(boolean flag) {
+        builtInZoomControls = flag;
+    }
+
+    public void setDisplayZoomControls(boolean flag) {
+    }
+
+    public boolean getBuiltInZoomControls() {
+        return builtInZoomControls;
     }
 
     public String getDefaultTextEncodingName() {

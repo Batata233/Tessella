@@ -99,10 +99,10 @@ std::string StringOf(JNIEnv* env, jstring value) {
 
 // Maps every ARMv7 library of the archive once. A second visit would map a
 // second copy and run its initializers again.
-std::string EnsureLoaded(const std::string& apk, const std::string& cache,
-                         std::uint32_t target_sdk, const std::string& data_root,
-                         const std::string& obb_root, const std::string& package_name,
-                         const std::string& shared_root) {
+std::string EnsureLoaded(JNIEnv* env, jobject loader, const std::string& apk,
+                         const std::string& cache, std::uint32_t target_sdk,
+                         const std::string& data_root, const std::string& obb_root,
+                         const std::string& package_name, const std::string& shared_root) {
     if (g_container && apk == g_loaded) {
         return g_last_report;
     }
@@ -118,6 +118,18 @@ std::string EnsureLoaded(const std::string& apk, const std::string& cache,
         if (!g_container->Start(&error)) {
             text = "error: " + error + "\n";
         } else {
+            // The load below runs every library's JNI_OnLoad, and an entry may
+            // look up the archive's own classes through JNI: GT Racing 2's
+            // engine asks for GLUtils.SUtils and Unity's proxy for NativeLoader,
+            // and a null answer makes one quit and the other abort. The bridge
+            // resolves those names through the archive's class loader, so the
+            // loader is bound here — before the entries run — instead of waiting
+            // for registerNatives, which the launch only reaches afterwards.
+            // Nothing is mapped yet, so this binds the loader alone; the report
+            // of the real pass comes from registerNatives below.
+            if (loader != nullptr) {
+                g_container->Jni().RegisterExports(env, loader);
+            }
             text = g_container->LoadApk(apk, cache, target_sdk, &error);
             g_loaded = error.empty() ? apk : std::string();
         }
@@ -135,7 +147,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_dev_armbat_GuestNatives_loadArchive(JNIEnv* env, jobject /*self*/, jstring apk_path,
                                          jstring cache_dir, jint target_sdk, jstring data_root,
                                          jstring obb_root, jstring package_name,
-                                         jstring shared_root) {
+                                         jstring shared_root, jobject loader) {
     const std::string apk = StringOf(env, apk_path);
     const std::string cache = StringOf(env, cache_dir);
     if (apk.empty()) {
@@ -151,7 +163,7 @@ Java_dev_armbat_GuestNatives_loadArchive(JNIEnv* env, jobject /*self*/, jstring 
     g_archive = apk;
     g_cache = cache;
     const std::string text = EnsureLoaded(
-        apk, cache, static_cast<std::uint32_t>(target_sdk < 0 ? 0 : target_sdk),
+        env, loader, apk, cache, static_cast<std::uint32_t>(target_sdk < 0 ? 0 : target_sdk),
         StringOf(env, data_root), StringOf(env, obb_root), StringOf(env, package_name),
         StringOf(env, shared_root));
     // Mapping the libraries runs their initializers, which are guest code: a

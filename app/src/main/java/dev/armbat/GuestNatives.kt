@@ -36,6 +36,13 @@ internal object GuestNatives {
      * stand-ins for /data/data/<package> and /sdcard/Android/obb/<package>;
      * packageName is the name the archive was built with, and sharedRoot is the
      * folder the guest's own /sdcard names.
+     *
+     * loader is the class loader that defines the archive's classes. The bulk
+     * load runs every library's JNI_OnLoad, and an entry may look up the
+     * archive's own classes through JNI (GT Racing 2's engine asks for
+     * GLUtils.SUtils, Unity's proxy asks for NativeLoader): the bridge resolves
+     * those names through this loader, so it has to be bound before the entries
+     * run, not only when [registerNatives] binds the entry points afterwards.
      */
     external fun loadArchive(
         apkPath: String,
@@ -45,6 +52,7 @@ internal object GuestNatives {
         obbRoot: String,
         packageName: String,
         sharedRoot: String,
+        loader: ClassLoader,
     ): String
 
     /**

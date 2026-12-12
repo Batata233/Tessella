@@ -1,0 +1,378 @@
+# Lote 6 jogos — Sandstorm HD, Real Racing 2, Avatar, Neon Shadow, Dead Space, GT Racing 2
+
+Data: 2026-12-12. Aparelho: AYN Thor (`adb -s 192.168.1.198:5555`, Android 13,
+root via KernelSU). Flags de lançamento idênticas às dos ciclos anteriores:
+`--es license on --es controller xbox --es mode dynamic_jit`. Build: HEAD
+`de9e25e` (fix `JNI_OnLoad` pendente no bulk load + seed de licença).
+Dead Space e GT Racing 2 entraram no lote a pedido do desenvolvedor, testados
+antes das correções (mesma diretriz: testar tudo primeiro, corrigir depois).
+
+Procedimento: testar todos os jogos primeiro (sem correções no meio), registrar
+tudo, depois corrigir — decisão do desenvolvedor para não presa num único jogo.
+
+## 0. Ingestão (os 4 jogos instalados)
+
+Biblioteca = `/sdcard/Tessella/` (`GuestStorage.root()`); dados em
+`android/data/<pkg>/`, obb em `android/obb/<pkg>/`, dados legados Gameloft em
+`gameloft/games/<nome>/` (mesmo padrão do 9mm HD). Zips de cache extraídos
+on-device (`/system/bin/unzip`) e limpos em seguida.
+
+| Jogo | Pacote | ABI | Launchable activity | Dados |
+|---|---|---|---|---|
+| Modern Combat Sandstorm HD 3.4.2 | `com.gameloft.android.GAND.GloftMCHP` | armeabi (sdkVersion **5**) | `GameInstaller` | `gameloft/games/sandstorm/` (22 arquivos: `data_*.pak`, SWF, fonts) |
+| Real Racing 2 v000851 | `com.ea.game.realracing2_OTD_row` | armeabi | `RealRacing2Activity` | `android/data/<pkg>/files/res/` (2457 `.dat`/`.pvr`) |
+| Avatar: The Last Airbender HD 1.0.2 | `com.gameloft.android.GAND.GloftAVHP` | armeabi-v7a | `.Avatar` | `gameloft/games/Avatar/` (data/, anims, sounds…) |
+| Neon Shadow 1.40 | `com.crescentmoongames.neonshadow` | armeabi-v7a (+x86) | `com.CFM.EGPG.GPGSActivity` | `android/obb/<pkg>/main.140.…obb` (96 MB, Unity 4.7.2f1) |
+| Dead Space 1.2.0.1 | `com.eamobile.deadspace_full_azn` | **arm64-v8a apenas** (+ ELF32 interno) | `DeadSpaceActivity` | APK auto-contido (220 MB, `assets/published/`); sem OBB |
+| GT Racing 2 1.6.1b | `com.gameloft.android.ANMP.GloftRAHM` | armeabi-v7a (+arm64) | `GameActivity` | `android/obb/<pkg>/main.15927….obb` (1.13 GB) + `patch.16121….obb` (39 MB) |
+
+RE dos caminhos de dados (antes de posicionar os arquivos):
+
+- **Sandstorm**: `libsandstorm.so` contém o caminho hardcoded
+  `/sdcard/gameloft/games/sandstorm/data_*.pak` (6 referências completas) e o
+  dex tem `DATA_PATH = /sdcard/gameloft/games/sandstorm/`. O zip vinha com a
+  raiz dupla `sandstorm/sandstorm/` → achatado para `gameloft/games/sandstorm/`.
+- **Avatar**: `libavatar.so` referencia `/sdcard/gameloft/games/Avatar/data/`
+  e `…/data/intro/logo.mp4` — bate com a estrutura do zip.
+- **RR2**: `libEAMRealRacing2.so` referencia `/mnt/sdcard/`, `/mnt/sdcard-ext/`,
+  `/mnt/sdcard/_External_SD/` (mount points antigos) e a camada Java
+  `com.ea.rwfilesystem.rwfilesystem` lê via `AssetFileDescriptor` do diretório
+  `files/` do app. O runtime do guest mapeia só `/sdcard`,
+  `/storage/emulated/0/` e `/storage/self/primary/` — `/mnt/sdcard` **não** é
+  mapeado. Na prática o jogo não precisou desses paths (ver §2): o
+  rwfilesystem cobre via `files/res/`.
+- **Neon Shadow**: OBB Unity padrão → `android/obb/<pkg>/`.
+
+Observação de infraestrutura: o push dos 4 APKs usou o nome
+`<pacote>-<versão>.apk` (convenção da `Library.import`); `scan()` independe do
+nome (lê o manifest). As árvores `data/{files,cache,databases,shared_prefs,
+external/{files,cache}}` + `obb/` foram criadas manualmente (espelhando
+`GuestStorage.ensure`) antes do primeiro launch.
+
+## 1. Avatar — boota limpo, morre no handoff do installer
+
+Run v1 (`/data/local/tmp/avatar-v1.log`):
+
+- Manifest: só **duas** activities declaradas — `.Avatar` (launcher) e
+  `.MyVideoView`.
+- Boot completo: `activity in manifest: …GloftAVHP.Avatar` → theme aplicado →
+  `startup: libavatar.so linked` + `libStormGLOFT.so linked` →
+  **`startup: JNI_OnLoad libStormGLOFT.so=0x00010006`** (o fix do bulk load do
+  ciclo anterior funciona também neste jogo) → `onCreate Avatar====` (log do
+  próprio jogo).
+- 2 ms depois: `guest activity requested:
+  com.gameloft.android.GAND.GloftAVHP.installer.GameInstaller` →
+  `IllegalStateException: … não está declarada no manifesto`
+  (`GuestLauncher.createHosted`, via `archiveActivity` =
+  `getPackageArchiveInfo(GET_ACTIVITIES)`).
+
+RE (dexdump):
+
+- `installer.GameInstaller` **existe no dex**: `extends android.app.Activity`,
+  `implements Runnable`. O jogo o instancia via `new Intent(context,
+  GameInstaller.class)` (explícito por classe).
+- O jogo também lança `Billing.AndroidBilling` e `IGP` pelo mesmo padrão
+  (`Intent(context, Class)` + `startActivity`) — **nenhuma das três está no
+  manifesto**. É padrão de repack: as classes de activity existem no dex mas a
+  entrada de manifesto foi perdida (ou o APK original as declarava e o re-pack
+  reescreveu o manifest).
+- Em hardware real, `startActivity` com component não declarado no manifest
+  lança `ActivityNotFoundException` — ou seja, este APK exato não rodaria em
+  nenhum aparelho como está; o container precisa ser mais tolerante que o
+  platform para este lote.
+
+Plano de correção (genérico, sem patch de APK): fallback em
+`createHosted`/`archiveActivity` — quando a activity não tem entrada no
+manifest, mas a classe existe no dex do archive, construir um `ActivityInfo`
+default (theme=0, sem meta-data, orientação/config da application) em vez de
+abortar. Vale para qualquer repack com manifest incompleto.
+
+## 2. Real Racing 2 — **funciona de primeira** (gameplay renderizando)
+
+Run v1 (`/data/local/tmp/rr2-v1.log`):
+
+- `activity in manifest: …RealRacing2Activity` theme=0x7f040000 →
+  `startup: libEAMRealRacing2.so linked in 49 ms` →
+  **`startup: JNI_OnLoad libEAMRealRacing2.so=0x00010004`** (JNI 1.6, sucesso
+  — o bulk load roda o JNI_OnLoad e o jogo aceita) →
+  **`guest activity shown: RealRacing2Activity`**.
+- 100 s depois: **0 faults** (`fault delivered`/`Fatal signal`/`could not find
+  JVM` = 0), 0 ANR. Engine renderizando contínuo:
+  `glDrawElements` 675k→886k, `glDrawArrays` 198k→222k, `glUseProgram`
+  187k→228k, `glBindTexture` 470k→642k, calls=564k→579k em 25 s.
+- Screenshot `build/lab/rr2/v1.png` (1920×1080, mean=130.7, stdev=66.6 — frame
+  real, não tela preta).
+
+Os paths `/mnt/sdcard*` do `.so` não foramNeeded: a camada Java
+`com.ea.rwfilesystem` resolve os recursos via `files/res/` (que está no lugar
+certo), e nenhum fault de arquivo apareceu. **Nenhuma correção necessária.**
+Validação mais profunda (menu→corrida via input) fica opcional.
+
+## 3. MC Sandstorm HD — morre 1 ms depois do handoff: `restartPackage`
+
+Run v1 (`/data/local/tmp/mcsandstorm-v1.log`):
+
+- Manifest completo (6 activities): `MyVideoView`, `GameInstaller`,
+  `GLiveMain`, `IGP`, `Sandstorm`, `Billing.AndroidBilling`.
+- `guest activity: …GloftMCHP.GameInstaller theme=0x0` →
+  `startup: libsandstorm.so linked in 51 ms` →
+  **`guest activity shown: …GameInstaller`** →
+  `guest activity requested: …GloftMCHP.Sandstorm` (o installer funcionou e
+  fez o handoff — sem necessidade de OBB, os dados em
+  `gameloft/games/sandstorm/` foram aceitos).
+- 1 ms depois: `FATAL EXCEPTION: Thread-9`:
+
+  ```
+  java.lang.SecurityException: Permission Denial: killBackgroundProcesses()
+    from pid=16222, uid=10135 requires android.permission.KILL_BACKGROUND_PROCESSES
+    at android.app.IActivityManager$Stub$Proxy.killBackgroundProcesses
+    at android.app.ActivityManager.killBackgroundProcesses(ActivityManager.java:3945)
+    at android.app.ActivityManager.restartPackage(ActivityManager.java:3927)
+    at com.gameloft.android.GAND.GloftMCHP.GameInstaller.run(GameInstaller.java:888)
+    at java.lang.Thread.run(Thread.java:1012)
+  ```
+
+- RE: o `GameInstaller.run()` (Runnable em thread própria) chama
+  `ActivityManager.restartPackage()` — API deprecated do período 2011-2013
+  (limpeza de memória), que por dentro chama `killBackgroundProcesses`. O jogo
+  chama o `android.app.ActivityManager` **real do framework** (boot
+  classpath do processo hospedeiro) — não há ponte/stand-in Tessella nesse
+  caminho (grep: nem o app nem o APK referenciam `killBackgroundProcesses`;
+  é chamada direta de framework). O app hospedeiro
+  (`dev.dfd.tessella.debug`) não declara
+  `android.permission.KILL_BACKGROUND_PROCESSES` → SecurityException →
+  não capturada na Thread-9 → processo inteiro morre
+  (`Force finishing activity …GuestActivity`).
+
+Plano de correção: declarar `android.permission.KILL_BACKGROUND_PROCESSES`
+no manifest do Tessella (permissão `normal`, auto-concedida). Semântica segura:
+`killBackgroundProcesses(<pacote do jogo>)` só mata processos cujo nome case
+com o pacote informado; os processos do container são
+`dev.dfd.tessella.debug{,:guest}` — nenhum casa com `com.gameloft…`, logo a
+chamada vira no-op idêntico ao que o jogo espera num aparelho real sem o
+processo de destino. Alternativa descartada: stand-in child-first de
+`android.app.ActivityManager` inteiro (superfície enorme, risco de regredir
+outros jogos).
+
+## 4. Neon Shadow — SIGABRT no JNI_OnLoad: classe do dex ainda não resolvível
+
+Run v1 (`/data/local/tmp/neonshadow-v1.log`):
+
+- Manifest (5 activities): `com.CFM.EGPG.GPGSActivity` (launcher),
+  `com.unity3d.player.VideoPlayer`, `UnityDownloaderActivity`, AppLovin ×2.
+- `startup: libmain.so linked` + `libmono.so linked` + `libunity.so linked`
+  (todas as natives do Unity 4.7.2f1 linkaram).
+- Imediatamente: `jni: no class com/unity3d/player/NativeLoader from
+  libmain.so+0x32dc (JNI_OnLoad+0x44)` — o `JNI_OnLoad` do `libmain.so`
+  procura a classe e o bridge do guest responde null.
+- Segundos depois: `JNI DETECTED ERROR IN APPLICATION: java_class == null in
+  call to RegisterNatives from dev.armbat.GuestNatives.loadArchive(…)` →
+  **SIGABRT** (o check de JNI do ART aborta o processo; o native passou o
+  null de FindClass direto para `RegisterNatives`).
+
+RE:
+
+- `com/unity3d/player/NativeLoader` **existe no `classes.dex` do APK**
+  (confirmado com strings no dex; o dex traz a família `com.unity3d.player.*`
+  completa). Ou seja: a classe existe, mas **não está resolvível no momento do
+  bulk-load JNI_OnLoad** — mesma categoria de problema do ciclo anterior
+  (disponibilidade de estado durante o bulk load), agora do lado das classes
+  do dex do archive.
+- Consequência em cascata: FindClass → null → `RegisterNatives(null)` → abort.
+  Mesmo que o RegisterNatives fosse absorvido, o JNI_OnLoad do libmain não
+  terminaria corretamente sem a classe.
+
+Plano de correção (ainvestigar na fase de fix): garantir que as classes do dex
+do archive estejam resolvíveis pelo `FindClass` do bridge JNI quando o bulk
+load roda os `JNI_OnLoad` pendentes — seja adiantando a preparação/attach do
+dex do archive antes do passe de JNI_OnLoad, seja fazendo o FindClass do
+bridge delegar ao classloader do archive. O log `jni: no class … from
+lib+0xoff (JNI_OnLoad+0xoff)` vem do bridge (`guest_container.cpp`/
+`jni_bridge`); o ponto de decisão está lá.
+
+## 5. Dead Space 1.2.0.1 — APK só 64-bit; o tradutor embutido da EA não acha o próprio guest
+
+Run v1 (`/data/local/tmp/deadspace-v1.log`):
+
+- **APK 64-bit apenas** (`lib/arm64-v8a/libDeadSpace.so`, ELF64, 4.4 MB) — o
+  gate `only64Bit` do launcher mostra o diálogo "APK 64-bit"; confirmado via
+  `input tap` no "Abrir mesmo assim" (`run(app, accepted64Bit = true)`).
+- RE da biblioteca: **não é o jogo** — é um **tradutor/emulador ARM32 embutido**
+  (strings: `Guest ELF load failed`, `Guest entry is not executable`, `Guest
+  instruction exception`, `Guest trampoline page exhausted`, `host pointer
+  cannot be a guest pointer`…). O jogo de verdade é o **ELF32** em
+  `assets/guest_libs/libDeadSpace.so` (6.6 MB, com
+  `Java_com_ea_DeadSpace_DeadSpace_runEntryPoint`, Bullet, EAOS — código do
+  motor de 2011-2013). A EA empacotou o jogo 32-bit dentro de um host 64-bit
+  que o emula: em qualquer aparelho 64-bit o host carrega e executa o guest.
+- O caminho do guest é passado pelo próprio jogo: o dex de
+  `DeadSpaceActivity` chama `nativeSetPaths(<path>, getExternalFilesDir())` e
+  em seguida `getAssets()` + a string `"guest_libs/libDeadSpace.so"` para um
+  método nativo; o host abre o guest via **AAssetManager** (símbolos
+  `AAssetManager_fromJava`, `AAssetManager_open`, strings `assets/guest_libs/`,
+  `assets/%s`).
+- No Tessella (modo **native-host** — archive 64-bit roda no processo host com
+  os drivers do aparelho): `native: 64-bit archive without a native activity
+  image` (a activity não declara `lib_name` no manifest; mesmo assim a lib é
+  extraída para `code_cache/native-host/<apk>/` e carregada nativa). O framework
+  Java do jogo **inicializa de verdade**: `DeadSpaceStorage` (save OK em
+  `…/external/files`), `DeadSpaceDisplay` (2022x1080@60), `DeadSpaceAudio`
+  (48 kHz), `guest activity shown`, surface 2022x1080 e
+  **`DeadSpaceGLES3: OpenGL ES 3.2` na GPU real do aparelho** — o host 64-bit
+  funciona.
+- 5 ms depois do shown: `libc++abi: terminating due to uncaught exception of
+  type std::logic_error: **Guest ELF is not loaded**` (frames dentro do
+  `libDeadSpace.so` nativo-host) → SIGABRT. O host não conseguiu carregar o
+  guest ELF: o `AAssetManager_fromJava`/`AAssetManager_open` do host nativo
+  recebe o AssetManager do ambiente emulado da Tessella, que não atende a
+  chamada nativa real (ou o passo `nativeLoadGuest` do Java não chega intacto).
+
+Plano de correção (ainda em investigação): garantir que, no modo native-host,
+o AssetManager que chega às chamadas AAsset da lib 64-bit seja um
+`android.content.res.AssetManager` real apontando para o APK do archive (para
+`assets/guest_libs/…` resolver), ou entregar o bytes do guest ELF pelo caminho
+que o host espera.深度 da RE do host (protocolo exato do `nativeLoadGuest`)
+pendente.
+
+## 6. GT Racing 2 1.6.1b — mesma causa raiz do Neon Shadow: classe do dex não resolvível no JNI_OnLoad
+
+Run v1 (`/data/local/tmp/gt2-v1.log`):
+
+- Manifest com 20+ activities (GameActivity launcher, `installer.GameInstaller`,
+  `MyVideoView`, `IGPActivity`, GLads/AdActivity/GMS…). Engine **GLLegacy**:
+  `libGT2.so` = `lib_GLLegacy_Android.so` (mesma família dos jogos Gameloft já
+  corrigidos) + `libgenerator.so`; OBB main 1.13 GB + patch 39 MB no lugar.
+- `startup: libgenerator.so linked` + `libGT2.so … linked in 1006 ms` →
+  **`jni: no class com/gameloft/android/ANMP/GloftRAHM/GLUtils/SUtils from
+  libGT2.so+0x1c77d8`** (FindClass durante o `JNI_OnLoad` do bulk load) →
+  **`exit group: … (JNI_OnLoad+0x18)`** → `guest process: exited with code 0`
+  → `Process 19204 exited cleanly (0)`: o jogo **desiste silenciosamente**
+  quando não acha a classe.
+- RE: `Lcom/gameloft/android/ANMP/GloftRAHM/GLUtils/SUtils;` **existe no
+  `classes.dex` do APK** (6 MB, família GLUtils completa: Config, Device,
+  HTTP, Encoder, XPlayer, ZipFile…). Mesma categoria do Neon Shadow (§4):
+  classe do dex do archive não resolvível pelo FindClass do bridge JNI quando
+  o bulk load roda o `JNI_OnLoad`.
+- Detalhe do log: o bridge reportou `libGT2.so JNI_OnLoad natives=109` e depois
+  `natives: 92 registered, 19 skipped` — o registro em si funciona; o que falta
+  é a resolução de classe durante o initializer.
+
+**Convergência**: Neon Shadow (§4) + GT Racing 2 (§6) = **um único bug de
+runtime** (classes do dex do archive fora do FindClass do bulk-load JNI_OnLoad)
+que barra dois jogos. Prioridade máxima da fase de correção.
+
+## 7. Quadro consolidado do v1
+
+| Jogo | Estado v1 | Obstáculo | Correção planejada |
+|---|---|---|---|
+| Real Racing 2 | **gameplay renderizando, 0 faults** | — (nenhuma) | nenhuma |
+| MC Sandstorm HD | GameInstaller shown → handoff → FATAL | `restartPackage`→`killBackgroundProcesses` SecurityException mata o processo | permissão `KILL_BACKGROUND_PROCESSES` no manifest do host (aplicada) |
+| Avatar | boot limpo (JNI_OnLoad StormGLOFT ok) → FATAL | `installer.GameInstaller` (+`AndroidBilling`, `IGP`) no dex, fora do manifest | fallback ActivityInfo default quando a classe existe no dex (aplicada) |
+| Neon Shadow | libs linkam → SIGABRT no JNI_OnLoad | `FindClass(NativeLoader)`=null no bulk load → `RegisterNatives(null)` | dex do archive resolvível no JNI_OnLoad do bulk load |
+| GT Racing 2 | libs linkam → JNI_OnLoad → `exit_group(0)` | `FindClass(GLUtils/SUtils)`=null no bulk load → o jogo desiste | **mesma correção do Neon Shadow** |
+| Dead Space | native-host carrega, GLES 3.2 na GPU real, Java inicializa → SIGABRT | `std::logic_error: Guest ELF is not loaded` — AAssetManager do host nativo não resolve `assets/guest_libs/` no ambiente emulado | investigar o protocolo do `nativeLoadGuest`/AAsset no modo native-host |
+
+Logs no aparelho:
+`/data/local/tmp/{avatar,mcsandstorm,rr2,neonshadow,deadspace,gt2}-v1.log`.
+Screenshot RR2: `build/lab/rr2/v1.png`.
+
+## 8. Fase de correções (pós-fix, runs v2–v5)
+
+Correções de runtime aplicadas (todas no container, nenhuma no APK do jogo):
+
+1. **`KILL_BACKGROUND_PROCESSES`** no `AndroidManifest.xml` do host (permissão
+   normal; o stand-in de `ActivityManager` ficou de fora por ser no-op perigoso).
+2. **`undeclaredArchiveActivity()`** em `GuestLauncher.kt`: classe existente no
+   dex mas ausente do manifest → `ActivityInfo` default (Activity não declarada
+   não precisa de registro para ser instanciada).
+3. **Loader no bulk load**: `GuestNatives.loadArchive(..., loader)` +
+   `RegisterExports(env, loader)` em `armbat_container.cpp` antes do `LoadApk`,
+   para o `FindClass` do `JNI_OnLoad` do bulk load resolver o dex do archive
+   (causa raiz única de Neon Shadow + GT2).
+4. **Fallback `GuestPackageManager.getPackageInfo`**: parse local via
+   `base.getPackageArchiveInfo(archivePath, flags)` quando o delegate lança
+   `RuntimeException` (hook binmt quebra em Android 13: `flags` alargado para
+   `long` em `IPackageManager.getPackageInfo`; MC3 §apêndice).
+5. **Stand-ins `android.webkit.*`** no `platform/`: `WebChromeClient.java`
+   (novo, com `CustomViewCallback` aninhada), `WebView` ganhou
+   `setWebChromeClient/getWebChromeClient`, `loadDataWithBaseURL` (com
+   `notifyPage` compartilhado com `loadUrl`), `goForward`; `WebSettings` ganhou
+   `setSupportMultipleWindows/supportMultipleWindows`,
+   `setLoadWithOverviewMode`, `setUseWideViewPort`, `setBuiltInZoomControls`,
+   `setDisplayZoomControls`. Superfície completa extraída via dexdump do APK.
+
+Gate: `./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon` →
+`BUILD SUCCESSFUL`, 174 testes verdes, 0 erros, 0 warnings novos.
+
+### 8.1 Quadro pós-correções
+
+| Jogo | Run | Estado | Obstáculo seguinte (se houver) |
+|---|---|---|---|
+| Real Racing 2 | v1 | **gameplay, 0 faults** (sem correção) | — |
+| MC Sandstorm HD | v2 | handoff installer→jogo **sobrevive** (sem SecurityException); `MyVideoView` shown | trava em `MyVideoView`: `LOGO.mp4` existe em `gameloft/games/sandstorm/` mas o playback nunca inicia (sem logs de MediaPlayer, 6 threads guest em futex); ~60 s o stack colapsa e volta ao menu (`build/lab/mcsandstorm/v2.png` = menu) |
+| Avatar HD | v2 | fallback de activity **validado**: `installer.GameInstaller` shown (v1 = FATAL) | installer pede "dados adicionais (32 MB)" apesar de 137 MB em `gameloft/games/Avatar/data/`; tap NÃO → diálogo OK, sem handoff; check de completude do installer procura outra coisa (RE pendente) (`build/lab/avatar/v2.png`, `v2b.png`) |
+| Neon Shadow | v2→v5 | **menu principal a ~60 fps, 0 faults** (`build/lab/neonshadow/v5.png`) | cadeia: v2 `JNI_OnLoad libmain/libunity=0x00010006` (fix 3 validado) → `NoSuchMethodError WebSettings.setSupportMultipleWindows` → v3 → `LinkageError onJsConfirm` (WebView de dois loaders) → v4/v5 stand-ins webkit (fix 5) → menu |
+| GT Racing 2 | v3/v4 | v3: bloqueio real aparece = `VerifyError` em `GL2JNIActivity`; v4 (`--es controller native`): **sem VerifyError**, installer renderiza | spoof `xbox` colide: `GL2JNIActivity.a(InputEvent)` chama `InputEvent.getDevice()` (boot → `InputDevice` boot) enquanto campo/`check-cast`/`getDevice(int)` resolvem via `GuestClassLoader` → stand-in; duas identidades → verificador rejeita. Em `native` o jogo sobe até o spinner do installer e trava em `halt=svc syscall=125` (espera rede/OBB) (`build/lab/gtracing2/v4-native.png`) |
+| Dead Space | v1 | diagnóstico fechado (§8.4) | protocolo proprietário do tradutor EA (`nativeLoadGuest`/AAsset) = ciclo dedicado |
+
+Regressão N.O.V.A. 3 (`GloftN3HM`, `--es controller xbox`): **0 faults**,
+`JNI_OnLoad libNOVA3{,_8_neon}.so=0x00010004`, `GameInstaller` →
+`GL2JNIActivity` shown, `InputDevice stand-in answering 11 device(s)`, GL
+contínuo (`glDrawElements` 14,9k→20,9k). A mudança de ordem do `JNI_OnLoad` e os
+stand-ins webkit **não regrediram** a baseline; o `GL2JNIActivity` do NOVA3 não
+colide com o stand-in (não chama `InputEvent.getDevice()` num campo tipado).
+
+Logs: `/data/local/tmp/{mcsandstorm,avatar,neonshadow,gt2}-v2*.log`,
+`/data/local/tmp/{neonshadow-v3,neonshadow-v4,neonshadow-v5,gt2-v3,gt2-v4-native,nova3-v2}.log`.
+
+### 8.2 GT Racing 2 — requisito de modo de controle
+
+O `VerifyError` **só** aparece com `--es controller xbox` (stand-in
+`InputDevice`). Com `--es controller native` (keys/axes encaminhados, identidade
+não alterada) a classe verifica e o installer aparece. Qualquer correção futura
+precisa ou (a) encapsular o stand-in de forma que a identidade não colida com
+`InputEvent.getDevice()` do boot (exigiria stand-in de toda a hierarquia
+`InputEvent/KeyEvent/MotionEvent` — mudança estrutural), ou (b) documentar o
+requisito: **GT2 roda com `controller native`**. Obstáculo seguinte em modo
+native: o installer fica no spinner (espera rede/OBB), padrão MC3.
+
+### 8.3 MC3 Fallen Nation (apêndice, 7º jogo)
+
+Splash renderizando (`build/lab/mc3/v2.png`); trava no diálogo "Verificando
+licença..." (main thread guest `halt=svc syscall=125`). `offlineLicenseCompat`
+atuou (`GDRMPolicy` stubbed, gate bypassed, `LVL success fired`); aviso
+`native start relaunch failed` (nome `GL2JNIActivity` hardcoded em
+`GuestLicense.kt`, inofensivo aqui). `kill -3` exige `su -c` (sem root =
+"Operation not permitted"). Causa do binmt: `IPackageManager.getPackageInfo`
+com `flags` `long` em Android 13; hook faz `(Integer) args[1]` → fallback
+`getPackageInfo` local (fix 4).
+
+### 8.4 Dead Space — protocolo documentado para ciclo dedicado
+
+- O APK é **apenas 64-bit** (`lib/arm64-v8a/libDeadSpace.so`, ELF64): na verdade
+  um **tradutor ARM32 embutido** (strings `Guest ELF load failed`, `Guest entry
+  is not executable`…). O jogo real é o ELF32 em `assets/guest_libs/
+  libDeadSpace.so` (6,6 MB, `Java_com_ea_DeadSpace_DeadSpace_runEntryPoint`,
+  Bullet, EAOS).
+- Protocolo do host 64-bit: o dex de `DeadSpaceActivity` chama
+  `nativeSetPaths(<internal>, getExternalFilesDir())` e depois passa
+  `getAssets()` + a string `"guest_libs/libDeadSpace.so"` a um método nativo; o
+  host abre o guest via `AAssetManager_fromJava` + `AAssetManager_open`
+  (símbolos e strings `assets/guest_libs/`, `assets/%s` no ELF).
+- Estado no modo native-host: o framework Java inicializa de verdade
+  (`DeadSpaceStorage` save OK, `DeadSpaceDisplay` 2022x1080@60,
+  `DeadSpaceAudio` 48 kHz, surface entregue, **GLES 3.2 na GPU real**); 5 ms
+  depois do shown: `std::logic_error: Guest ELF is not loaded` → SIGABRT.
+- O que **já está correto** no container: `ApkResources.of` constrói um
+  `AssetManager` real (construtor sem-arg + `addAssetPath(framework)` +
+  `addAssetPath(<apk do archive>)`); esse Resources é injetado no `mResources`
+  da activity (`GuestLauncher.kt:2399`, logo `getAssets()` da activity devolve
+  o AssetManager do archive) **e** é entregue ao struct `ANativeActivity`
+  (`hostImage`, `GuestLauncher.kt:2055` → `AAssetManager_fromJava` em
+  `armbat_container.cpp:539`). Portanto o objeto AssetManager que chega à lib
+  64-bit é real e aponta para o APK do archive.
+- O que falta (RE do tradutor EA, ciclo dedicado): determinar o caminho exato
+  que o `nativeLoadGuest` usa (`AAssetManager_open` com prefixo `assets/`?
+  abertura por path do `nativeSetPaths`? dlopen do guest a partir de fd?) e por
+  que falha nesse ambiente — o asset existe e o AssetManager é o correto, então
+  a falha está no protocolo interno do tradutor, não no container.

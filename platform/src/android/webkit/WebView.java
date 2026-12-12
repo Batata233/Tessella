@@ -51,21 +51,34 @@ public class WebView extends View {
     public void loadUrl(String url) {
         this.url = url == null ? "" : url;
         Log.i("ArmbatWebkit", "stand-in WebView loadUrl: " + this.url);
+        notifyPage(this.url);
+    }
+
+    // The ad SDKs feed their banner from an inline document rather than a
+    // server; offline the document is as dead as the server would be, so it
+    // answers the same way a load does: the page notices go out and the
+    // archive's own progress screens open and close.
+    public void loadDataWithBaseURL(String baseUrl, String data, String mimeType,
+                                    String encoding, String historyUrl) {
+        Log.i("ArmbatWebkit", "stand-in WebView loadDataWithBaseURL: " + mimeType);
+        notifyPage("");
+    }
+
+    private void notifyPage(final String shown) {
         final WebViewClient target = client;
         if (target == null) {
             return;
         }
-        final String loaded = this.url;
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
                 try {
-                    target.onPageStarted(WebView.this, loaded, null);
+                    target.onPageStarted(WebView.this, shown, null);
                 } catch (Throwable t) {
                     Log.w("ArmbatWebkit", "onPageStarted threw", t);
                 }
                 try {
-                    target.onPageFinished(WebView.this, loaded);
+                    target.onPageFinished(WebView.this, shown);
                 } catch (Throwable t) {
                     Log.w("ArmbatWebkit", "onPageFinished threw", t);
                 }
@@ -78,6 +91,9 @@ public class WebView extends View {
     }
 
     public void goBack() {
+    }
+
+    public void goForward() {
     }
 
     public void clearHistory() {
@@ -101,6 +117,19 @@ public class WebView extends View {
 
     public WebViewClient getWebViewClient() {
         return client;
+    }
+
+    // The ad SDKs attach their chrome client before loading; a stand-in that
+    // lacks the setter is a method the archive never finds and the view dies
+    // mid-initialization.
+    private WebChromeClient chromeClient;
+
+    public void setWebChromeClient(WebChromeClient client) {
+        this.chromeClient = client;
+    }
+
+    public WebChromeClient getWebChromeClient() {
+        return chromeClient;
     }
 
     public void pause() {

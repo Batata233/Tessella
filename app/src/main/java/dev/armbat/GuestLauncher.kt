@@ -2018,6 +2018,7 @@ class GuestLauncher(private val host: Activity) {
             GuestStorage.obbDir(prepared.packageName).absolutePath,
             prepared.packageName,
             GuestStorage.root().absolutePath,
+            prepared.loader,
         )
         GuestExec.configure(host, prepared.packageName, guestLibraries)
         // An archive that shipped a protection SDK may have asked the container
@@ -2275,6 +2276,39 @@ class GuestLauncher(private val host: Activity) {
     }
 
     /**
+     * The ActivityInfo for an activity the archive's own code starts but whose
+     * manifest entry is missing.
+     *
+     * Some repacked archives carry the activity class in their dex without the
+     * manifest declaration (Avatar's installer and billing activities do): on
+     * a device the explicit intent would find nothing, but the class loads
+     * from the archive's dex, so the activity is hosted with a default entry
+     * instead of aborting the session. The application info carries the theme
+     * and the label, as the platform gives an activity that declares neither;
+     * everything else stays at the platform's defaults.
+     */
+    private fun undeclaredArchiveActivity(session: Session, className: String): ActivityInfo? {
+        val type = runCatching {
+            Class.forName(className, false, session.prepared.loader)
+        }.getOrNull() ?: return null
+        if (type.classLoader !== session.prepared.loader ||
+            !Activity::class.java.isAssignableFrom(type)
+        ) {
+            return null
+        }
+        @Suppress("DEPRECATION")
+        val pkg = host.packageManager.getPackageArchiveInfo(
+            session.prepared.apkPath,
+            PackageManager.GET_META_DATA,
+        ) ?: return null
+        val info = ActivityInfo()
+        info.packageName = session.prepared.packageName
+        info.name = className
+        info.applicationInfo = pkg.applicationInfo
+        return info
+    }
+
+    /**
      * The theme an activity of the archive runs with.
      *
      * The manifest can declare the theme on <application> instead of on the
@@ -2327,6 +2361,7 @@ class GuestLauncher(private val host: Activity) {
     private fun createHosted(session: Session, request: Action.Start): Hosted {
         val prepared = session.prepared
         val archive = archiveActivity(prepared, request.className)
+            ?: undeclaredArchiveActivity(session, request.className)
             ?: throw IllegalStateException(
                 host.getString(R.string.error_activity_not_declared, request.className),
             )

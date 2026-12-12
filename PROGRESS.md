@@ -1,5 +1,20 @@
 # PROGRESS
 
+## 2026-12-12 — Lote 6 jogos: fase de correções fechada (relatório §8)
+
+- **Fixes de runtime:** `KILL_BACKGROUND_PROCESSES` no manifest; `undeclaredArchiveActivity()`
+  (classe no dex fora do manifest → ActivityInfo default); loader no bulk load
+  (`loadArchive(..., loader)` + `RegisterExports` antes do `LoadApk`); fallback
+  `GuestPackageManager.getPackageInfo` (hook binmt quebra em Android 13); stand-ins
+  `android.webkit.*` (`WebChromeClient` novo + `WebView`/`WebSettings` completados via dexdump).
+- **Neon Shadow: menu principal a ~60 fps, 0 faults** (v1 SIGABRT → v5; `build/lab/neonshadow/v5.png`).
+- **Sandstorm:** handoff sobrevive; trava em `MyVideoView` (playback não inicia). **Avatar:** fallback
+  validado; installer pede 32 MB apesar de 137 MB (check de completude). **GT2:** `VerifyError` só com
+  spoof xbox (colisão `InputEvent.getDevice()` boot vs stand-in); em `controller native` sobe até o
+  spinner do installer. **MC3:** splash + trava no diálogo de licença. **Dead Space:** AssetManager já
+  correto; falha é protocolo do tradutor EA → ciclo dedicado (§8.4).
+- **Regressão NOVA3:** 0 faults, gameplay intacto. Gate: `BUILD SUCCESSFUL`, 174 testes verdes.
+
 ## 2026-12-12 — 9mm HD: causa raiz do crash NVThread resolvida (`JNI_OnLoad` no bulk load)
 
 - **Causa raiz (hipótese `R_ARM_RELATIVE` falsificada):** B=`JavaVM*`@0xAFCFBC e a key

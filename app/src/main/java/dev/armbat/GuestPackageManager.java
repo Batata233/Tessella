@@ -341,7 +341,29 @@ final class GuestPackageManager extends PackageManager {
             throw new NameNotFoundException(packageName + " is not installed");
         }
         if (isArchivePackage(packageName)) {
-            PackageInfo info = base.getPackageInfo(hostPackage, flags);
+            PackageInfo info;
+            try {
+                info = base.getPackageInfo(hostPackage, flags);
+            } catch (RuntimeException hooked) {
+                // A repack can hook the platform's package binder with its
+                // own dynamic proxy -- Modern Combat 3's offline repack does,
+                // to answer its own package's signature queries with the
+                // certificate it was built against -- and a hook written for
+                // an older platform dies on the binder arguments a current
+                // platform widened: Android 13 delivers getPackageInfo's
+                // flags as a long where the hook casts them to an Integer,
+                // and every query fails with a ClassCastException before the
+                // answer is built. The host's reply is only a shell here --
+                // every field the guest reads is overwritten from the
+                // archive's own manifest below -- so the archive's parse,
+                // which reads the file and never crosses the hooked binder,
+                // answers in the shell's place.
+                PackageInfo shell = base.getPackageArchiveInfo(archivePath, flags);
+                if (shell == null) {
+                    throw hooked;
+                }
+                info = shell;
+            }
             info.packageName = packageName;
             info.applicationInfo = archiveApplicationInfo(flags);
             // The version is the archive's, not the container's: a guest reads

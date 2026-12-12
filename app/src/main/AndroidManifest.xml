@@ -21,6 +21,17 @@
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!--
+        A 2011-era installer (MC Sandstorm's GameInstaller) calls the
+        deprecated ActivityManager.restartPackage as a memory cleanup, which
+        reaches killBackgroundProcesses and raises SecurityException when the
+        holder lacks it; an uncaught exception on the guest's thread takes the
+        whole process down. The permission is normal-level, and the kill only
+        matches processes named after the guest's own package, of which the
+        container has none, so carrying it makes the call the no-op the game
+        expects instead of a crash.
+    -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <!--
         A title that drives a Bluetooth accessory scans for it right after the
         enable prompt. Since Android 12 the scan and the advertise call are
         runtime permissions of their own; the guest's archive declares them but
