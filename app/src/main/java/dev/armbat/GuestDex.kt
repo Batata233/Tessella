@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 46
+    private const val CACHE_VERSION = 48
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -272,6 +272,8 @@ object GuestDex {
 
     /** Gameloft's own shim: `licensing.d.a(listener)`, no Play library at all. */
     private const val GAMELOFT_LICENSE_CLASS = "Llicensing/d;"
+    private const val GAND_AVHP_INSTALLER =
+        "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;"
 
     /** One lock per archive root, so a launch and import prewarm cannot race. */
     private val locks = ConcurrentHashMap<String, Any>()
@@ -641,6 +643,29 @@ object GuestDex {
                             drmGate && isInstance && method.returnType == "V" &&
                                 method.name == "run" && method.parameterTypes.isEmpty() &&
                                 isInstallScreen(method.definingClass) -> "skipInstaller"
+                             // The Avatar HD update check: its k() GETs the dead
+                             // confirmation server and stalls ~25 s. The dispatcher (run())
+                             // re-invokes it for the question screens (l in 23..30), so
+                             // against the dead server the machine spins there forever. The
+                             // helper fires e(21) instead -- the screen code run()'s
+                             // pre-check hands to the game activity. See
+                             // GuestLicense.skipUpdateCheck.
+                            drmGate && isInstance && method.returnType == "V" &&
+                                method.name == "k" && method.parameterTypes.isEmpty() &&
+                                method.definingClass == GAND_AVHP_INSTALLER ->
+                                "skipUpdateCheck"
+                            // The spawner of the installer's windows: every
+                            // answer the dead server would drive -- the
+                            // "additional data" question included -- comes out
+                            // of here and then waits for an input no one can
+                            // give. The helper drops the window; the transition
+                            // belongs to the update-check helper (firing it here
+                            // would re-enter the dispatcher). See
+                            // GuestLicense.skipInstallerDialog.
+                            drmGate && isInstance && method.returnType == "V" &&
+                                method.name == "b" && method.parameterTypes == listOf("I") &&
+                                method.definingClass == GAND_AVHP_INSTALLER ->
+                                "skipInstallerDialog"
                             else -> null
                         }
                         if (helper != null) {
@@ -655,14 +680,27 @@ object GuestDex {
                                 // which can be above 15 in a long method: the
                                 // 4-bit encoding of INVOKE_STATIC cannot reach
                                 // it, the range form has no such limit.
+                                // The window spawner takes the layout id
+                                // through; the no-argument helpers do not.
+                                val carriesInt = helper == "skipInstallerDialog"
                                 val skip = ImmutableInstruction3rc(
                                     Opcode.INVOKE_STATIC_RANGE,
                                     receiver,
-                                    1,
+                                    if (carriesInt) 2 else 1,
                                     ImmutableMethodReference(
-                                        if (helper == "skipInstaller") GUEST_LICENSE else GUEST_ADS,
+                                        if (helper == "skipInstaller" || helper == "skipUpdateCheck" ||
+                                            helper == "skipInstallerDialog"
+                                        ) {
+                                            GUEST_LICENSE
+                                        } else {
+                                            GUEST_ADS
+                                        },
                                         helper,
-                                        listOf("Ljava/lang/Object;"),
+                                        if (carriesInt) {
+                                            listOf("Ljava/lang/Object;", "I")
+                                        } else {
+                                            listOf("Ljava/lang/Object;")
+                                        },
                                         "V",
                                     ),
                                 )

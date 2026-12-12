@@ -50,6 +50,7 @@ object GuestLicense {
         // launch's gates and hold a finished activity alive.
         drmStartFired = false
         installerBypassFired = false
+        updateCheckSkipped = false
         lastLicenseCallback = null
         return value
     }
@@ -430,6 +431,153 @@ object GuestLicense {
                 it,
             )
         }
+    }
+
+    /** The screen code that hands over to the game activity. */
+    private const val LAUNCH_SCREEN = 21
+
+    @Volatile
+    private var updateCheckSkipped = false
+
+    /**
+     * The Avatar HD update-check bypass.
+     *
+     * The installer's update-check state (`k()`) GETs the dead confirmation
+     * server and stalls ~25 s. The screen dispatcher (`run()`) re-invokes it
+     * for the "additional data" question screens (`.l` in 23..30), so
+     * against the dead server the machine spins there forever. A real
+     * device's answer is to proceed to the launch screen: `e(21)` sends
+     * `run()`'s pre-check (`.l == 21`) into the launch path (onLaunchGame +
+     * startActivity to the game activity). The launch path refuses when
+     * `.U != 0` or `.o == false` and waits while `.u` (lost window focus,
+     * set by onWindowFocusChanged and never given back here) holds, so the
+     * helper clears all three first. The state fields are logged
+     * first: a later stall in the machine is then attributable from the log
+     * alone.
+     */
+    @JvmStatic
+    fun skipUpdateCheck(installer: Any?) {
+        if (installer == null || updateCheckSkipped) {
+            return
+        }
+        updateCheckSkipped = true
+        val type = installer.javaClass
+        for (name in listOf("l", "i")) {
+            val value = runCatching {
+                type.getDeclaredField(name).apply { isAccessible = true }.getInt(installer)
+            }.getOrNull()
+            ArmbatLog.i(
+                "Armbat",
+                "offlineLicenseCompat: update check skipped, field $name=$value",
+            )
+        }
+        runCatching {
+            val step = type.getDeclaredField("U")
+            step.isAccessible = true
+            step.setInt(installer, 0)
+            val online = type.getDeclaredField("o")
+            online.isAccessible = true
+            online.setBoolean(installer, true)
+            val focus = type.getDeclaredField("u")
+            focus.isAccessible = true
+            focus.setBoolean(installer, false)
+        }.onFailure {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: update check bypass launch guards missing",
+                it,
+            )
+        }
+        runCatching {
+            // e(21) is a trap: case 21 re-switches to 23 unless .bl/.o say
+            // otherwise (and .o true -- needed by the launch path -- is
+            // exactly what triggers the redirect), so the screen code goes
+            // in directly; run()'s pre-check reads .l before anything else.
+            val screen = type.getDeclaredField("l")
+            screen.isAccessible = true
+            screen.setInt(installer, LAUNCH_SCREEN)
+            ArmbatLog.i(
+                "Armbat",
+                "offlineLicenseCompat: update check bypass set launch screen l=$LAUNCH_SCREEN",
+            )
+        }.onFailure {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: update check bypass transition failed",
+                it,
+            )
+        }
+        // The launch path waits while .u (lost window focus) holds, and the
+        // emulated window can drop focus again after the clear above: keep
+        // the flag down while the handoff settles. The state dump three
+        // seconds later makes a stall after the handoff attributable from
+        // the log alone.
+        runCatching {
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            repeat(6) { tick ->
+                handler.postDelayed({
+                    runCatching {
+                        val focus = type.getDeclaredField("u")
+                        focus.isAccessible = true
+                        focus.setBoolean(installer, false)
+                    }
+                }, 500L * (tick + 1))
+            }
+            handler.postDelayed({
+                val parts = mutableListOf<String>()
+                for (name in listOf("l", "i", "U", "o", "u", "W", "be", "n")) {
+                    val value = runCatching {
+                        val field = type.getDeclaredField(name)
+                        field.isAccessible = true
+                        if (field.type == Integer.TYPE) {
+                            field.getInt(installer).toString()
+                        } else {
+                            field.get(installer).toString()
+                        }
+                    }.getOrNull()
+                    parts.add("$name=$value")
+                }
+                runCatching {
+                    val done = type.getDeclaredField("a")
+                    done.isAccessible = true
+                    parts.add("a=${done.getBoolean(null)}")
+                }
+                runCatching {
+                    val wifi = type.getDeclaredField("m")
+                    wifi.isAccessible = true
+                    parts.add("m=" + if (wifi.get(installer) == null) "null" else "set")
+                }
+                ArmbatLog.i(
+                    "Armbat",
+                    "offlineLicenseCompat: launch state ${parts.joinToString(" ")}",
+                )
+            }, 3000)
+        }.onFailure {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: update check bypass has no looper",
+                it,
+            )
+        }
+    }
+
+    /**
+     * The installer window spawner of the Avatar HD bypass.
+     *
+     * `b(int)` posts the screen the dead server would drive -- the
+     * "additional data" question included -- and the machine then waits for
+     * an answer no one can give. The helper drops the window; the transition
+     * belongs to the update-check helper (firing it here would re-enter the
+     * dispatcher on a screen that shares the question's case). The id is
+     * logged on every suppression: which window the server would have shown
+     * is then readable from the log alone.
+     */
+    @JvmStatic
+    fun skipInstallerDialog(installer: Any?, screen: Int) {
+        ArmbatLog.i(
+            "Armbat",
+            "offlineLicenseCompat: installer dialog suppressed (id=$screen)",
+        )
     }
 
     /** The installer behind a screen: the receiver itself or one of its fields. */

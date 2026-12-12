@@ -126,4 +126,89 @@ class GuestLicenseDrmTest {
             allowCode = policy
         }
     }
+
+    @Test
+    fun updateCheckBypassFiresTheLaunchTransitionOnce() {
+        // Avatar HD's k() stalls on the dead confirmation server and the
+        // dispatcher re-invokes it for the question screens; the bypass
+        // restores the launch path's guards and sets the launch screen code
+        // directly (e(21) would redirect to 23), once, and the one-shot
+        // guard keeps a second pass from touching it again.
+        val installer = FakeUpdateCheckInstaller()
+        val flag = GuestLicense::class.java.getDeclaredField("updateCheckSkipped")
+        flag.isAccessible = true
+        flag.setBoolean(GuestLicense, false)
+        installer.U = 3
+        installer.o = false
+        installer.u = true
+        installer.l = 23
+
+        GuestLicense.skipUpdateCheck(installer)
+        GuestLicense.skipUpdateCheck(installer)
+
+        assertEquals(emptyList<Int>(), installer.codes)
+        assertEquals(21, installer.l)
+        assertEquals(0, installer.U)
+        assertEquals(true, installer.o)
+        assertEquals(false, installer.u)
+    }
+
+    @Test
+    fun installerDialogSuppressionNeverFiresATransition() {
+        // The spawner only drops the window: the update-check helper owns
+        // the transition, and a second trigger would re-enter the
+        // dispatcher. The suppression must not throw without a looper and
+        // must not fire any transition.
+        val installer = FakeUpdateCheckInstaller()
+
+        GuestLicense.skipInstallerDialog(installer, 0x7f03001c)
+        GuestLicense.skipInstallerDialog(installer, 0x7f03002b)
+
+        assertEquals(emptyList<Int>(), installer.codes)
+    }
+
+    @Test
+    fun launchScreenIsForcedEvenWhenTheGuardFieldsAreMissing() {
+        // A fake without the U/o/u fields: the guard restoration fails, but
+        // the launch screen must still be written -- run()'s pre-check
+        // reads it before anything else.
+        val installer = GuardlessInstaller()
+        val flag = GuestLicense::class.java.getDeclaredField("updateCheckSkipped")
+        flag.isAccessible = true
+        flag.setBoolean(GuestLicense, false)
+
+        GuestLicense.skipUpdateCheck(installer)
+
+        assertEquals(21, installer.l)
+    }
+
+    /** Stands in for a machine the helper cannot fully read: e(I) is a no-op. */
+    private class GuardlessInstaller {
+        @JvmField
+        var l = 0
+    }
+
+    /** Stands in for the obfuscated state machine: e(I) records the code. */
+    private class FakeUpdateCheckInstaller {
+        val codes = mutableListOf<Int>()
+
+        // No @Suppress on the fields: property annotations generate
+        // getU$annotations accessors, and U/u share the JVM getter name.
+        @JvmField
+        var l = 0
+
+        @JvmField
+        var U = 0
+
+        @JvmField
+        var o = true
+
+        @JvmField
+        var u = true
+
+        @Suppress("unused")
+        fun e(code: Int) {
+            codes.add(code)
+        }
+    }
 }

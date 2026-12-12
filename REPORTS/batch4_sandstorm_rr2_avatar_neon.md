@@ -510,3 +510,49 @@ resposta espera (versão/conteúdo) e, com o `version` vazio, pede os 32 MB de
 check exato de completude) — RE do método que compara e do writer do
 `version`, ciclo dedicado seguinte. Não é patch no APK: é RE do formato do
 manifesto para gerar os arquivos que a ingestão não trouxe.
+
+## 9.8 Avatar HD — gate do installer quebrado; handoff para a activity do jogo (checkpoint v7–v10)
+
+- **Restauração da árvore de dados no aparelho**: a árvore ingerida faltava
+  `data/fonts|sounds|sprites|texts` e trazia `soundraw` divergente do zip
+  original; restore limpo feito (305 arquivos; árvore final = 324 arquivos,
+  bate com o zip). O diálogo de "additional data" caiu 32→25 MB antes do
+  restore completo — o gate nunca foi só disco.
+- **RE do dispatcher (`run()`, a própria thread do `GameInstaller`)**: 31
+  casos; pré-chave `.l == 21` **antes de tudo** → caminho de launch `|02a9`
+  (guards `.U == 0 && .o == true`, wifi off, `createNoMedia`,
+  `Tracking.onLaunchGame`, `startActivity` para a activity `Avatar`,
+  `finish()`). Dispatcher por `.l`: 23..30 → `k()` (update-check); o
+  `e(I)` genérico = `.aR = .l; .l = arg; .i = -1`. Dialeto do dex: o campo
+  `size` dos payloads de switch carrega o **número de alvos** (não units).
+- **Três armadilhas, na ordem em que apareceram**:
+  1. `e(29)` **não** é transição de sucesso: o caso 29 = `.l = 29` +
+     `b(0x7f03002b)` — re-exibe a pergunta. No v6 o dispatcher re-invocava
+     `k()` a cada 50 ms em `l = 29` (loop infinito, tela preta).
+  2. `e(21)` **redireciona**: o caso 21, com `.bl == false && .o == true`,
+     re-switcha para 23 → genérico → `.l = 23`. E `.o == true` (exigido pelo
+     launch) é exatamente o que dispara o redirect. Confirmado pelo dump de
+     estado do v9 (`l = 23` após `e(21)`).
+  3. O caminho de launch espera a static `.u` (setada por
+     `onWindowFocusChanged(false)`, nunca devolvida neste ambiente) em loop
+     de `sleep(100)` — `startActivity` nunca chegava (v7/v8).
+- **Fix (só runtime, sem patch no APK)**: `skipUpdateCheck` one-shot escreve
+  `l = 21` **direto no campo** (o pre-check lê `.l` antes de tudo), restaura
+  os guards `.U = 0` / `.o = true` e limpa `.u` (uma vez + 6 re-limpezas a
+  cada 500 ms enquanto o handoff assenta); dump de estado a +3 s
+  (`l i U o u W be n a m`) torna qualquer stall seguinte atribuível pelo
+  log. `skipInstallerDialog` virou somente-log (um gatilho só).
+  `CACHE_VERSION` fica 48 — o bytecode do rewrite não muda.
+- **Thor v10 (evidência)**: `bypass set launch screen l=21` →
+  `guest activity requested: …GloftAVHP.Avatar` → `MyVideoView` (intro) →
+  `Avatar` shown 8 s depois; lifecycle completo (`onCreate`/`onStart`/
+  `onResume`, `launch stage: READY`), surface 898×480, contexto GL na thread
+  8387, `first glDrawArrays` + 784 draws — **o código do próprio jogo roda
+  sob o tradutor; o gate do installer está quebrado**.
+- **Limite do checkpoint (regra de escopo)**: após o handoff a UI do guest
+  sai do foreground sem log de crash (guest vivo: 9 live / 6 blocked,
+  `sample: pc=0x00f00004`); a tela volta para a home do Tessella
+  (`build/lab/avatar/state-v10.png`). O stall dentro da activity `Avatar`
+  (libs `.so` do jogo / re-check próprio) é o ciclo dedicado seguinte; este
+  commit fecha o checkpoint já validado.
+- Gate: `BUILD SUCCESSFUL`, 179 testes, 0 falhas; APK instalado no Thor.

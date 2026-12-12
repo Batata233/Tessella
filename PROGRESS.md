@@ -1,5 +1,20 @@
 # PROGRESS
 
+## 2026-12-12 — Avatar HD: gate do installer quebrado; handoff para a activity do jogo (relatório §9.8)
+
+- **Três armadilhas decodificadas do bytecode**: `e(29)` re-exibe a pergunta
+  (loop v6), `e(21)` redireciona para 23 (`.bl`/`.o`), o launch espera `.u`
+  (foco de janela nunca devolvido).
+- **Fix só runtime**: `skipUpdateCheck` escreve `l=21` direto + restaura
+  guards `.U`/`.o` + limpa `.u` (6 re-limpezas) + dump de estado;
+  `skipInstallerDialog` somente-log. 179 testes verdes.
+- **Thor v10**: `l=21` → handoff `GameInstaller→Avatar→MyVideoView→Avatar`,
+  lifecycle completo, contexto GL + 784 `glDrawArrays` — o jogo roda sob o
+  tradutor; gate do installer quebrado.
+- **Limite**: após o handoff a UI do guest sai do foreground sem crash
+  (9 live/6 blocked); stall na activity `Avatar` = ciclo dedicado seguinte.
+- Árvore de dados restaurada no aparelho (324 arquivos, bate com o zip).
+
 ## 2026-12-12 — GT2 pós-`onAllow` documentado + Avatar `pack.info` presente (relatório §9.6-9.7)
 
 - **GT2 causa exata**: `ao.a(I)` reconcilia a fila `DownloadComponent` com a
