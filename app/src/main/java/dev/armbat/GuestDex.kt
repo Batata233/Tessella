@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 41
+    private const val CACHE_VERSION = 42
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -257,6 +257,18 @@ object GuestDex {
 
     /** The prefix every callback type of that library carries, obfuscated or not. */
     private val VENDING_LICENSE_PACKAGE = vendingLvlClass("")
+
+    /**
+     * The same library under its pre-2012 package (`com.android.vending.
+     * licensing`), which the earliest Gameloft archives still carry: 9mm HD
+     * binds to it and nothing else.
+     */
+    private fun oldVendingLvlClass(suffix: String): String =
+        listOf("Lcom", "android", "vending", "licensing").joinToString("/") +
+            "/" + suffix
+
+    private val OLD_VENDING_LICENSE_CHECKER = oldVendingLvlClass("LicenseChecker;")
+    private val OLD_VENDING_LICENSE_PACKAGE = oldVendingLvlClass("")
 
     /** Gameloft's own shim: `licensing.d.a(listener)`, no Play library at all. */
     private const val GAMELOFT_LICENSE_CLASS = "Llicensing/d;"
@@ -451,7 +463,11 @@ object GuestDex {
                 // holds none of the markers above.
                 (
                     if (offlineLicense) {
-                        listOf(VENDING_LICENSE_CHECKER, GAMELOFT_LICENSE_CLASS)
+                        listOf(
+                            VENDING_LICENSE_CHECKER,
+                            OLD_VENDING_LICENSE_CHECKER,
+                            GAMELOFT_LICENSE_CLASS,
+                        )
                     } else {
                         emptyList()
                     }
@@ -1236,11 +1252,12 @@ object GuestDex {
      * The archive's dex is rewritten while the offline license switch is on
      * (see [GuestLicense]), and the check it would run against Google Play is
      * answered by the container instead: the helper fires the check's success
-     * callback itself. Both shapes of the Play library are matched -- the
-     * published one (`checkAccess`) and the obfuscated one the Gameloft
-     * builds carry (the method renamed `a`, the callback interface a single
-     * letter of the same package) -- plus Gameloft's own shim
-     * (`licensing.d.a(listener)`).
+     * callback itself. The shapes of the Play library are matched -- the
+     * published one (`checkAccess`), the obfuscated one the Gameloft builds
+     * carry (the method renamed `a`, the callback interface a single letter
+     * of the same package) and the pre-2012 package (`com.android.vending.
+     * licensing`) the earliest archives still bind to -- plus Gameloft's own
+     * shim (`licensing.d.a(listener)`).
      *
      * The receiver becomes the first explicit argument the way
      * [connectivityQuery] does, and only virtual calls are redirected: the
@@ -1260,6 +1277,11 @@ object GuestDex {
                 (reference.name == "checkAccess" ||
                     (reference.name == "a" &&
                         reference.parameterTypes[0].startsWith(VENDING_LICENSE_PACKAGE))) ->
+                "checkAccess"
+            reference.definingClass == OLD_VENDING_LICENSE_CHECKER &&
+                (reference.name == "checkAccess" ||
+                    (reference.name == "a" &&
+                        reference.parameterTypes[0].startsWith(OLD_VENDING_LICENSE_PACKAGE))) ->
                 "checkAccess"
             reference.definingClass == GAMELOFT_LICENSE_CLASS && reference.name == "a" -> "a"
             else -> return null
