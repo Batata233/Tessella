@@ -2822,6 +2822,26 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
             break;
         }
     }
+
+    // The platform runs a library's JNI_OnLoad as part of its load, and the
+    // bulk load above is that moment for every archive library. An entry that
+    // reads Java state the archive's side has not set up yet refuses, and
+    // CallOnLoad re-queues it for the library's System.loadLibrary to try
+    // again, so only the entries that need the VM alone land here. That is
+    // what a wrapper library brings up from native code: an archive whose
+    // Java side never names a library in System.loadLibrary (9mm HD's
+    // libCopStory, behind libStormGLOFT) would otherwise keep its cached
+    // JavaVM null until a load that never comes, and the engine dies
+    // looking for the JVM.
+    const std::vector<PendingOnLoad> bulk_pending = impl_->on_load;
+    for (const PendingOnLoad& entry : bulk_pending) {
+        std::uint32_t version = 0;
+        if (CallOnLoad(entry.path, &version)) {
+            ARMBAT_LOG_INFO("Armbat", "startup: JNI_OnLoad %s=0x%08x", entry.file.c_str(),
+                            version);
+        }
+    }
+
     launch_stamp("libraries linked");
     return report;
 #endif

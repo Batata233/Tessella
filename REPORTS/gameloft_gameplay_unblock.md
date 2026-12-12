@@ -151,6 +151,80 @@ ciclo).
   `platform/src/android/webkit/*.java`, teste, relatório, `PROGRESS.md`);
   `build/lab/` e `third_party/dynarmic` fora do commit.
 
+## 7. 9mm HD — causa raiz do crash NVThread resolvida (`JNI_OnLoad` no bulk load)
+
+Ciclo seguinte do dia. A hipótese registrada na seção 3 (e no hand-over) de que o
+global NULL era uma relocation `R_ARM_RELATIVE` não aplicada foi **falsificada pela
+RE em nível de instrução**:
+
+- O global que `NVThreadGetCurrentJNIEnv` (0x283cc8) testa NULL é **B = `JavaVM*`
+  cacheado em `0xAFCFBC`** e a chave pthread **K = `0xAFCFC0`** — ambos em **`.bss`**
+  (zero no startup, sem word de relocation no arquivo). Quem carrega o libCopStory é o
+  **linker real do Android emulado** (`/system/bin/linker` mapeado em `0x0a000000`,
+  `api_.dlopen` via `BionicBoot::Dlopen`), não o `elf32_loader`/`ApplyRelocations` do
+  Tessella (caminho separado). Não há relocation a corrigir.
+- `NVThreadInit(r0)` (0x283cb4) faz `str r0 → B`; o `JNI_OnLoad(JavaVM*)` do
+  libCopStory (0x27c3f8) chama `NVThreadInit(JavaVM*)` em 0x27c410. **B só é escrito
+  quando o `JNI_OnLoad` do libCopStory roda.**
+- O `classes.dex` do guest contém a string `"StormGLOFT"` mas **não `"CopStory"`**: o
+  Java do jogo só chama `System.loadLibrary("StormGLOFT")`; no device real o
+  libCopStory é trazido à vida pelo lado nativo do StormGLOFT. No Tessella o bulk load
+  mapeia o libCopStory e enfileira seu `JNI_OnLoad` como pendente, mas entradas
+  pendentes só são consumidas via `CallOnLoad` (caminho `System.loadLibrary`). O Java
+  nunca nomeia CopStory → **a entrada nunca é consumida → B fica 0 → `NVThread: Error -
+  could not find JVM!` → env NULL → SIGSEGV** (o crash `nativeGetVersion`/0x280f78 da
+  seção 3).
+- **Fix (genérico, runtime, sem endereço por jogo):** ao final dos passes de bulk load
+  (`runtime/src/runtime/guest_container.cpp`, lambda `open_library`), roda cada entrada
+  `JNI_OnLoad` pendente via `CallOnLoad`. Entradas que leem estado Java ainda não
+  preparado recusam, e o próprio `CallOnLoad` as re-enfileira para retry no
+  `System.loadLibrary` (rede de segurança já existente); só as entradas que precisam
+  apenas do VM (como a do libCopStory) lands aqui.
+- **Validação empírica (run v12, `/data/local/tmp/mm9-v12.log`):**
+  `startup: JNI_OnLoad libCopStory.so=0x00010004` + `libStormGLOFT.so=0x00010006`;
+  **`NVThread: Error - could not find JVM!` e o crash `nativeGetVersion` (0x280f78)
+  acabaram** — o obstáculo da seção 3 está resolvido; o jogo progride
+  `GameInstaller → MyVideoView → GLGame` (`guest activity shown: ...GLGame`).
+
+### 7.1 Obstáculo remanescente do 9mm HD (documentado, RE não esgotada)
+
+SIGSEGV 33 ms depois de `guest activity shown: GLGame`, na render thread emulada:
+`pc=libCopStory.so+0x280354` (`GLGame_nativeInit+0x864`, `str r12, [r3]` com r3=0).
+
+- RE: o bloco (0x280320-0x28035c) loga `"GOOGLE_DRM checkoint 1"` (string 0x9d4cbc) e
+  `"GOOGLE_DRM checkoint 1 end"` (0x9d4cd4) — o device logou só o primeiro, logo o fault
+  é entre os dois. O bloco é guardado por `*(r8[idx]) != 0` (`cmp` em 0x27fc0c, `bne` em
+  0x27fc10) e escreve `*(*(r8[0x2c80])) = 1` via ponteiro duplo resolvido em runtime
+  (`r8`=0x23e6f7b4, tabela em dados do libCopStory; o elo interno vem NULL).
+- O libCopStory exporta **a mesma família de símbolos de licença do NOVA3**
+  (`isCheckLicence`@0xafbb28, `lockPointer1..4`@0xb5f35c-370, `LicenseCheck`,
+  `GDRMPolicy_nativeAllow/initNativeAP/...`). O seed `isCheckLicence=1` da seção 4 foi
+  aplicado a este jogo (`seeded 'isCheckLicence' 0x23e7ab28 = 1`), mas o crash persiste:
+  este é um path de *checkpoint* DRM distinto do zero-path do NOVA3 (`*lockPointer4=1`
+  sob `isCheckLicence==0`), e os ponteiros internos/`lockPointerN` só são preenchidos via
+  tabela em runtime (não há referência GOT direta na lib — verificado com
+  `llvm-objdump`/`llvm-readelf`).
+- Próximo passo: watchpoint de memória no guest (página da arena via `mprotect`) para
+  identificar quem deveria preencher o elo interno de `r8[0x2c80]`; ou testar se o flag
+  do guard é o próprio `isCheckLicence` (polaridade invertida vs NOVA3), o que exigiria
+  seed por jogo ou semear o ponteiro interno do bloco DRM.
+
+## 8. Regressão do N.O.V.A. 3 (o fix do bulk load afeta todos os jogos)
+
+- Run v4 (`/data/local/tmp/nova3-v4.log`): **0 faults** (`fault delivered` /
+  `Fatal signal` / `could not find JVM`); o engine renderiza gameplay
+  (`glDrawElements` 11k→25k+, `glUseProgram` 26k+, `glBindTexture` 25k+, calls=197k). O
+  fix do `JNI_OnLoad` no bulk load não regrediu o NOVA3.
+
+## 9. Verificação final deste ciclo
+
+- `./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon`: `BUILD
+  SUCCESSFUL`; `tests=174 skipped=0 failures=0 errors=0`; 0 warnings novos.
+- Árvore limpa de instrumentação: os 4 pontos `dbg:` do diagnóstico foram removidos;
+  `git status` mostra apenas `runtime/src/runtime/guest_container.cpp` (+20) modificado.
+- Commit na `master` só com os entregáveis (`guest_container.cpp`, relatório,
+  `PROGRESS.md`); `build/lab/` e `third_party/dynarmic` fora do commit.
+
 ## Entregáveis reutilizáveis
 
 - `PatchNativeStartGateAt` + `LicenseCompatEnabled` + `SeedLicenseCompatWord`:
@@ -158,6 +232,10 @@ ciclo).
   engine para qualquer build Gameloft 32-bit com o mesmo padrão de instruções
   e a mesma família de símbolos (`isCheckLicence`/`lockPointerN`), nos dois
   caminhos de carga (dlopen e bulk load).
+- `JNI_OnLoad` pendente no bulk load (`CallOnLoad` no fim de `open_library`,
+  `guest_container.cpp`): qualquer guest cuja lado Java só dá `loadLibrary` do wrapper
+  e cujas libs dependentes (cujo `JNI_OnLoad` cachea o `JavaVM*`) só chegam por
+  `dlopen` nativo — o VM cacheado é iniciado mesmo sem `loadLibrary` nomear a lib.
 - Stand-ins `android.webkit` + delegação child-first: qualquer guest que use
   webview como máquina de estados.
 - `InertProgressDialog`: qualquer installer Gameloft que reapresente

@@ -1,23 +1,19 @@
 # PROGRESS
 
-## 2026-12-12 — N.O.V.A. 3 em gameplay + blindagens do license compat
+## 2026-12-12 — 9mm HD: causa raiz do crash NVThread resolvida (`JNI_OnLoad` no bulk load)
 
-- NOVA3 chega a **gameplay** no Thor: `SeedLicenseCompatWord` semeia o símbolo
-  exportado `isCheckLicence` com 1 (só enquanto lê 0, sob
-  `LicenseCompatEnabled()`, via `Dlsym` do guest + `WriteWord` com mprotect),
-  pulando os dois caminhos de zero que dereferenciam `lockPointer3/4` NULL em
-  `GL2JNILib_init+0x8ac/+0xb8`. Run v3: seed nas 2 libs + gate patchado 2x +
-  engine renderizando (267k `glDrawElements`); screenshot
-  `build/lab/nova3/gameplay.png`.
-- Blindagens de revisão: `WriteWord` com `::sysconf(_SC_PAGESIZE)` (fallback
-  4096) e `FindNativeStartEpilogue` com guarda `IsMapped` antes de cada word.
-- RE da família de licença (`libNOVA3_neon.so`): `LicenseCheck`,
-  `isCheckLicence`, `lockPointer1..4` (GLOBAL OBJECT em `.bss`);
-  `lockPointerN` só é preenchido em `GDRMPolicy_nativeAllow` (stubada offline);
-  `isCheckLicence` só é lido em `GL2JNILib_init`.
-- Ciclos anteriores do dia mantidos: stubs `android.webkit` + child-first,
-  billing/IAB stubs, `InertProgressDialog` (9mm até `GLGame_nativeInit OK!`,
-  restante: render thread `NVThreadGetCurrentJNIEnv` 0x283db4), TASM2 com OBB
-  ausente (SIGKILL do sistema, sem fault do guest).
-- Gate: `BUILD SUCCESSFUL`, 174 testes 0 falhas, 0 warnings novos. Relatório:
-  `REPORTS/gameloft_gameplay_unblock.md`.
+- **Causa raiz (hipótese `R_ARM_RELATIVE` falsificada):** B=`JavaVM*`@0xAFCFBC e a key
+  K@0xAFCFC0 (lidos por `NVThreadGetCurrentJNIEnv`) estão em `.bss` (sem relocation); B só é
+  escrito pelo `JNI_OnLoad` do libCopStory. O Java do guest só chama `loadLibrary("StormGLOFT")`
+  (dex sem "CopStory") → a entry pendente do libCopStory nunca é consumida → B=0 → `could not
+  find JVM` → env NULL → SIGSEGV.
+- **Fix (genérico):** ao final do bulk load roda as entries `JNI_OnLoad` pendentes via
+  `CallOnLoad` (`guest_container.cpp` +20); as que precisam de estado Java recusam e re-enfileiram.
+- **v12:** `JNI_OnLoad libCopStory.so=0x00010004`; erro NVThread e crash `nativeGetVersion`
+  acabaram; o jogo chega a `GLGame`.
+- **Obstáculo novo (documentado):** SIGSEGV em `GLGame_nativeInit+0x864` (bloco `GOOGLE_DRM
+  checkoint 1`: `*(*(r8[0x2c80]))=1`, interno NULL, guard `*(r8[idx])!=0`); libCopStory exporta a
+  família de licença do NOVA3; seed `isCheckLicence=1` não basta. Próximo: watchpoint da arena.
+- **Regressão NOVA3 v4:** 0 faults, gameplay renderizando. Gate: `BUILD SUCCESSFUL`, 174 testes 0
+  falhas. Mantidos: NOVA3 (`SeedLicenseCompatWord`), stubs webkit/billing, `InertProgressDialog`,
+  TASM2 (sem OBB). Relatório §7-9.
