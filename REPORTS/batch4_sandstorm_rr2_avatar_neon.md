@@ -465,3 +465,48 @@ ciclo dedicado.
 | GT Racing 2 | installer spinner | callback LVL `ao` só-coded (`a/b/c(I)V`) |
 | MC3 Fallen Nation | splash + diálogo licença | `offlineLicenseCompat` parcial (apêndice §8.3) |
 | Dead Space | SIGABRT no tradutor EA | protocolo `nativeLoadGuest` (§8.4) |
+
+## 9.6 GT Racing 2 — causa exata do travamento pós-`onAllow` (ciclo dedicado)
+
+Corpo completo de `installer.ao.a(I)` (o slot allow) lido no bytecode:
+1. grava `TimeStamp = System.currentTimeMillis()` em `ExpansionPrefs`;
+2. **remove** da fila do installer os `DownloadComponent` cujo nome começa com
+   `patch`/`main` desatualizados;
+3. para cada entrada da resposta LVL (`licensing/a`: `f()` = contagem,
+   `b(I)` = nome do arquivo, `a(I)` = url, `c(I)` = tamanho): regex
+   `(\w+).(\d{1,3})` separa nome/versão, grava `<nome>FileName` em
+   `ExpansionPrefs` e **atualiza ou cria** o `DownloadComponent` com url,
+   tamanho e nome;
+4. encaminha para a etapa de download/verificação do installer.
+
+O travamento está **depois** desse encaminhamento: os 6 workers guest ficam
+parked em condições futex por tarefa (palavras em `0x00d00000` + stride
+`0x14`) e a main thread para em `halt=svc syscall=125` — a etapa de
+download/verificação dentro do guest nunca recebe tarefas porque o modelo de
+resposta que a alimenta vem do caminho do servidor de licença que o compat
+offline ignora; sem resposta, a fila reconciliada não gera trabalho e o
+installer espera indefinidamente um sinal de conclusão que não vem.
+
+**Por que não é fix rápido**: corrigir limpo exigiria fabricar o modelo de
+resposta LVL (ou o completion da etapa de download) no container — RE profundo
+do downloader da Gameloft dentro do guest, fora do escopo de um ciclo rápido.
+Registrado para ciclo dedicado. O fix do callback (§9.2) permanece correto e
+necessário (o slot allow agora dispara; o travamento seguinte é independente dele).
+
+## 9.7 Avatar HD — `pack.info` existe; o gate é o check de completude/versão
+
+Descoberta que muda o diagnóstico (§9.4): `pack.info` **está presente** na
+árvore ingerida — `/sdcard/Tessella/android/data/com.gameloft.android.
+GAND.GloftAVHP/pack.info` (15.916 bytes, formato binário: o dex lê via
+`DataInputStream.readInt()` e reescreve via `FileOutputStream`; o método
+`q()Z` do `installer.GameInstaller` consome e reescreve o manifesto).
+Arquivos vizinhos: `version` **vazio** (0 bytes), `InsTime=1533310457/`, e a
+árvore de dados completa (`anims`, `clev`, `gui`, `heightmaps`, `intro`,
+`modelsNew`, `soundraw`, `states`, `textures`, `data/`).
+
+Leitura atual do gate: o installer compara o estado ingestado contra o que a
+resposta espera (versão/conteúdo) e, com o `version` vazio, pede os 32 MB de
+"additional data". O fix limpo exige o conteúdo esperado do `version` (ou o
+check exato de completude) — RE do método que compara e do writer do
+`version`, ciclo dedicado seguinte. Não é patch no APK: é RE do formato do
+manifesto para gerar os arquivos que a ingestão não trouxe.

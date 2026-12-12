@@ -1,5 +1,17 @@
 # PROGRESS
 
+## 2026-12-12 — GT2 pós-`onAllow` documentado + Avatar `pack.info` presente (relatório §9.6-9.7)
+
+- **GT2 causa exata**: `ao.a(I)` reconcilia a fila `DownloadComponent` com a
+  resposta LVL e encaminha à etapa de download/verificação do guest; offline a
+  etapa nunca recebe tarefas (workers parked em futex por tarefa, main em
+  `svc 125`) porque o modelo de resposta vem do caminho de licença ignorado.
+  Fix limpo = fabricar resposta/completion do downloader = ciclo dedicado.
+- **Avatar**: `pack.info` **existe** (15,9 KB binário, `DataInputStream`); o
+  gate é o check de completude/versão com `version` vazio (0 bytes). RE do
+  formato/ writer do `version` é o ciclo dedicado seguinte.
+- Commit `70424fc` (ciclo LVL: `codedAllowSlot` + 2 testes, 176 verdes).
+
 ## 2026-12-12 — GT2 ciclo dedicado: callback LVL só-coded mapeado e disparando (relatório §9.2)
 
 - **Slot allow mapeado pelo bytecode** de `installer.ao`: `a(I)` = allow/sucesso
