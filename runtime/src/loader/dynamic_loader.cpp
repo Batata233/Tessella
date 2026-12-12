@@ -4,6 +4,9 @@
 
 #include "armbat/log.h"
 
+#include <sys/mman.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -84,6 +87,209 @@ void PublishExidx(const LoadedLibrary& library) {
 
 }  // namespace
 
+namespace {
+
+// The Gameloft DRM offline compatibility of the container (see the app's
+// GuestLicense): the switches live here because the patches are applied
+// while the loader maps the archive's libraries.
+std::atomic<bool> g_license_compat{false};
+std::atomic<bool> g_native_start_patched{false};
+
+std::uint32_t ReadWord(const GuestArena& arena, std::uint32_t address) {
+    std::uint32_t word = 0;
+    std::memcpy(&word, arena.Ptr(address), sizeof(word));
+    return word;
+}
+
+// The library text stays read-only on the host, mirroring the guest's
+// protection -- the mods' write path does the same dance. The page opens for
+// writing only for the copy and goes back to the protection it had, read
+// from /proc/self/maps. False when the page could not be opened.
+bool WriteWord(GuestArena& arena, std::uint32_t address, std::uint32_t word) {
+    const auto host = reinterpret_cast<std::uintptr_t>(arena.Ptr(address));
+    constexpr std::uintptr_t kPage = 4096;
+    const std::uintptr_t begin = host & ~(kPage - 1);
+    int original = PROT_READ;
+    if (std::FILE* maps = std::fopen("/proc/self/maps", "re")) {
+        char line[512];
+        while (std::fgets(line, sizeof(line), maps) != nullptr) {
+            unsigned long low = 0;
+            unsigned long high = 0;
+            char perms[8] = {};
+            if (std::sscanf(line, "%lx-%lx %7s", &low, &high, perms) == 3 && begin >= low &&
+                begin < high) {
+                original = (perms[0] == 'r' ? PROT_READ : 0) |
+                           (perms[1] == 'w' ? PROT_WRITE : 0) |
+                           (perms[2] == 'x' ? PROT_EXEC : 0);
+                break;
+            }
+        }
+        std::fclose(maps);
+    }
+    if (::mprotect(reinterpret_cast<void*>(begin), kPage, PROT_READ | PROT_WRITE) != 0) {
+        return false;
+    }
+    std::memcpy(reinterpret_cast<void*>(host), &word, sizeof(word));
+    ::mprotect(reinterpret_cast<void*>(begin), kPage, original);
+    return true;
+}
+
+// The exact instruction shapes the examined builds (N.O.V.A. 3 and the 9mm
+// HD family) carry at the native start gate, relative to the gate function:
+//   +0x24  cmp r0, #0        e3500000   -- the server state's first field
+//   +0x28  beq <exit>        0a00001c   -- the process-down branch
+//   +0x2c  ldr r0, [r0]      e5900000   -- the state's element count
+//   +0x38  mov r2, #1        e3a02001   -- the success path's array head
+//   +0x3c  str r2, [r0]      e5802000
+// and the `bl` into the debug log that opens the Java callback block:
+//   +0x58  bl <log>          0b......
+bool MatchNativeStartGate(const GuestArena& arena, std::uint32_t gate) {
+    return ReadWord(arena, gate + 0x24) == 0xe3500000u &&
+           ReadWord(arena, gate + 0x28) == 0x0a00001cu &&
+           ReadWord(arena, gate + 0x2c) == 0xe5900000u &&
+           ReadWord(arena, gate + 0x38) == 0xe3a02001u &&
+           ReadWord(arena, gate + 0x3c) == 0xe5802000u &&
+           (ReadWord(arena, gate + 0x58) & 0x0f000000u) == 0x0b000000u;
+}
+
+// The `pop {r4, lr}` that ends the gate function after the callback block:
+// the patched call jumps there instead of running the callback, whose JNI
+// handles the offline server never filled.
+std::uint32_t FindNativeStartEpilogue(const GuestArena& arena, std::uint32_t gate,
+                                      std::uint32_t end) {
+    for (std::uint32_t offset = 0x5c; gate + offset + 4 <= end; offset += 4) {
+        if (ReadWord(arena, gate + offset) == 0xe8bd4010u) {
+            return gate + offset;
+        }
+    }
+    return 0;
+}
+
+// The JNI wrapper of the installer's native start gate; the plain `nativeStart`
+// symbol is not distinctive enough to key on.
+constexpr std::string_view kNativeStartExport = "_GameInstaller_nativeStart";
+
+}  // namespace
+
+// Patches one library's native start gate in place; true when the gate was
+// found and patched. `name` is the export the entry belongs to: only the
+// installer's native start wrapper keys on, every other export is skipped
+// silently. The library text is read-only on the host, so each word opens
+// its page for the copy and restores the protection it had (WriteWord).
+// `machine`, when the caller has one, drops any translated block over the
+// patched window -- the container's bulk load patches after the library's
+// initializers have run, so a block could in theory already be cached.
+bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
+                            const std::string& soname, GuestArena& arena,
+                            A32Machine* machine) {
+    if (name.size() < kNativeStartExport.size() ||
+        name.compare(name.size() - kNativeStartExport.size(), kNativeStartExport.size(),
+                     kNativeStartExport) != 0) {
+        return false;
+    }
+    // The wrapper's first instruction is the `b` into the gate itself.
+    if (!arena.IsMapped(entry, 4)) {
+        return false;
+    }
+    const std::uint32_t first = ReadWord(arena, entry);
+    if ((first & 0x0f000000u) != 0x0a000000u) {
+        return false;
+    }
+    std::int32_t imm = static_cast<std::int32_t>(first << 8) >> 8;
+    const std::uint32_t gate = entry + 8 + static_cast<std::uint32_t>(imm * 4);
+    // A generous image bound: the six gate words are matched exactly below
+    // before anything is written and the epilogue scan keeps a tight window of
+    // its own, so a caller that does not carry the image size can still call
+    // this safely (the container's startup load maps through the guest linker
+    // and has no LoadedLibrary to hand).
+    const std::uint32_t end = entry + (1u << 25);
+    if (gate + 0x5c > end || !arena.IsMapped(gate, 0x5c) ||
+        !MatchNativeStartGate(arena, gate)) {
+        ARMBAT_LOG_WARN("Armbat",
+                        "license compat: '%s' exports a native start gate whose "
+                        "shape is not the known one (0x%08x); leaving it alone",
+                        soname.c_str(), entry);
+        return false;
+    }
+    const std::uint32_t epilogue =
+        FindNativeStartEpilogue(arena, gate, std::min(end, gate + 0x400u));
+    if (epilogue == 0) {
+        ARMBAT_LOG_WARN("Armbat",
+                        "license compat: '%s' gate 0x%08x has no epilogue to skip "
+                        "the callback to; leaving it alone",
+                        soname.c_str(), gate);
+        return false;
+    }
+    const std::int64_t jump =
+        (static_cast<std::int64_t>(epilogue) - static_cast<std::int64_t>(gate) - 0x60) / 4;
+    if (jump < -(1ll << 23) || jump >= (1ll << 23)) {
+        ARMBAT_LOG_WARN("Armbat",
+                        "license compat: '%s' gate 0x%08x epilogue out of branch "
+                        "range; leaving it alone",
+                        soname.c_str(), gate);
+        return false;
+    }
+    // +0x28: the branch to the exit block becomes a nop -- the gate falls
+    // through to the success path whatever the server state holds.
+    // +0x2c: the count load becomes a constant one, so the success path
+    // allocates the one-element array the game's GL init dereferences.
+    // +0x58: the call into the debug log becomes the jump over the Java
+    // callback block to the epilogue; the container answers the start
+    // from Java instead (GuestLicense.drmNativeStart).
+    if (!WriteWord(arena, gate + 0x28, 0xe1a00000u) ||
+        !WriteWord(arena, gate + 0x2c, 0xe3a00001u) ||
+        !WriteWord(arena, gate + 0x58,
+                   0xea000000u | (static_cast<std::uint32_t>(jump) & 0x00ffffffu))) {
+        ARMBAT_LOG_WARN("Armbat",
+                        "license compat: '%s' gate 0x%08x could not be written; "
+                        "leaving it alone",
+                        soname.c_str(), gate);
+        return false;
+    }
+    if (machine != nullptr) {
+        machine->InvalidateCacheRange(gate, 0x60);
+    }
+    g_native_start_patched.store(true, std::memory_order_release);
+    ARMBAT_LOG_INFO("Armbat",
+                    "license compat: native start gate patched in '%s' "
+                    "(gate=0x%08x epilogue=0x%08x)",
+                    soname.c_str(), gate, epilogue);
+    return true;
+}
+
+namespace {
+
+// The DynamicLoader::Open path: every export of the freshly mapped library,
+// the gate wrapper among them.
+bool PatchNativeStartGate(const LoadedLibrary& library, const Elf32Loader& loader,
+                          GuestArena& arena, A32Machine& machine) {
+    for (const auto& entry : loader.Exports(library)) {
+        if (PatchNativeStartGateAt(entry.second, entry.first, library.soname, arena,
+                                   &machine)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+void SetLicenseCompatPatches(bool enabled) {
+    g_license_compat.store(enabled, std::memory_order_release);
+    // A fresh launch must not inherit the previous one's answer: the query
+    // the Java hand-over asks is only true once this launch's loader has
+    // patched a gate.
+    g_native_start_patched.store(false, std::memory_order_release);
+}
+
+bool LicenseCompatEnabled() {
+    return g_license_compat.load(std::memory_order_acquire);
+}
+
+bool LicenseNativeStartPatched() {
+    return g_native_start_patched.load(std::memory_order_acquire);
+}
+
 DynamicLoader::DynamicLoader(A32Machine& machine, GuestArena& arena, Elf32Loader& loader,
                              std::uint32_t first_base)
     : machine_(machine), arena_(arena), loader_(loader), next_base_(first_base) {}
@@ -158,6 +364,13 @@ std::uint32_t DynamicLoader::Open(const std::string& host_path, A32Machine& mach
         PublishExidx(libraries_.back());
         // A library that a later DT_NEEDED names has to be recognised by name.
         loader_.AddVirtualLibrary(libraries_.back().soname);
+        // The Gameloft DRM offline patches land before the initializers run:
+        // the gate is guest code that no initializer calls, and a patch after
+        // that point could race a thread already executing the image.
+        if (g_license_compat.load(std::memory_order_acquire) &&
+            PatchNativeStartGate(libraries_.back(), loader_, arena_, machine_)) {
+            g_native_start_patched.store(true, std::memory_order_release);
+        }
     }
 
     // Initializers run outside the lock: a constructor may call dlopen itself,

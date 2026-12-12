@@ -75,4 +75,33 @@ private:
     std::uint32_t error_address_ = 0;
 };
 
+// The Gameloft DRM offline compatibility of the container (see the app's
+// GuestLicense): when enabled, the loader patches the installer library's
+// native start gate so the success path allocates the array the game's GL
+// init dereferences, instead of exiting the process on the license server
+// state that never arrives offline. Only the exact instruction shapes the
+// examined builds carry are matched. SetLicenseCompatPatches is called
+// before the archive's libraries are mapped; the patches are applied
+// while each library is mapped.
+void SetLicenseCompatPatches(bool enabled);
+
+// True when the DRM offline compatibility patches are enabled for this
+// launch: the Java side sets it from the intent before the archive's
+// libraries are mapped.
+bool LicenseCompatEnabled();
+
+// Patches one library's native start gate in place, keyed on a single export
+// entry: `name` is the export's name (only the installer's native start
+// wrapper matches, every other export is skipped silently), `entry` its
+// address in the guest arena, `soname` the library's name for reports, and
+// `machine`, when the caller has one, drops any translated block over the
+// patched window. True when the gate was found and patched.
+bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
+                            const std::string& soname, GuestArena& arena,
+                            A32Machine* machine = nullptr);
+
+// True when such a gate was found and patched while mapping the archive's
+// libraries.
+bool LicenseNativeStartPatched();
+
 }  // namespace armbat

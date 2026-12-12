@@ -32,7 +32,43 @@ class GuestDexClassLoader(
     optimizedDirectory,
     librarySearchPath,
     parent,
-)
+) {
+    /**
+     * The webkit stand-ins of the platform dex answer before the framework's.
+     *
+     * The console-era archives build a WebView on whatever thread their
+     * installer runs, and the framework's WebView refuses that with an
+     * IllegalStateException that takes the process down; the platform dex
+     * carries stand-ins that exist, accept their configuration and stay blank,
+     * which is what a device without the game's servers shows anyway. A plain
+     * DexClassLoader delegates parent-first, so the framework would always win
+     * the name; this one package is the exception the stand-ins need, and
+     * nothing else changes delegation.
+     */
+    override fun loadClass(name: String, resolve: Boolean): Class<*> {
+        if (!name.startsWith(WEBKIT_PACKAGE)) {
+            return super.loadClass(name, resolve)
+        }
+        synchronized(this) {
+            val loaded = findLoadedClass(name)
+            if (loaded != null) {
+                return loaded
+            }
+            val standIn = runCatching { findClass(name) }.getOrNull()
+            if (standIn != null) {
+                if (resolve) {
+                    resolveClass(standIn)
+                }
+                return standIn
+            }
+        }
+        return super.loadClass(name, resolve)
+    }
+
+    private companion object {
+        const val WEBKIT_PACKAGE = "android.webkit."
+    }
+}
 
 /** Host-side state and staging for [GuestDexClassLoader]. */
 internal object GuestDexRuntime {

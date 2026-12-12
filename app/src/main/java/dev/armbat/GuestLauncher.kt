@@ -132,6 +132,22 @@ class GuestLauncher(private val host: Activity) {
             ) {
                 runCatching { findClass(name) }.getOrNull()?.let { return it }
             }
+            // The console-era archives build their shop, news and live screens
+            // out of a WebView, and the installer reads the user agent off one
+            // from whatever thread it runs on; the platform's WebView answers
+            // that with an IllegalStateException that takes the process down.
+            // The platform dex carries a stand-in that exists, accepts its
+            // configuration and stays blank, which is what a device without
+            // the game's servers shows anyway. A plain DexClassLoader delegates
+            // parent-first, so the framework would always win the name; this
+            // package is the exception the stand-ins need.
+            if (name.startsWith(WEBKIT_PACKAGE)) {
+                findLoadedClass(name)?.let { return it }
+                runCatching { findClass(name) }.getOrNull()?.let {
+                    ArmbatLog.i(TAG, "guest class ${name}: the platform dex stand-in")
+                    return it
+                }
+            }
             if (name.startsWith(CONTAINER_PACKAGE)) {
                 return super.loadClass(name, resolve)
             }
@@ -1880,9 +1896,14 @@ class GuestLauncher(private val host: Activity) {
         // The archive's license switch. The dex rewrite already answered the
         // license checks (see GuestDex.licenseCompat); this records the answer
         // for the launch diagnostics.
-        if (GuestLicense.bind(host, prepared.packageName)) {
+        val licenseOffline = GuestLicense.bind(host, prepared.packageName)
+        if (licenseOffline) {
             ArmbatLog.i("Armbat", "offlineLicenseCompat: active for ${prepared.packageName}")
         }
+        // The loader's Gameloft DRM patches (the installer's native start
+        // gate) apply while the switch is on; the flag has to be in place
+        // before the libraries are mapped below (see loadArchive).
+        GuestNatives.licenseCompatPatches(licenseOffline)
         // The archive's controller switch. From here on the host's gamepad
         // keys and axes reach the archive's own input queue (see
         // onInputKey/onInputMotion), and while the Xbox mode is on the
@@ -4196,6 +4217,9 @@ class GuestLauncher(private val host: Activity) {
 
         /** The platform class the Xbox switch answers with the stand-in. */
         const val INPUT_DEVICE = "android.view.InputDevice"
+
+        /** The package the container's webkit stand-ins answer for (see GuestClassLoader). */
+        const val WEBKIT_PACKAGE = "android.webkit."
 
         /**
          * Context.getSharedPreferences(File, int): out of the public SDK, but in

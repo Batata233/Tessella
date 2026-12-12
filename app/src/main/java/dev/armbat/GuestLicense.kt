@@ -1,6 +1,7 @@
 package dev.armbat
 
 import android.content.Context
+import android.os.Bundle
 
 /**
  * Whether one archive answers its own license check offline.
@@ -43,6 +44,13 @@ object GuestLicense {
     fun bind(context: Context, packageName: String): Boolean {
         val value = enabled(context, packageName)
         active = value
+        // A relaunch in the same process starts the hand-over from scratch:
+        // the fired flags and the stashed callback belong to the previous
+        // archive's activities, and keeping them would both skip the new
+        // launch's gates and hold a finished activity alive.
+        drmStartFired = false
+        installerBypassFired = false
+        lastLicenseCallback = null
         return value
     }
 
@@ -164,6 +172,42 @@ object GuestLicense {
     }
 
     /**
+     * The archive's own in-app billing shim (`<package>/iab/InAppBilling`),
+     * answered offline (see GuestDex.drmCompat).
+     *
+     * The shim's natives run against a saved JNI environment that only the
+     * billing server's handshake ever fills; offline the first native call
+     * takes the process down on the null. There is no purchase to make
+     * offline, so the init and the data round-trip drop what they are given
+     * and the game's own "is billing active" question answers no.
+     */
+    @Volatile
+    private var drmBillingLogged = false
+
+    private fun logBillingStubbed() {
+        if (!drmBillingLogged) {
+            drmBillingLogged = true
+            ArmbatLog.i("Armbat", "offlineLicenseCompat: IAB natives stubbed")
+        }
+    }
+
+    @JvmStatic
+    fun drmBillingInit(context: Context?) {
+        logBillingStubbed()
+    }
+
+    /** The purchase round-trip has no server to talk to: the bundle stays empty. */
+    @JvmStatic
+    fun drmBillingSendData(data: Bundle?): Bundle? {
+        logBillingStubbed()
+        return null
+    }
+
+    /** `0` is the shim's own "no billing on this device" answer. */
+    @JvmStatic
+    fun drmBillingActive(game: Any?): Int = 0
+
+    /**
      * The last license callback whose success fired offline. The installer's
      * native start gate runs right after one of those successes, and the
      * callback carries the installer in its fields -- see [drmNativeStart].
@@ -205,6 +249,30 @@ object GuestLicense {
             return
         }
         val type = installer.javaClass
+        // The loader may have patched the native start gate while mapping the
+        // archive's libraries (see the runtime's PatchNativeStartGate): the
+        // patched native falls through to the success path, allocates the
+        // array the game's GL init dereferences and returns. Run the real
+        // method here so that allocation happens, and keep the Java hand-over
+        // below -- the native's own Java callback is skipped by the patch.
+        // Without the patch the native would exit the process on the absent
+        // server state, so the reflection call stays behind the query.
+        if (GuestNatives.licenseNativeStartPatched()) {
+            runCatching {
+                type.getDeclaredMethod("nativeStart").apply { isAccessible = true }
+                    .invoke(null)
+                ArmbatLog.i(
+                    "Armbat",
+                    "offlineLicenseCompat: patched nativeStart ran the allocation",
+                )
+            }.onFailure {
+                ArmbatLog.w(
+                    "Armbat",
+                    "offlineLicenseCompat: patched nativeStart call failed",
+                    it,
+                )
+            }
+        }
         runCatching {
             type.getDeclaredField("sbStarted").apply { isAccessible = true }
                 .setBoolean(null, true)
@@ -314,6 +382,41 @@ object GuestLicense {
                 it,
             )
         }
+        // The installer's status screen is a ProgressDialog of its own: on the
+        // offline path nothing dismisses it -- the bypass skips the step that
+        // would -- and its window outlives the installer screen and steals the
+        // focus the next screen needs (the host reads the stolen focus as the
+        // guest losing it, which stops the video the next screen is about to
+        // play before its error listener can move the flow on). Drop it before
+        // starting the game; Dialog.dismiss posts itself to the looper that
+        // created it, so calling it from this thread is safe.
+        runCatching {
+            val field = type.getDeclaredField("v").apply { isAccessible = true }
+            val current = field.get(installer) as? android.app.Dialog
+            current?.dismiss()
+            // The installer's own threads re-show that dialog when their
+            // license check fails against the dead server, and a re-shown
+            // window steals the focus the game's next screen needs -- the
+            // stolen focus stops the intro video before its completion or
+            // error listener can move the flow on. The show path skips
+            // constructing a dialog while the field is held, so swap it for
+            // a stand-in whose show() does nothing: the re-show lands on it
+            // and stays invisible instead.
+            val context = installer as? android.content.Context
+            if (context != null) {
+                field.set(installer, InertProgressDialog(context))
+            }
+            ArmbatLog.i(
+                "Armbat",
+                "offlineLicenseCompat: install bypass dismissed the status dialog",
+            )
+        }.onFailure {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: install bypass dialog dismiss failed",
+                it,
+            )
+        }
         runCatching {
             type.getDeclaredMethod("startGame").apply { isAccessible = true }.invoke(installer)
             ArmbatLog.i(
@@ -345,6 +448,24 @@ object GuestLicense {
 
     private fun startsGame(type: Class<*>): Boolean =
         type.declaredMethods.any { it.name == "startGame" && it.parameterCount == 0 }
+
+    /**
+     * A progress dialog that never puts a window on screen.
+     *
+     * The installer keeps its status dialog in a field and re-shows it from
+     * its own threads when the license check fails; the install bypass hands
+     * that field one of these instead (see skipInstaller), so a re-show after
+     * the bypass is invisible. The rest of the dialog's surface stays real:
+     * the installer's calls to set the message, the key listener and the style
+     * land on an ordinary dialog that is simply never shown.
+     */
+    @Suppress("DEPRECATION")
+    private class InertProgressDialog(context: android.content.Context) :
+        android.app.ProgressDialog(context) {
+        override fun show() {
+            // The offline archive must not put a window on screen.
+        }
+    }
 
     /**
      * Fires the success callback of [target], whichever shape the build has.

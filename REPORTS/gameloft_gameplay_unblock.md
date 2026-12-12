@@ -1,0 +1,146 @@
+# Gameloft gameplay unblock — 9mm HD / N.O.V.A. 3 / TASM2 no AYN Thor
+
+Ciclo de 2026-12-12. Device: AYN Thor (`adb -s 192.168.1.198:5555`). Regra de
+trabalho: nenhum logcat/dump longo no stdout (sempre arquivo em
+`/data/local/tmp/` + leitura filtrada); nenhum patch de APK — todas as correções
+na camada de runtime/plataforma da Tessella, reutilizáveis para outros jogos
+32-bit. Build final: `BUILD SUCCESSFUL`, 174 testes unitários, 0 falhas,
+0 warnings novos (o warning pré-existente em `GuestDex.kt:1874` não é deste
+ciclo).
+
+## 1. Stubs `android.webkit` + delegação child-first
+
+- `platform/src/android/webkit/{WebView,WebSettings,WebViewClient,SslErrorHandler}.java`:
+  `WebView` estende a `View` real do host; `loadUrl` simula o ciclo de vida de
+  página (posta `onPageStarted` → `onPageFinished` no looper principal, cada
+  callback em try/catch) para clientes webkit do guest que só usam a webview
+  como máquina de estados de licence/login.
+- `GuestLauncher.GuestClassLoader.loadClass` e `GuestDexClassLoader`: nomes que
+  começam com `android.webkit.` são servidos child-first pelo stand-in da
+  plataforma dex (`findLoadedClass` → `findClass` → log
+  `guest class android.webkit.X: the platform dex stand-in`); no
+  `GuestDexClassLoader` o bloco é `synchronized(this)` (o Android não tem
+  `getClassLoadingLock`).
+- Evidência no aparelho: 9mm HD (`HelloWebViewClient`) e TASM2
+  (`guest class android.webkit.WebSettings/WebViewClient: the platform dex
+  stand-in`, log `/data/local/tmp/tasm2-v1.log`).
+
+## 2. Stubs de billing/IAB
+
+- `GuestDex.drmCompat` sob `drmGate`: os natives de IAB/GLGame
+  (`drmBillingInit`, `drmBillingSendData`, `drmBillingActive`) e os de
+  `.../installer/GDRMPolicy;` são redirecionados para stubs em `GuestLicense`
+  — elimina o SIGFPE determinístico dos dois jogos offline.
+- Logs: `offlineLicenseCompat: GDRMPolicy natives stubbed`,
+  `offlineLicenseCompat: IAB natives stubbed`.
+
+## 3. 9mm HD (`Gloft9MHM`) — `InertProgressDialog` e `GLGame` nativo
+
+- `GuestLicense.skipInstaller`: antes de `startGame()`, faz `dismiss()` do
+  `ProgressDialog` no campo `v` do installer **e** troca o campo por
+  `InertProgressDialog` (subclasse host de `android.app.ProgressDialog` cujo
+  `show()` é no-op). As threads do installer reapresentam o diálogo
+  (`GameInstaller.access$800` pula a construção enquanto o campo é não-nulo);
+  o stand-in invisível impede o roubo de foco que desligava a surface antes do
+  `onCompletion` do vídeo.
+- Run v10 (`/data/local/tmp/mm9-v10.log`): 0 FATAL;
+  `install bypass dismissed the status dialog`; nenhum `host focus: false`
+  após o bypass; `gameloft.m4v` (mp4v, `c2.android.mpeg4.decoder`) toca até o
+  fim; `MyVideoView.onCompletion()` → `StartGame()` →
+  `guest activity shown: GLGame` → `GLGame_nativeInit OK!`. O jogo chega ao
+  activity nativo de gameplay.
+- **Obstáculo remanescente (documentado, não forçado):** SIGSEGV na render
+  thread emulada 33 ms depois: `pc=libCopStory.so+0x280f78`
+  (`ldr r3, [r0]` com r0=0), `lr=+0x283dcc`
+  (`NVThreadGetCurrentJNIEnv+0x104`). Diagnóstico por disassembly:
+  `NVThreadGetCurrentJNIEnv` (0x283cc8) faz `pthread_getspecific(key)`; se 0,
+  carrega um global de dupla indireção (a `JavaVM` cacheada no `JNI_OnLoad`);
+  se o global é NULL, cai no **caminho de erro 0x283db4** (loga e retorna 0) e
+  o chamador dereferencia o env sem checar. O `JNI_OnLoad` do libCopStory
+  executou (natives=57); os `GetEnv`/`AttachCurrentThread`/`GetJavaVM` da
+  Tessella retornam ponteiros fixos não-nulos; as 10 data-relocations do
+  libCopStory são todas libc. Ou seja: o global cacheado do jogo chegou NULL na
+  render thread — estado interno do engine, mesma classe do `lockPointer3` do
+  NOVA3. Próximo passo: watchpoint de memória no guest (página do arena via
+  mprotect) para identificar quem zera o global.
+- Capturas: `build/lab/mm9/v10-state.png` (home da Tessella no momento da
+  captura — o jogo já havia recuado para o launcher após o fault).
+
+## 4. N.O.V.A. 3 (`GloftN3HM`) — patch em memória do `nativeStart`
+
+- `PatchNativeStartGateAt` (`runtime/src/loader/dynamic_loader.cpp`): casa o
+  padrão exato do gate Gameloft (seis words relativas ao gate: `+0x24 cmp`,
+  `+0x28 beq`, `+0x2c ldr`, `+0x38 mov`, `+0x3c str`, `+0x58 bl`) e aplica
+  `+0x28`→nop, `+0x2c`→`mov r0, #1`, `+0x58`→jump para o epílogo
+  (`pop {r4, lr}`), pulando o bloco de callback JNI que o servidor offline
+  nunca preenche. Filtro por sufixo de export (`_GameInstaller_nativeStart`);
+  `WriteWord` ciente de proteção (o texto fica só-leitura no host: abre a
+  página com `mprotect RW`, copia, restaura a proteção lida de
+  `/proc/self/maps` — mesmo passo dos mods);
+  `machine->InvalidateCacheRange(gate, 0x60)` após o patch.
+- **Wiring no bulk load** (`runtime/src/runtime/guest_container.cpp`, lambda
+  `open_library`): as libs do archive entram pelo caminho de bulk load do
+  bionic `Dlopen`, não pelo `DynamicLoader::Open` onde o hook vivia — por isso
+  o run v1 não tinha nenhuma linha `license compat:`. O patch agora dispara
+  também nesse caminho quando `LicenseCompatEnabled()` (declarado em
+  `runtime/include/armbat/dynamic_loader.h`; hand-over JNI em
+  `runtime/src/jni/armbat_container.cpp`).
+- Run v2 (`/data/local/tmp/nova3-v2.log`):
+  `license compat: native start gate patched in 'lib_Android.so'` **duas
+  vezes** (gate=0x23323598 epilogue=0x23323630; gate=0x24b54660
+  epilogue=0x233236f8) + `offlineLicenseCompat: patched nativeStart ran the
+  allocation`. O crash saiu de `GL2JNILib_init+0xa4` (v1) para `+0x8ac` (v2):
+  o gate patchado funcionou e a init progrediu ~2 KB adiante.
+- **Diagnóstico do crash remanescente (documentado, não forçado):**
+  `GL2JNILib_init+0x888..0x8ac` é `if (isCheckLicence == 0) { (*lockPointer3)++; }`.
+  Os slots GOT `.got+0x9e8` e `.got+0x1210` têm `R_ARM_RELATIVE` (aplicados
+  corretamente pelo runtime — verificado via `llvm-readelf -r`): alvos
+  image-relativos `.bss+0xdc64` = **`isCheckLicence`** e `.bss+0x2c7f8` =
+  **`lockPointer3`** (símbolos GLOBAL OBJECT em `.dynsym`). Offline o fluxo de
+  licença nunca seta `isCheckLicence` (fica 0) → caminho de fallback
+  dereferencia `lockPointer3`, que permanece NULL (só o fluxo com servidor o
+  preenche). Estado interno de licença do engine — mesma classe do global de
+  VM do 9mm. Próximo passo: watchpoint nos writers de `lockPointer3` /
+  `isCheckLicence` num device real para descobrir a fase de init que os
+  preenche.
+- Sem screenshot de gameplay (o jogo não alcança o menu); os logs acima são o
+  registro (`build/lab/nova3/` conserva as libs para RE).
+
+## 5. TASM2 (`GloftASHM`) — launch registrado, OBB ausente
+
+- Launch com as flags padrão: libs linkam sem erro (`libamr64game.so` 5 ms,
+  `libgenerator.so` 18 ms, `libtasm2.so` 316 ms);
+  `guest activity shown: org.amr64.probe.GameLauncherActivity`;
+  `JNI_OnLoad: tasm2=0x00010004`; stand-ins webkit verificados no log.
+- Morte dos processos (32117 e 32350): **SIGKILL do sistema** —
+  `libprocessgroup: Successfully killed process cgroup uid 10135` +
+  `Zygote: Process ... exited due to signal 9 (Killed)`; ~32 s após o show no
+  primeiro run (após `host focus: false`) e ~5 s no segundo. Sem registros de
+  lmkd/ANR/`am_kill`; thread guest amostrada em `halt=svc syscall=125`
+  (mprotect); nenhum fault do guest — não é crash, é kill lado-sistema.
+- **Ausência de OBB registrada:** `/sdcard/Android/obb/com.gameloft.android.ANMP.GloftASHM/`
+  → `No such file or directory` (a pasta não existe no Thor) e nada em
+  `~/Downloads/`. O probe launcher (`org.amr64.probe`) não encontra os main
+  data, logo gameplay é inatingível neste checkpoint sem o OBB.
+- Captura: `build/lab/tasm2/state-1410.png` (home da Tessella após a segunda
+  morte). Referências anteriores do lab: `tasm2-ingame.png`,
+  `tasm2-license.png` (2026-12-11).
+
+## 6. Verificação final
+
+- `./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon`:
+  `BUILD SUCCESSFUL`; `tests=174 skipped=0 failures=0 errors=0`; 0 warnings
+  novos.
+- Commit na `master` com apenas os entregáveis (código Kotlin/C++,
+  `platform/src/android/webkit/*.java`, teste, relatório, `PROGRESS.md`);
+  `build/lab/` e `third_party/dynarmic` fora do commit.
+
+## Entregáveis reutilizáveis
+
+- `PatchNativeStartGateAt` + `LicenseCompatEnabled`: patch em memória do gate
+  de `nativeStart` para qualquer build Gameloft 32-bit com o mesmo padrão de
+  instruções, nos dois caminhos de carga (dlopen e bulk load).
+- Stand-ins `android.webkit` + delegação child-first: qualquer guest que use
+  webview como máquina de estados.
+- `InertProgressDialog`: qualquer installer Gameloft que reapresente
+  `ProgressDialog` a partir de threads em background.

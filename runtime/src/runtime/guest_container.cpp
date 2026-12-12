@@ -2686,9 +2686,22 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
             }
             const std::uint32_t address = impl_->bionic->Dlsym(handle, name);
             if (address != 0) {
-                const std::lock_guard lock(impl_->exports_mutex);
-                impl_->bionic_exports.push_back(GuestExport{name, address});
+                {
+                    const std::lock_guard lock(impl_->exports_mutex);
+                    impl_->bionic_exports.push_back(GuestExport{name, address});
+                }
                 ++java_symbols;
+                // The Gameloft DRM offline patches: the installer library's
+                // native start gate is patched while its image is mapped, so
+                // the success path allocates the array the game's GL init
+                // dereferences even though the license server never answers
+                // offline. The archive's libraries come through this bulk
+                // load, not the loader's dlopen path, so the patch has to
+                // land here as well.
+                if (armbat::LicenseCompatEnabled()) {
+                    armbat::PatchNativeStartGateAt(address, name, library.soname,
+                                                   impl_->arena, impl_->machine.get());
+                }
             }
         }
         char line[192];

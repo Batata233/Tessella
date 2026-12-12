@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 45
+    private const val CACHE_VERSION = 46
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -1369,17 +1369,27 @@ object GuestDex {
      * trading one crash for a NoSuchMethodError. The static `initNativeAP`
      * keeps its opcode and its parameters -- a static call has no receiver
      * to prepend.
+     *
+     * The archive's own in-app billing shim joins the same rule (9mm HD and
+     * N.O.V.A. 3): `<package>/iab/InAppBilling` binds its natives to a saved
+     * JNI environment that only the dead billing server's handshake ever
+     * fills, and the first native call takes the process down on the null.
+     * Offline there is no purchase to make, so the init and the data
+     * round-trip drop what they are given and the game's own "is billing
+     * active" question answers no.
      */
     private fun drmCompat(instruction: Instruction): Instruction? {
         val reference = (instruction as? ReferenceInstruction)?.reference
             as? MethodReference ?: return null
         val definingClass = reference.definingClass
-        if (!definingClass.endsWith("/installer/GDRMPolicy;") &&
-            !definingClass.endsWith("/installer/GameInstaller;")
-        ) {
+        val anmp = definingClass.startsWith("Lcom/gameloft/android/ANMP/")
+        val policy = definingClass.endsWith("/installer/GDRMPolicy;")
+        val installer = definingClass.endsWith("/installer/GameInstaller;")
+        val billing = anmp && definingClass.endsWith("/iab/InAppBilling;")
+        val game = anmp && definingClass.endsWith("/GLGame;")
+        if (!policy && !installer && !billing && !game) {
             return null
         }
-        val policy = definingClass.endsWith("/installer/GDRMPolicy;")
         val helper = when {
             policy && reference.name == "getConstString" &&
                 reference.parameterTypes == listOf("I") &&
@@ -1409,9 +1419,21 @@ object GuestDex {
             // the server's response would have filled and exits the process
             // when the state is absent; offline it never arrives, so the
             // redirect starts the game from Java instead.
-            !policy && reference.name == "nativeStart" &&
+            installer && reference.name == "nativeStart" &&
                 reference.parameterTypes.isEmpty() &&
                 reference.returnType == "V" -> "drmNativeStart"
+            // The billing shim's natives: all of them read the JNI state the
+            // server's handshake would have saved; offline none of them can
+            // run, and the answers below keep the game off the whole flow.
+            billing && reference.name == "nativeInit" &&
+                reference.parameterTypes == listOf("Landroid/content/Context;") &&
+                reference.returnType == "V" -> "drmBillingInit"
+            billing && reference.name == "nativeSendData" &&
+                reference.parameterTypes == listOf("Landroid/os/Bundle;") &&
+                reference.returnType == "Landroid/os/Bundle;" -> "drmBillingSendData"
+            game && reference.name == "nativeIsActiveInAppBilling" &&
+                reference.parameterTypes.isEmpty() &&
+                reference.returnType == "I" -> "drmBillingActive"
             else -> return null
         }
         val static = instruction.opcode == Opcode.INVOKE_STATIC ||

@@ -1,6 +1,7 @@
 package dev.armbat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,6 +27,16 @@ class GuestLicenseDrmTest {
         GuestLicense.drmSetTime(null, 3L)
         GuestLicense.drmProcessServer(null, 1, 2)
         GuestLicense.drmInitNativeAP(1, 2, 3)
+    }
+
+    @Test
+    fun billingStubsAnswerOffline() {
+        // The IAB shim's natives are answered from Java while the switch is
+        // on: the init and the data round-trip drop what they are given, and
+        // the active question answers "no billing" so the game skips it.
+        GuestLicense.drmBillingInit(null)
+        assertNull(GuestLicense.drmBillingSendData(null))
+        assertEquals(0, GuestLicense.drmBillingActive(null))
     }
 
     @Test

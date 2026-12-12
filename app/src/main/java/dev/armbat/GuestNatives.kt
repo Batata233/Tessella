@@ -69,6 +69,23 @@ internal object GuestNatives {
     external fun silence(libraries: String): String
 
     /**
+     * Turns on the loader's Gameloft DRM offline patches (see
+     * [licenseNativeStartPatched]). The flag has to be in place before
+     * [loadArchive] maps the archive's libraries: the patches are applied
+     * while each library is mapped.
+     */
+    external fun licenseCompatPatches(enabled: Boolean)
+
+    /**
+     * True when the loader found and patched the archive's installer native
+     * start gate while mapping its libraries. Only then may the guest's own
+     * `nativeStart` be run as an allocation (see GuestLicense.drmNativeStart):
+     * an unpatched gate exits the process on the license state that never
+     * arrives offline.
+     */
+    external fun licenseNativeStartPatched(): Boolean
+
+    /**
      * An instance method of a platform class that reflection refuses as hidden
      * API, looked up the way the platform's own code would reach it. Only for
      * calls the container makes on the platform's behalf; null when the method

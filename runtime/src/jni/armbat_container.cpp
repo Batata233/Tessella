@@ -32,6 +32,7 @@
 
 #include "armbat/guest_arena.h"
 #include "armbat/guest_container.h"
+#include "armbat/dynamic_loader.h"
 #include "armbat/guest_input.h"
 #include "armbat/guest_stdio.h"
 #include "armbat/handles.h"
@@ -342,6 +343,25 @@ Java_dev_armbat_GuestNatives_libraryLoaded(JNIEnv* env, jobject /*self*/, jstrin
         return 0;
     }
     return static_cast<jint>(version);
+}
+
+// The Gameloft DRM offline compatibility switch (see the app's GuestLicense
+// and the loader's SetLicenseCompatPatches): the archive's license answer
+// arrives from the container's own settings before its libraries are mapped,
+// and the loader applies the patches while it maps them.
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_licenseCompatPatches(JNIEnv* /*env*/, jobject /*self*/,
+                                                  jboolean enabled) {
+    armbat::SetLicenseCompatPatches(enabled != JNI_FALSE);
+}
+
+// True when the loader patched an installer native start gate while mapping
+// the archive's libraries; only then is running the guest's nativeStart as an
+// allocation safe (an unpatched gate exits the process offline).
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_armbat_GuestNatives_licenseNativeStartPatched(JNIEnv* /*env*/,
+                                                       jobject /*self*/) {
+    return armbat::LicenseNativeStartPatched() ? JNI_TRUE : JNI_FALSE;
 }
 
 // System.load for guest code. A protector unpacks its stub into the
