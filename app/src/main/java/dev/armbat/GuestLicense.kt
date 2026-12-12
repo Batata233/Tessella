@@ -92,6 +92,261 @@ object GuestLicense {
     }
 
     /**
+     * The offline answers of the Gameloft DRM policy (`<package>/installer/
+     * GDRMPolicy`), which the dex rewrite points the policy's natives at (see
+     * GuestDex.drmCompat).
+     *
+     * The policy's native side decodes through a key that only the license
+     * server's response ever fills; offline the key stays zero and the natives
+     * divide by it -- the deterministic SIGFPE of N.O.V.A. 3 and 9mm HD. The
+     * key cannot be filled from Java, so the stubs answer instead: the
+     * constructor's preference round-trip reads [DRM_CONST], the stores drop
+     * what they are given, and the allow question answers licensed. The real
+     * license decision stays with the LVL entry points above.
+     */
+    private const val DRM_CONST = "gdrm"
+
+    @Volatile
+    private var drmStubbedLogged = false
+
+    /** One marker for the whole stub family; the constructor calls it a dozen times. */
+    private fun logDrmStubbed() {
+        if (!drmStubbedLogged) {
+            drmStubbedLogged = true
+            ArmbatLog.i("Armbat", "offlineLicenseCompat: GDRMPolicy natives stubbed")
+        }
+    }
+
+    /** The policy's preference file name and keys: one constant stands for all. */
+    @JvmStatic
+    fun drmConstString(checker: Any?, index: Int): String {
+        logDrmStubbed()
+        return DRM_CONST
+    }
+
+    @JvmStatic
+    fun drmPrefFile(checker: Any?): String {
+        logDrmStubbed()
+        return DRM_CONST
+    }
+
+    /** `1` is the policy's own "licensed" answer; see GDRMPolicy.a()Z. */
+    @JvmStatic
+    fun drmNativeAllow(checker: Any?, at: Long): Int {
+        logDrmStubbed()
+        return 1
+    }
+
+    @JvmStatic
+    fun drmSetConst(checker: Any?, index: Int, value: Int) {
+        logDrmStubbed()
+    }
+
+    @JvmStatic
+    fun drmSetLongConst(checker: Any?, index: Int, value: Long) {
+        logDrmStubbed()
+    }
+
+    @JvmStatic
+    fun drmSetTime(checker: Any?, at: Long) {
+        logDrmStubbed()
+    }
+
+    @JvmStatic
+    fun drmProcessServer(checker: Any?, a: Int, b: Int) {
+        logDrmStubbed()
+    }
+
+    /** The static entry the policy's init() calls; nothing to receive, nothing to do. */
+    @JvmStatic
+    fun drmInitNativeAP(a: Int, b: Int, c: Int) {
+        logDrmStubbed()
+    }
+
+    /**
+     * The last license callback whose success fired offline. The installer's
+     * native start gate runs right after one of those successes, and the
+     * callback carries the installer in its fields -- see [drmNativeStart].
+     */
+    @Volatile
+    private var lastLicenseCallback: Any? = null
+
+    @Volatile
+    private var drmStartFired = false
+
+    /**
+     * The offline answer to the installer's native start gate (N.O.V.A. 3).
+     *
+     * The native `GameInstaller.nativeStart` reads the session state the
+     * license server's response would have filled and `exit(0)`s the process
+     * when the state is absent -- offline the state never arrives, so the
+     * installer takes the whole process down right after the success
+     * callback. The redirect starts the game from Java instead, keeping the
+     * contract the native side keeps when it finds its state: mark
+     * `sbStarted`, relaunch the game activity and finish the installer.
+     * Everything goes through reflection because the installer and the
+     * framework classes belong to the guest class loader. The installer is
+     * found through the license callback whose success fired just before the
+     * gate ran (see [fireValid]).
+     */
+    @JvmStatic
+    fun drmNativeStart() {
+        if (drmStartFired) {
+            return
+        }
+        drmStartFired = true
+        val installer = installerActivity(lastLicenseCallback)
+        if (installer == null) {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: native start gate has no installer to hand over " +
+                    "(${lastLicenseCallback?.javaClass?.name})",
+            )
+            return
+        }
+        val type = installer.javaClass
+        runCatching {
+            type.getDeclaredField("sbStarted").apply { isAccessible = true }
+                .setBoolean(null, true)
+            ArmbatLog.i("Armbat", "offlineLicenseCompat: native start gate bypassed offline")
+        }.onFailure {
+            ArmbatLog.w("Armbat", "offlineLicenseCompat: native start could not mark sbStarted", it)
+        }
+        runCatching {
+            val pkg = type.getMethod("getPackageName").invoke(installer) as String
+            val intents = Class.forName("android.content.Intent", false, type.classLoader)
+            val intent = intents.getConstructor().newInstance()
+            intents.getMethod(
+                "setClassName",
+                String::class.java,
+                String::class.java,
+            ).invoke(intent, pkg, "$pkg.GL2JNIActivity")
+            type.getMethod("startActivity", intents).invoke(installer, intent)
+            ArmbatLog.i(
+                "Armbat",
+                "offlineLicenseCompat: native start relaunched $pkg.GL2JNIActivity",
+            )
+        }.onFailure {
+            ArmbatLog.w("Armbat", "offlineLicenseCompat: native start relaunch failed", it)
+        }
+        runCatching { type.getMethod("finish").invoke(installer) }
+    }
+
+    /** The installer activity behind a license callback: the receiver or one of its fields. */
+    private fun installerActivity(callback: Any?): Any? {
+        if (callback == null) {
+            return null
+        }
+        if (isInstallerActivity(callback.javaClass)) {
+            return callback
+        }
+        return callback.javaClass.declaredFields.firstNotNullOfOrNull { field ->
+            val value = runCatching {
+                field.isAccessible = true
+                field.get(callback)
+            }.getOrNull()
+            value?.takeIf { isInstallerActivity(it.javaClass) }
+        }
+    }
+
+    private fun isInstallerActivity(type: Class<*>): Boolean =
+        type.name.endsWith(".installer.GameInstaller")
+
+    /**
+     * The install-screen bypass of the ANMP-family installers (9mm HD so far).
+     *
+     * The installer's screen class builds its download screen out of the dead
+     * server's answers and never calls its own `startGame()` offline, so an
+     * archive whose data is already complete still stalls there. The dex
+     * rewrite empties the screen's `run()` and points it here (see
+     * GuestDex): the helper finds the installer through the screen's fields,
+     * runs the license check -- whose entry point is answered offline above --
+     * and starts the game. The game's own `sbStarted` flag keeps a second
+     * screen pass from starting it twice.
+     */
+    @Volatile
+    private var installerBypassFired = false
+
+    @JvmStatic
+    fun skipInstaller(screen: Any?) {
+        if (installerBypassFired) {
+            return
+        }
+        val installer = findInstaller(screen)
+        if (installer == null) {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: install screen has no installer to start " +
+                    "(${screen?.javaClass?.name})",
+            )
+            return
+        }
+        installerBypassFired = true
+        val type = installer.javaClass
+        val started = runCatching {
+            type.getDeclaredField("sbStarted").apply { isAccessible = true }.getBoolean(null)
+        }.getOrDefault(false)
+        if (started) {
+            ArmbatLog.i(
+                "Armbat",
+                "offlineLicenseCompat: install screen skipped, game already started",
+            )
+            return
+        }
+        // startGame() drives itself off the static instance; make sure it is
+        // set when the screen runs before the installer finished creating itself.
+        runCatching {
+            val instance = type.getDeclaredField("m_sInstance").apply { isAccessible = true }
+            if (instance.get(null) == null) {
+                instance.set(null, installer)
+            }
+        }
+        runCatching {
+            type.getDeclaredMethod("b").apply { isAccessible = true }.invoke(installer)
+            ArmbatLog.i(
+                "Armbat",
+                "offlineLicenseCompat: install bypass ran the license check",
+            )
+        }.onFailure {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: install bypass license check failed",
+                it,
+            )
+        }
+        runCatching {
+            type.getDeclaredMethod("startGame").apply { isAccessible = true }.invoke(installer)
+            ArmbatLog.i(
+                "Armbat",
+                "offlineLicenseCompat: install bypass fired startGame()",
+            )
+        }.onFailure {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: install bypass startGame failed",
+                it,
+            )
+        }
+    }
+
+    /** The installer behind a screen: the receiver itself or one of its fields. */
+    private fun findInstaller(screen: Any?): Any? {
+        if (screen == null || startsGame(screen.javaClass)) {
+            return screen
+        }
+        return screen.javaClass.declaredFields.firstNotNullOfOrNull { field ->
+            val value = runCatching {
+                field.isAccessible = true
+                field.get(screen)
+            }.getOrNull()
+            value?.takeIf { startsGame(it.javaClass) }
+        }
+    }
+
+    private fun startsGame(type: Class<*>): Boolean =
+        type.declaredMethods.any { it.name == "startGame" && it.parameterCount == 0 }
+
+    /**
      * Fires the success callback of [target], whichever shape the build has.
      *
      * The published library names the method `allow` and hands it the policy
@@ -132,6 +387,9 @@ object GuestLicense {
         } else {
             null
         }
+        // The installer's native start gate may run inside this very callback
+        // (see [drmNativeStart]); keep it reachable for that hand-over.
+        lastLicenseCallback = target
         return try {
             if (argument != null) {
                 chosen.invoke(target, argument)

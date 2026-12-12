@@ -80,6 +80,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions {
+        // Unit tests run on the JVM, where android.util.Log has no
+        // implementation. Default answers let tests exercise code that logs
+        // (the offline-license helpers) without pulling in Robolectric.
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildFeatures {
         compose = true
         // The update channel and the commit a nightly was built from reach the

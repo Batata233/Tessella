@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 42
+    private const val CACHE_VERSION = 45
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -426,6 +426,12 @@ object GuestDex {
         if (packageName.isEmpty()) {
             return
         }
+        // The DRM stubs and the install-screen bypass answer an archive whose
+        // data is already in the container: they stand in for the license
+        // server and the download the archive can no longer reach, which only
+        // makes sense once there is something to play. A fresh archive keeps
+        // its own installer and its own crash.
+        val drmGate = offlineLicense && data.exists()
         val rules = rules(packageName, data.absolutePath, obb.absolutePath, cpuInfo)
         onStage?.invoke(LaunchStage.DEX_READ)
         if (!GuestDexScan.containsAny(
@@ -577,6 +583,9 @@ object GuestDex {
                         if (offlineLicense) {
                             licenseCompat(instruction)?.let { return it }
                         }
+                        if (drmGate) {
+                            drmCompat(instruction)?.let { return it }
+                        }
                         redirect(instruction)?.let { return it }
                         val path = pathOf(instruction) ?: return super.rewrite(instruction)
                         val replacement = rewritePath(path, rules)
@@ -612,11 +621,26 @@ object GuestDex {
                         val isInstance = (method.accessFlags and 0x0008) == 0 &&
                             method.name != "<init>" && method.name != "<clinit>"
                         val helper = when {
-                            method.definingClass != ADS_SDK_CLASS -> null
-                            !isInstance || method.returnType != "V" -> null
-                            method.name == "show" && method.parameterTypes.isEmpty() -> "skipAd"
-                            method.name == "load" && method.parameterTypes ==
-                                listOf("Ljava/lang/String;", "Ljava/lang/String;") -> "skipLoad"
+                            method.definingClass == ADS_SDK_CLASS &&
+                                isInstance && method.returnType == "V" ->
+                                when {
+                                    method.name == "show" &&
+                                        method.parameterTypes.isEmpty() -> "skipAd"
+                                    method.name == "load" && method.parameterTypes ==
+                                        listOf("Ljava/lang/String;", "Ljava/lang/String;") ->
+                                        "skipLoad"
+                                    else -> null
+                                }
+                            // The ANMP install screen (9mm HD): its run()
+                            // builds the download screen out of the dead
+                            // server's answers and never reaches its own
+                            // startGame(), so an archive whose data is already
+                            // complete stalls there. The helper runs the
+                            // license check -- answered offline -- and starts
+                            // the game instead; see GuestLicense.skipInstaller.
+                            drmGate && isInstance && method.returnType == "V" &&
+                                method.name == "run" && method.parameterTypes.isEmpty() &&
+                                isInstallScreen(method.definingClass) -> "skipInstaller"
                             else -> null
                         }
                         if (helper != null) {
@@ -636,7 +660,7 @@ object GuestDex {
                                     receiver,
                                     1,
                                     ImmutableMethodReference(
-                                        GUEST_ADS,
+                                        if (helper == "skipInstaller") GUEST_LICENSE else GUEST_ADS,
                                         helper,
                                         listOf("Ljava/lang/Object;"),
                                         "V",
@@ -1321,6 +1345,129 @@ object GuestDex {
             else -> null
         }
     }
+
+    /**
+     * Answers the Gameloft native DRM policy offline.
+     *
+     * The ANMP installers bind their license check to `<package>/installer/
+     * GDRMPolicy`, whose native side decodes through a key that only the
+     * license server's response ever fills. Offline the key stays zero and
+     * the policy's own natives divide by it -- the deterministic SIGFPE of
+     * N.O.V.A. 3 and 9mm HD: getConstString, setConst, setLongConst and
+     * setTime all compute `1 / key` and `__div0` takes the process down.
+     * The key cannot be filled from Java, so the calls are pointed at the
+     * stubs in [GuestLicense] instead: the policy's constructor round-trips
+     * through constants, the stores drop what they are given and the allow
+     * question answers licensed. The license decision itself stays with the
+     * LVL entry points [licenseCompat] answers.
+     *
+     * The installer's own native start gate joins the same rule: it is the
+     * other end of the server-state story (it exits the process when the
+     * state is absent), and its redirect keeps the opcode a static call
+     * already has. Only the exact shapes the policy carries are matched; a
+     * build whose signature differs keeps its original calls rather than
+     * trading one crash for a NoSuchMethodError. The static `initNativeAP`
+     * keeps its opcode and its parameters -- a static call has no receiver
+     * to prepend.
+     */
+    private fun drmCompat(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        val definingClass = reference.definingClass
+        if (!definingClass.endsWith("/installer/GDRMPolicy;") &&
+            !definingClass.endsWith("/installer/GameInstaller;")
+        ) {
+            return null
+        }
+        val policy = definingClass.endsWith("/installer/GDRMPolicy;")
+        val helper = when {
+            policy && reference.name == "getConstString" &&
+                reference.parameterTypes == listOf("I") &&
+                reference.returnType == "Ljava/lang/String;" -> "drmConstString"
+            policy && reference.name == "getPrefFile" &&
+                reference.parameterTypes.isEmpty() &&
+                reference.returnType == "Ljava/lang/String;" -> "drmPrefFile"
+            policy && reference.name == "nativeAllow" &&
+                reference.parameterTypes == listOf("J") &&
+                reference.returnType == "I" -> "drmNativeAllow"
+            policy && reference.name == "setConst" &&
+                reference.parameterTypes == listOf("I", "I") &&
+                reference.returnType == "V" -> "drmSetConst"
+            policy && reference.name == "setLongConst" &&
+                reference.parameterTypes == listOf("I", "J") &&
+                reference.returnType == "V" -> "drmSetLongConst"
+            policy && reference.name == "setTime" &&
+                reference.parameterTypes == listOf("J") &&
+                reference.returnType == "V" -> "drmSetTime"
+            policy && reference.name == "processServer" &&
+                reference.parameterTypes == listOf("I", "I") &&
+                reference.returnType == "V" -> "drmProcessServer"
+            policy && reference.name == "initNativeAP" &&
+                reference.parameterTypes == listOf("I", "I", "I") &&
+                reference.returnType == "V" -> "drmInitNativeAP"
+            // The installer's native start gate: it reads the session state
+            // the server's response would have filled and exits the process
+            // when the state is absent; offline it never arrives, so the
+            // redirect starts the game from Java instead.
+            !policy && reference.name == "nativeStart" &&
+                reference.parameterTypes.isEmpty() &&
+                reference.returnType == "V" -> "drmNativeStart"
+            else -> return null
+        }
+        val static = instruction.opcode == Opcode.INVOKE_STATIC ||
+            instruction.opcode == Opcode.INVOKE_STATIC_RANGE
+        val opcode = if (static) {
+            instruction.opcode
+        } else when (instruction.opcode) {
+            Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_INTERFACE, Opcode.INVOKE_SUPER ->
+                Opcode.INVOKE_STATIC
+            Opcode.INVOKE_VIRTUAL_RANGE, Opcode.INVOKE_INTERFACE_RANGE,
+            Opcode.INVOKE_SUPER_RANGE,
+            -> Opcode.INVOKE_STATIC_RANGE
+            else -> return null
+        }
+        val parameters = if (static) {
+            reference.parameterTypes
+        } else {
+            listOf(OBJECT_TYPE) + reference.parameterTypes
+        }
+        val target = ImmutableMethodReference(
+            GUEST_LICENSE,
+            helper,
+            parameters,
+            reference.returnType,
+        )
+        return when (instruction) {
+            is Instruction35c -> ImmutableInstruction35c(
+                opcode,
+                instruction.registerCount,
+                instruction.registerC,
+                instruction.registerD,
+                instruction.registerE,
+                instruction.registerF,
+                instruction.registerG,
+                target,
+            )
+            is Instruction3rc -> ImmutableInstruction3rc(
+                opcode,
+                instruction.startRegister,
+                instruction.registerCount,
+                target,
+            )
+            else -> null
+        }
+    }
+
+    /**
+     * The install screen of the ANMP-family Gameloft installers: the
+     * obfuscated screen class `s` of the installer package, whose `run()`
+     * builds the download screen (9mm HD so far; NOVA3 carries the same
+     * package layout, though its screen class has no `run()`). See
+     * [GuestLicense.skipInstaller].
+     */
+    private fun isInstallScreen(definingClass: String): Boolean =
+        definingClass.startsWith("Lcom/gameloft/android/ANMP/") &&
+            definingClass.endsWith("/installer/s;")
 
     /**
      * Redirects a connectivity question to [GuestConnectivity].
