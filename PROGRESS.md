@@ -1,5 +1,11 @@
 # PROGRESS
 
+## 2026-12-13 — Fase 4: Editor de Controles ao Vivo, Sensibilidade/Câmera e Mapa AOT Estruturado
+
+- **Commit 1 (`c70d7f3`)**: `AxisSettings` recebe `sensitivityX`/`sensitivityY` independentes, `TouchTarget` recebe `recenter` para `CAMERA_DRAG` com proteção anti-tranco (`MAX_CAMERA_DT_MS=64 ms`) e margem de borda (`2 px`); `ControlEditor` expõe tuning X/Y + deadzone + curva + preset **FPS Dual-Stick** em um toque sobre o jogo (`AxisMathTest`, `InputMapperTest`, `ProfileJsonTest` verdes).
+- **Commit 2 (`373fb5c`)**: `AotMapSummary.kt` classifica `tessella_map_summary.json` / `tessella_map.json` por lib, blocos Thumb/ARM, JNI (`JNI_OnLoad`, `Java_*`), Render (`eglSwapBuffers`, `glDraw*`) e Input/Timers (`AInputQueue*`, `AMotionEvent*`, clocks/sleeps) sem afetar `dynamic_jit`; seção **Mapa AOT** + visualização/cópia/exportação JSON em `GameSettingsScreen` e atalho em `GamePageScreen` (`AotMapSummaryTest` verde).
+- **Gate & Validação no AYN Thor**: `222` testes unitários JVM verdes (`0` falhas, `0` skipped, `0` avisos novos). Em **MC Sandstorm HD** (Missão 1), o `ControlEditor` aplicou o Preset FPS ao vivo e salvou sem reiniciar (`build/lab/ui/control-editor-live.png`, `glDrawElements=59916`, `0` faults). O **Mapa AOT** exibiu `libsandstorm.so` (`17.874` funções, `83.910` blocos, `Java_* (22)`, `glDrawArrays`/`glDrawElements`) em `build/lab/ui/aot-map-inspector.png`.
+
 ## 2026-12-13 — Fase 3: Configurações Globais, Monitor de Hardware Arrastável e Menu Lateral In-Game
 
 - **Commit 1 (`a64513a`)**: Herança global `override(pkg) ?: global()` em `GuestScreen`/`GuestController`/`GuestLicense`/`GuestNetwork`/`GuestImage`/`EngineSettings`/`HardwareMonitorSettings` (com `.commit()` entre processos); `SettingsScreen` e `GameSettingsScreen` com herança `Global (<valor>)` e reset para global (`SettingsInheritanceTest` verde).
