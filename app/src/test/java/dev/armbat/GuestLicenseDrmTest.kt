@@ -1,6 +1,7 @@
 package dev.armbat
 
 import android.app.Activity
+import android.content.Intent
 import dev.armbat.installer.GameInstaller
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -190,6 +191,106 @@ class GuestLicenseDrmTest {
         val fakeActivity = FakeActivity()
         assertTrue(GuestTask.moveTaskToBack(fakeActivity, true))
         assertTrue(GuestTask.moveTaskToBack(fakeActivity, false))
+    }
+
+    @Test
+    fun resolveNativeStartTargetPrefersGl2JniActivityAndFallsBackToLauncher() {
+        val nova = GuestLicense.resolveNativeStartTarget(
+            packageName = "com.gameloft.android.ANMP.GloftN3HM",
+            declaredActivities = listOf(
+                "com.gameloft.android.ANMP.GloftN3HM.installer.GameInstaller",
+                ".GL2JNIActivity",
+            ),
+            launchActivity = "com.gameloft.android.ANMP.GloftN3HM.installer.GameInstaller",
+            installerClassName = "com.gameloft.android.ANMP.GloftN3HM.installer.GameInstaller",
+        )
+        assertEquals("com.gameloft.android.ANMP.GloftN3HM.GL2JNIActivity", nova)
+
+        val mc3 = GuestLicense.resolveNativeStartTarget(
+            packageName = "com.gameloft.android.ANMP.GloftM3HM",
+            declaredActivities = listOf(
+                "com.gameloft.android.ANMP.GloftM3HM.GloftM3HM",
+                "com.gameloft.android.ANMP.GloftM3HM.installer.GameInstaller",
+            ),
+            launchActivity = ".GloftM3HM",
+            installerClassName = "com.gameloft.android.ANMP.GloftM3HM.installer.GameInstaller",
+        )
+        assertEquals("com.gameloft.android.ANMP.GloftM3HM.GloftM3HM", mc3)
+
+        val selfOnly = GuestLicense.resolveNativeStartTarget(
+            packageName = "com.example.game",
+            declaredActivities = listOf("com.example.game.installer.GameInstaller"),
+            launchActivity = "com.example.game.installer.GameInstaller",
+            installerClassName = "com.example.game.installer.GameInstaller",
+        )
+        assertNull(selfOnly)
+    }
+
+    @Test
+    fun drmNativeStartLaunchesManifestTargetOrSkipsWhenAlreadyAlive() {
+        val installer = GameInstaller().apply {
+            packageNameValue = "com.gameloft.android.ANMP.GloftM3HM"
+        }
+        val expectedFlags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+
+        // Case 1: Manifest without GL2JNIActivity, main activity NOT yet on stack -> launches launcher target.
+        GuestLicense.bindLaunchContext(
+            declaredActivities = listOf(
+                "com.gameloft.android.ANMP.GloftM3HM.GloftM3HM",
+                "com.gameloft.android.ANMP.GloftM3HM.installer.GameInstaller",
+            ),
+            launchActivity = "com.gameloft.android.ANMP.GloftM3HM.GloftM3HM",
+            isActivityAlive = { false },
+        )
+        GuestLicense.checkAccess(null, InstallerCallback(installer))
+        GuestLicense.drmNativeStart()
+        assertTrue(GameInstaller.sbStarted)
+        assertTrue(installer.finished)
+        assertEquals(1, installer.startActivityCount)
+        assertEquals("com.gameloft.android.ANMP.GloftM3HM.GloftM3HM", GuestLicense.lastNativeStartLaunched)
+        assertEquals(expectedFlags, GuestLicense.lastNativeStartFlags)
+
+        // Case 2: Same manifest when GloftM3HM is already alive beneath installer -> skips redundant startActivity.
+        GuestLicense.resetForLaunch()
+        GameInstaller.sbStarted = false
+        installer.finished = false
+        installer.startActivityCount = 0
+        GuestLicense.bindLaunchContext(
+            declaredActivities = listOf(
+                "com.gameloft.android.ANMP.GloftM3HM.GloftM3HM",
+                "com.gameloft.android.ANMP.GloftM3HM.installer.GameInstaller",
+            ),
+            launchActivity = "com.gameloft.android.ANMP.GloftM3HM.GloftM3HM",
+            isActivityAlive = { it == "com.gameloft.android.ANMP.GloftM3HM.GloftM3HM" },
+        )
+        GuestLicense.checkAccess(null, InstallerCallback(installer))
+        GuestLicense.drmNativeStart()
+        assertTrue(GameInstaller.sbStarted)
+        assertTrue(installer.finished)
+        assertEquals(0, installer.startActivityCount)
+        assertNull(GuestLicense.lastNativeStartLaunched)
+
+        // Case 3: Manifest declaring GL2JNIActivity chooses GL2JNIActivity.
+        GuestLicense.resetForLaunch()
+        GameInstaller.sbStarted = false
+        installer.packageNameValue = "com.gameloft.android.ANMP.Gloft9MHM"
+        installer.finished = false
+        installer.startActivityCount = 0
+        GuestLicense.bindLaunchContext(
+            declaredActivities = listOf(
+                "com.gameloft.android.ANMP.Gloft9MHM.installer.GameInstaller",
+                "com.gameloft.android.ANMP.Gloft9MHM.GL2JNIActivity",
+            ),
+            launchActivity = "com.gameloft.android.ANMP.Gloft9MHM.installer.GameInstaller",
+            isActivityAlive = { false },
+        )
+        GuestLicense.checkAccess(null, InstallerCallback(installer))
+        GuestLicense.drmNativeStart()
+        assertEquals(1, installer.startActivityCount)
+        assertEquals("com.gameloft.android.ANMP.Gloft9MHM.GL2JNIActivity", GuestLicense.lastNativeStartLaunched)
+        assertEquals(expectedFlags, GuestLicense.lastNativeStartFlags)
     }
 
     private class PublishedCallback {

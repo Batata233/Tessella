@@ -7,14 +7,16 @@ package dev.armbat.installer
 class GameInstaller {
     var packageNameValue = "com.example.game"
     var finished = false
-    var startedIntent: Any? = null
+    var startedIntent: android.content.Intent? = null
+    var startActivityCount = 0
 
     @Suppress("unused")
     fun getPackageName(): String = packageNameValue
 
     @Suppress("unused")
-    fun startActivity(intent: Any?) {
+    fun startActivity(intent: android.content.Intent?) {
         startedIntent = intent
+        startActivityCount++
     }
 
     @Suppress("unused")

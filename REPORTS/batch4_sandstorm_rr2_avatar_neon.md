@@ -660,3 +660,41 @@ manifesto para gerar os arquivos que a ingestão não trouxe.
   - `gfx counts`: `glDrawElements=13861`, `glDrawArrays=15`, `glGenTextures=6`,
     `glTexImage2D=15`, `glBindTexture=6625`, **0 faults**.
   - Evidência visual: `build/lab/sandstorm/gameplay.png`.
+
+## 9.12 Modern Combat 3 (MC3) — `isInstallScreen` estrutural, `drmNativeStart` por manifest e validação `mc3-v2`
+
+- **Causa raiz (`mc3-v1` no build `43fb4fe`)**:
+  - Colisão de nome ProGuard em `GuestDex.isInstallScreen`: o padrão por nome
+    `.../installer/s;` capturava o `Runnable` do MC3 que apenas chama
+    `ProgressDialog.dismiss()` para fechar o modal `"Verificando licença..."`
+    (no **9mm HD**, `installer/s.run()` constrói a tela com `GameInstaller.setContentView`).
+  - `GuestLicense.drmNativeStart()` hardcodava `"$pkg.GL2JNIActivity"`, ausente no
+    manifest do MC3 (cuja `MAIN`/`LAUNCHER` é `GloftM3HM`), gerando `ActivityNotFoundException`.
+  - Diálogos de uma `Hosted` activity filha permaneciam sem varredura em `destroyHosted()`.
+- **Correções genéricas aplicadas**:
+  - `GuestDex.kt` (`CACHE_VERSION` `50 -> 51`): `isInstallScreen(method)` estrutural —
+    rejeita métodos que chamam `Dialog*.dismiss()` e exige `setContentView`/`addContentView`.
+  - `GuestLicense.kt`: `drmNativeStart()` resolve o alvo pelo manifest
+    (`GL2JNIActivity` se declarada, senão `MAIN`/`LAUNCHER`), pula relançamento se já
+    estiver vivo na pilha e aplica `REORDER_TO_FRONT | CLEAR_TOP | SINGLE_TOP`.
+  - `GuestLauncher.kt`: `bindLaunchContext()`/`clearLaunchContext()`, suporte a
+    `REORDER_TO_FRONT` / `CLEAR_TOP | SINGLE_TOP` em `open()`, e
+    `dismissOrphanedDialogs(hosted)` em `destroyHosted()` escopado por `contextBelongsTo`.
+- **Gate unitário**: `./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon`
+  verde (`190` testes, `0` falhas), incluindo testes reais via `dexlib2` em
+  `GuestDexRewriteTest` (`Gloft9MHM/installer/s` vs `GloftM3HM/installer/s`) e resolução
+  de manifest em `GuestLicenseDrmTest`.
+- **Validação no AYN Thor (`192.168.1.198:5555`)**:
+  - **MC3 (`mc3-v2`, `--es license on --es controller native --es mode dynamic_jit`)**:
+    zero `ActivityNotFoundException`, zero captura indevida de `s.run()`,
+    `native start target com.gameloft.android.ANMP.GloftM3HM.GloftM3HM already alive on stack; finishing installer`,
+    sem janela `ProgressDialog` órfã (`build/lab/mc3/v2-title.png` limpa). Após toque na
+    tela inicial (`960 540`), entra no menu 3D principal interativo (`CAMPANHA` /
+    `MULTIJOGADOR`, texturas normais, `glDrawElements=169167`, `glCompressedTexImage2D=371`,
+    **0 faults**, `build/lab/mc3/gameplay.png`, `/data/local/tmp/mc3-v2.log`).
+  - **Smoke check 9mm HD (`com.gameloft.android.ANMP.Gloft9MHM`, `/data/local/tmp/mm9-regression.log`)**:
+    `skipInstaller` continua disparando normalmente em `Gloft9MHM/installer/s.run()`
+    (`install bypass dismissed the status dialog` → `install bypass fired startGame()` →
+    `MyVideoView` → `GLGame`); o abort subsequente em `GameRenderer.nativeInit`
+    (`GetArrayLength` em `GOOGLE_DRM checkoint 1`) é pré-existente do `nativeStart` não
+    patcheado em `libCopStory.so`.

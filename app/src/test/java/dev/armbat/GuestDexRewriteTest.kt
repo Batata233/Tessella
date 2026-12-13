@@ -275,6 +275,12 @@ class GuestDexRewriteTest {
         assertEquals(5, GuestDex.parameterRegisterCount(listOf("I", "J", "D")))
         assertEquals(14, GuestDex.receiverRegister(20, listOf("I", "J", "D")))
 
+        val anmpSetContentView = ImmutableMethodReference(
+            "Lcom/gameloft/android/ANMP/Gloft9M/installer/GameInstaller;",
+            "setContentView",
+            listOf("I"),
+            "V",
+        )
         val anmpScreen = ImmutableClassDef(
             "Lcom/gameloft/android/ANMP/Gloft9M/installer/s;",
             PUBLIC,
@@ -290,7 +296,15 @@ class GuestDexRewriteTest {
                     params = emptyList(),
                     returnType = "V",
                     registerCount = 20,
-                    instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                    instructions = listOf(
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL,
+                            2,
+                            0, 1, 0, 0, 0,
+                            anmpSetContentView,
+                        ),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
                 ),
             ),
         )
@@ -347,6 +361,148 @@ class GuestDexRewriteTest {
         assertEquals(2, bInvoke.registerCount)
         assertEquals("skipInstallerDialog", (bInvoke.reference as MethodReference).name)
         assertEquals(listOf("Ljava/lang/Object;", "I"), (bInvoke.reference as MethodReference).parameterTypes.map { it.toString() })
+    }
+
+    @Test
+    fun anmpInstallerScreenRewritesInstallScreenButPreservesDialogDismissRunnable() {
+        val mm9SetContentView = ImmutableMethodReference(
+            "Lcom/gameloft/android/ANMP/Gloft9MHM/installer/GameInstaller;",
+            "setContentView",
+            listOf("I"),
+            "V",
+        )
+        val mc3DialogDismiss = ImmutableMethodReference(
+            "Landroid/app/ProgressDialog;",
+            "dismiss",
+            emptyList(),
+            "V",
+        )
+        val mixedDialogDismiss = ImmutableMethodReference(
+            "Landroid/app/Dialog;",
+            "dismiss",
+            emptyList(),
+            "V",
+        )
+
+        val realInstallScreen = ImmutableClassDef(
+            "Lcom/gameloft/android/ANMP/Gloft9MHM/installer/s;",
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/ANMP/Gloft9MHM/installer/s;",
+                    name = "run",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 4,
+                    instructions = listOf(
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL,
+                            2,
+                            0, 1, 0, 0, 0,
+                            mm9SetContentView,
+                        ),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+        val mc3DismissRunner = ImmutableClassDef(
+            "Lcom/gameloft/android/ANMP/GloftM3HM/installer/s;",
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/ANMP/GloftM3HM/installer/s;",
+                    name = "run",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 4,
+                    instructions = listOf(
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL,
+                            1,
+                            0, 0, 0, 0, 0,
+                            mc3DialogDismiss,
+                        ),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+        val mixedDismissScreen = ImmutableClassDef(
+            "Lcom/gameloft/android/ANMP/GloftMIX/installer/s;",
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/ANMP/GloftMIX/installer/s;",
+                    name = "run",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 4,
+                    instructions = listOf(
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL,
+                            2,
+                            0, 1, 0, 0, 0,
+                            mm9SetContentView,
+                        ),
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL,
+                            1,
+                            2, 0, 0, 0, 0,
+                            mixedDialogDismiss,
+                        ),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+
+        val dexFile = writeDex(
+            "installer_screen.dex",
+            listOf(realInstallScreen, mc3DismissRunner, mixedDismissScreen),
+        )
+        rewriteDex(dexFile, offlineLicense = true, dataExists = true)
+        val loaded = DexFileFactory.loadDexFile(dexFile, Opcodes.getDefault())
+
+        val mm9Insns = instructionsOf(loaded, "Lcom/gameloft/android/ANMP/Gloft9MHM/installer/s;", "run")
+        assertEquals(2, mm9Insns.size)
+        val mm9Invoke = mm9Insns[0] as Instruction3rc
+        assertEquals(Opcode.INVOKE_STATIC_RANGE, mm9Invoke.opcode)
+        assertEquals(3, mm9Invoke.startRegister)
+        assertEquals(1, mm9Invoke.registerCount)
+        assertEquals("skipInstaller", (mm9Invoke.reference as MethodReference).name)
+        assertEquals(Opcode.RETURN_VOID, mm9Insns[1].opcode)
+
+        val mc3Insns = instructionsOf(loaded, "Lcom/gameloft/android/ANMP/GloftM3HM/installer/s;", "run")
+        assertEquals(2, mc3Insns.size)
+        val mc3Invoke = mc3Insns[0] as Instruction35c
+        assertEquals(Opcode.INVOKE_VIRTUAL, mc3Invoke.opcode)
+        assertEquals("Landroid/app/ProgressDialog;", (mc3Invoke.reference as MethodReference).definingClass)
+        assertEquals("dismiss", (mc3Invoke.reference as MethodReference).name)
+
+        val mixedInsns = instructionsOf(loaded, "Lcom/gameloft/android/ANMP/GloftMIX/installer/s;", "run")
+        assertEquals(3, mixedInsns.size)
+        assertFalse(
+            mixedInsns.any { insn ->
+                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                ref?.name == "skipInstaller"
+            },
+        )
     }
 
     @Test

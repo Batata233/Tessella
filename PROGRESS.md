@@ -1,5 +1,19 @@
 # PROGRESS
 
+## 2026-12-13 — MC3: `isInstallScreen` estrutural, `drmNativeStart` por manifest e menu 3D no Thor (relatório §9.12)
+
+- **Fixes genéricos**: `GuestDex.kt` (v51) torna `isInstallScreen(method)` estrutural
+  (exige `setContentView`/`addContentView`, preserva `Dialog.dismiss()`);
+  `GuestLicense.drmNativeStart()` resolve a activity alvo pelo manifest (`GL2JNIActivity`
+  ou `MAIN`/`LAUNCHER`) evitando relançar se já viva na pilha; `GuestLauncher.kt` fecha
+  diálogos órfãos da activity destruída em `destroyHosted()` e suporta `REORDER_TO_FRONT`/`CLEAR_TOP`.
+- **Gate**: `./gradlew :app:assembleDebug :app:testDebugUnitTest` verde (`190` testes, `0` falhas),
+  com cobertura `dexlib2` para `installer/s.run()` e resolução de manifest.
+- **Thor (`mc3-v2`)**: modal `"Verificando licença..."` eliminado (`v2-title.png`),
+  `0` `ActivityNotFoundException`, menu 3D interativo (`CAMPANHA`/`MULTIJOGADOR`,
+  `glDrawElements=169167`, `0` faults, `build/lab/mc3/gameplay.png`).
+- **Smoke 9mm HD**: `skipInstaller` sem regressão (`skipInstaller` → `MyVideoView` → `GLGame`).
+
 ## 2026-12-13 — MC Sandstorm HD: handoff pós-intro e menu interativo validados no Thor (relatório §9.11)
 
 - **Build testado (`7db7e53`)**: lançado no Thor (`192.168.1.198:5555`) com

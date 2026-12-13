@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 50
+    private const val CACHE_VERSION = 51
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -673,7 +673,7 @@ object GuestDex {
                             // the game instead; see GuestLicense.skipInstaller.
                             drmGate && isInstance && method.returnType == "V" &&
                                 method.name == "run" && method.parameterTypes.isEmpty() &&
-                                isInstallScreen(method.definingClass) -> "skipInstaller"
+                                isInstallScreen(method) -> "skipInstaller"
                              // The Avatar HD update check: its k() GETs the dead
                              // confirmation server and stalls ~25 s. The dispatcher (run())
                              // re-invokes it for the question screens (l in 23..30), so
@@ -1548,16 +1548,46 @@ object GuestDex {
         }
     }
 
+    private fun isDialogType(definingClass: String): Boolean =
+        definingClass == "Landroid/app/Dialog;" ||
+            definingClass == "Landroid/app/ProgressDialog;" ||
+            definingClass == "Landroid/app/AlertDialog;" ||
+            definingClass == "Landroid/content/DialogInterface;" ||
+            definingClass.endsWith("Dialog;")
+
     /**
      * The install screen of the ANMP-family Gameloft installers: the
-     * obfuscated screen class `s` of the installer package, whose `run()`
-     * builds the download screen (9mm HD so far; NOVA3 carries the same
-     * package layout, though its screen class has no `run()`). See
+     * obfuscated `Runnable` `s` of the installer package whose `run()`
+     * builds a UI view (`setContentView` / `addContentView`, e.g. 9mm HD) and
+     * must not be confused with an unrelated obfuscated `installer/s;`
+     * `Runnable` that only dismisses a `Dialog` (e.g. Modern Combat 3's
+     * `"Verificando licença..."` `ProgressDialog.dismiss()` runner). See
      * [GuestLicense.skipInstaller].
      */
-    private fun isInstallScreen(definingClass: String): Boolean =
-        definingClass.startsWith("Lcom/gameloft/android/ANMP/") &&
-            definingClass.endsWith("/installer/s;")
+    internal fun isInstallScreen(method: Method): Boolean {
+        val definingClass = method.definingClass
+        if (!definingClass.startsWith("Lcom/gameloft/android/ANMP/") ||
+            !definingClass.endsWith("/installer/s;")
+        ) {
+            return false
+        }
+        val instructions = method.implementation?.instructions ?: return false
+        var buildsContentView = false
+        for (instruction in instructions) {
+            val reference = (instruction as? ReferenceInstruction)?.reference
+                as? MethodReference ?: continue
+            if (reference.name == "dismiss" &&
+                reference.parameterTypes.isEmpty() &&
+                isDialogType(reference.definingClass)
+            ) {
+                return false
+            }
+            if (reference.name == "setContentView" || reference.name == "addContentView") {
+                buildsContentView = true
+            }
+        }
+        return buildsContentView
+    }
 
     /**
      * Redirects a connectivity question to [GuestConnectivity].

@@ -2,6 +2,7 @@ package dev.armbat
 
 import android.app.Activity
 import android.app.Application
+import android.app.Dialog
 import android.app.Instrumentation
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -2092,6 +2093,16 @@ class GuestLauncher(private val host: Activity) {
         val application = guestApplication(prepared, context)
         val session = Session(prepared, context, application, screen, virtualWidth, virtualHeight)
         this.session = session
+        @Suppress("DEPRECATION")
+        val declaredActivities = host.packageManager.getPackageArchiveInfo(
+            prepared.apkPath,
+            PackageManager.GET_ACTIVITIES,
+        )?.activities?.mapNotNull { it.name }.orEmpty()
+        GuestLicense.bindLaunchContext(declaredActivities, prepared.name) { target ->
+            val live = this.session?.stack?.filter { !it.destroyed && !it.finished }.orEmpty()
+            live.lastOrNull()?.info?.name == target ||
+                (live.size >= 2 && live[live.size - 2].info.name == target)
+        }
         // The guest's display cannot be rotated, so the runtime is told how the
         // phone actually stands: the host's sensors report in the panel's frame,
         // and the runtime turns them into the guest's screen frame. The listener
@@ -2183,6 +2194,51 @@ class GuestLauncher(private val host: Activity) {
 
     /** Builds an activity the archive asked for and drives it to the screen. */
     private fun open(session: Session, start: Action.Start) {
+        val flags = start.intent.flags
+        val bringToFront = (flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) != 0 ||
+            ((flags and Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0 &&
+                (flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
+        if (bringToFront) {
+            val existingIndex = session.stack.indexOfLast {
+                !it.destroyed && !it.finished && it.info.name == start.className
+            }
+            if (existingIndex >= 0) {
+                val existing = session.stack[existingIndex]
+                if ((flags and Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0) {
+                    while (session.stack.lastIndex > existingIndex) {
+                        destroyHosted(session.stack.removeLast())
+                    }
+                } else if (existingIndex != session.stack.lastIndex) {
+                    val caller = session.stack.last()
+                    suspendHosted(caller)
+                    session.stack.removeAt(existingIndex)
+                    session.stack.addLast(existing)
+                }
+                existing.activity.intent = start.intent
+                runCatching {
+                    Activity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java)
+                        .apply { isAccessible = true }
+                        .invoke(existing.activity, start.intent)
+                }.onFailure { ArmbatLog.w(TAG, "guest onNewIntent ${existing.info.name}: $it") }
+                if (pending.isNotEmpty()) {
+                    return
+                }
+                if (!existing.started) {
+                    startHosted(existing)
+                    if (pending.isNotEmpty()) {
+                        return
+                    }
+                }
+                if (!existing.resumed) {
+                    resumeHosted(existing)
+                    if (pending.isNotEmpty()) {
+                        return
+                    }
+                }
+                settle(existing)
+                return
+            }
+        }
         val caller = session.stack.lastOrNull()
         if (caller != null) {
             suspendHosted(caller)
@@ -2828,6 +2884,111 @@ class GuestLauncher(private val host: Activity) {
             lifecycle(hosted.activity, "onDestroy")
             ArmbatLog.i(TAG, "destroy: destroyed ${hosted.info.name}")
         }.onFailure { ArmbatLog.w(TAG, "guest activity ${hosted.info.name}: $it") }
+        dismissOrphanedDialogs(hosted)
+    }
+
+    private fun contextBelongsTo(context: Context?, target: Activity): Boolean {
+        var current = context
+        var depth = 0
+        while (current != null && depth < 16) {
+            if (current === target) {
+                return true
+            }
+            current = (current as? ContextWrapper)?.baseContext
+            depth++
+        }
+        return false
+    }
+
+    private fun snapshotWindowViews(): List<View> {
+        val wmgClass = Class.forName("android.view.WindowManagerGlobal")
+        val instance = wmgClass.getMethod("getInstance").invoke(null) ?: return emptyList()
+        val mViewsField = runCatching {
+            wmgClass.getDeclaredField("mViews").apply { isAccessible = true }
+        }.getOrNull()
+        if (mViewsField != null) {
+            val lock = runCatching {
+                wmgClass.getDeclaredField("mLock").apply { isAccessible = true }.get(instance)
+            }.getOrNull()
+            val list = if (lock != null) {
+                synchronized(lock) { (mViewsField.get(instance) as? List<*>)?.filterIsInstance<View>() }
+            } else {
+                (mViewsField.get(instance) as? List<*>)?.filterIsInstance<View>()
+            }
+            if (list != null) {
+                return list
+            }
+        }
+        val names = runCatching {
+            wmgClass.getMethod("getViewRootNames").invoke(instance) as? Array<*>
+        }.getOrNull() ?: return emptyList()
+        val getRootView = runCatching {
+            wmgClass.getMethod("getRootView", String::class.java)
+        }.getOrNull() ?: return emptyList()
+        return names.mapNotNull { name ->
+            (name as? String)?.let { runCatching { getRootView.invoke(instance, it) as? View }.getOrNull() }
+        }
+    }
+
+    private fun viewWindow(view: View): Window? {
+        var cls: Class<*>? = view.javaClass
+        while (cls != null && cls != View::class.java) {
+            val field = runCatching { cls.getDeclaredField("mWindow").apply { isAccessible = true } }.getOrNull()
+            if (field != null) {
+                return runCatching { field.get(view) as? Window }.getOrNull()
+            }
+            cls = cls.superclass
+        }
+        return null
+    }
+
+    /**
+     * Dismisses/removes any Dialog windows left behind by [hosted] so a finished
+     * child activity (such as an installer checking a license dialog) does not
+     * leave an orphaned modal overlay on top of the activity beneath it.
+     */
+    private fun dismissOrphanedDialogs(hosted: Hosted) {
+        runCatching {
+            val views = snapshotWindowViews()
+            if (views.isEmpty()) {
+                return
+            }
+            val protected = HashSet<View>()
+            host.window?.peekDecorView()?.let { protected.add(it) }
+            hosted.window.peekDecorView()?.let { protected.add(it) }
+            session?.stack?.forEach { entry ->
+                entry.window.peekDecorView()?.let { protected.add(it) }
+            }
+            for (view in views) {
+                if (view in protected || !contextBelongsTo(view.context, hosted.activity)) {
+                    continue
+                }
+                val dialog = viewWindow(view)?.callback as? Dialog
+                if (dialog != null) {
+                    runCatching { dialog.dismiss() }
+                        .onSuccess {
+                            ArmbatLog.i(
+                                TAG,
+                                "destroy: dismissed orphaned dialog ${dialog.javaClass.name} for ${hosted.info.name}",
+                            )
+                        }
+                        .onFailure {
+                            ArmbatLog.w(TAG, "destroy: dialog dismiss failed for ${hosted.info.name}: $it")
+                        }
+                }
+                if (view.isAttachedToWindow) {
+                    runCatching { host.windowManager.removeViewImmediate(view) }
+                        .onSuccess {
+                            ArmbatLog.i(
+                                TAG,
+                                "destroy: removed orphaned window ${view.javaClass.name} for ${hosted.info.name}",
+                            )
+                        }
+                }
+            }
+        }.onFailure {
+            ArmbatLog.w(TAG, "destroy: orphaned dialog sweep skipped for ${hosted.info.name}: $it")
+        }
     }
 
     /**
@@ -3379,6 +3540,7 @@ class GuestLauncher(private val host: Activity) {
         // callbacks must not outlive the session that started it.
         runCatching { session?.context?.destroyGuestServices() }
         this.session = null
+        GuestLicense.clearLaunchContext()
         // The library is a list, and a list belongs to whatever way the user
         // holds the phone; the archive's orientation only applies while it runs.
         runCatching { host.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }

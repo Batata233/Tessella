@@ -1,6 +1,8 @@
 package dev.armbat
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 
 /**
@@ -40,6 +42,81 @@ object GuestLicense {
     fun enabled(context: Context, packageName: String): Boolean =
         prefs(context).getBoolean("$KEY.$packageName", false)
 
+    /** Launch manifest metadata supplied by the container for the active session. */
+    @Volatile
+    private var manifestActivities: List<String> = emptyList()
+
+    @Volatile
+    private var manifestLaunchActivity: String? = null
+
+    @Volatile
+    private var activityAliveCheck: ((String) -> Boolean)? = null
+
+    @Volatile
+    internal var lastNativeStartLaunched: String? = null
+        private set
+
+    @Volatile
+    internal var lastNativeStartFlags: Int = 0
+        private set
+
+    private const val NATIVE_START_RELAUNCH_FLAGS =
+        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+
+    /** Binds manifest activity metadata and a live-stack predicate for [drmNativeStart]. */
+    fun bindLaunchContext(
+        declaredActivities: List<String>,
+        launchActivity: String?,
+        isActivityAlive: ((String) -> Boolean)? = null,
+    ) {
+        manifestActivities = declaredActivities
+        manifestLaunchActivity = launchActivity
+        activityAliveCheck = isActivityAlive
+    }
+
+    /** Clears container launch context when the guest session is destroyed. */
+    fun clearLaunchContext() {
+        manifestActivities = emptyList()
+        manifestLaunchActivity = null
+        activityAliveCheck = null
+    }
+
+    internal fun normalizeActivityName(packageName: String, name: String): String =
+        when {
+            name.isBlank() -> name
+            name.startsWith('.') -> "$packageName$name"
+            '.' !in name -> "$packageName.$name"
+            else -> name
+        }
+
+    /**
+     * Resolves which activity [drmNativeStart] should hand over to from the
+     * guest manifest: `<package>.GL2JNIActivity` if declared, otherwise the
+     * manifest's `MAIN`/`LAUNCHER` activity when distinct from the installer.
+     */
+    internal fun resolveNativeStartTarget(
+        packageName: String,
+        declaredActivities: Collection<String>,
+        launchActivity: String?,
+        installerClassName: String? = null,
+    ): String? {
+        if (packageName.isBlank()) {
+            return null
+        }
+        val gl2 = "$packageName.GL2JNIActivity"
+        val normalizedDeclared = declaredActivities.map { normalizeActivityName(packageName, it) }
+        if (gl2 in normalizedDeclared) {
+            return gl2
+        }
+        val normalizedLaunch = launchActivity?.let { normalizeActivityName(packageName, it) }
+        if (!normalizedLaunch.isNullOrBlank() && normalizedLaunch != installerClassName) {
+            return normalizedLaunch
+        }
+        return null
+    }
+
     /** Resets all per-launch state so a relaunch or test starts clean. */
     internal fun resetForLaunch() {
         drmStubbedLogged = false
@@ -48,6 +125,9 @@ object GuestLicense {
         installerBypassFired = false
         updateCheckSkipped = false
         lastLicenseCallback = null
+        lastNativeStartLaunched = null
+        lastNativeStartFlags = 0
+        clearLaunchContext()
     }
 
     /** Reads the switch for [packageName] and makes it this process's answer. */
@@ -293,18 +373,50 @@ object GuestLicense {
         }
         runCatching {
             val pkg = type.getMethod("getPackageName").invoke(installer) as String
-            val intents = Class.forName("android.content.Intent", false, type.classLoader)
-            val intent = intents.getConstructor().newInstance()
-            intents.getMethod(
-                "setClassName",
-                String::class.java,
-                String::class.java,
-            ).invoke(intent, pkg, "$pkg.GL2JNIActivity")
-            type.getMethod("startActivity", intents).invoke(installer, intent)
-            ArmbatLog.i(
-                "Armbat",
-                "offlineLicenseCompat: native start relaunched $pkg.GL2JNIActivity",
+            val declared = manifestActivities.ifEmpty {
+                runCatching {
+                    val pm = type.getMethod("getPackageManager").invoke(installer) as? PackageManager
+                    @Suppress("DEPRECATION")
+                    pm?.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES)
+                        ?.activities
+                        ?.mapNotNull { it.name }
+                        .orEmpty()
+                }.getOrDefault(emptyList())
+            }
+            val target = resolveNativeStartTarget(
+                packageName = pkg,
+                declaredActivities = declared,
+                launchActivity = manifestLaunchActivity,
+                installerClassName = type.name,
             )
+            if (target == null) {
+                ArmbatLog.w(
+                    "Armbat",
+                    "offlineLicenseCompat: native start could not resolve target activity for $pkg",
+                )
+            } else if (activityAliveCheck?.invoke(target) == true) {
+                ArmbatLog.i(
+                    "Armbat",
+                    "offlineLicenseCompat: native start target $target already alive on stack; finishing installer",
+                )
+            } else {
+                val intents = Class.forName("android.content.Intent", false, type.classLoader)
+                val intent = intents.getConstructor().newInstance()
+                intents.getMethod(
+                    "setClassName",
+                    String::class.java,
+                    String::class.java,
+                ).invoke(intent, pkg, target)
+                intents.getMethod("addFlags", Int::class.javaPrimitiveType)
+                    .invoke(intent, NATIVE_START_RELAUNCH_FLAGS)
+                lastNativeStartLaunched = target
+                lastNativeStartFlags = NATIVE_START_RELAUNCH_FLAGS
+                type.getMethod("startActivity", intents).invoke(installer, intent)
+                ArmbatLog.i(
+                    "Armbat",
+                    "offlineLicenseCompat: native start launched $target",
+                )
+            }
         }.onFailure {
             ArmbatLog.w("Armbat", "offlineLicenseCompat: native start relaunch failed", it)
         }
