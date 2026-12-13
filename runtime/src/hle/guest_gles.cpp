@@ -473,10 +473,12 @@ std::size_t PixelSize(unsigned format, unsigned type) {
             components = 2;
             break;
         case 0x1907:  // GL_RGB
+        case 0x8c40:  // GL_SRGB_EXT
         case 0x8d98:  // GL_RGB_INTEGER
             components = 3;
             break;
         case 0x1908:  // GL_RGBA
+        case 0x8c42:  // GL_SRGB_ALPHA_EXT
         case 0x8d99:  // GL_RGBA_INTEGER
         case 0x80e1:  // GL_BGRA_EXT (see BgraToRgba)
             components = 4;
@@ -672,8 +674,9 @@ constexpr unsigned kEtc1Format = 0x8d64;  // GL_ETC1_RGB8_OES
 
 // One cap for the count, for the guest buffer sizing and for the append below.
 // The three used to read different limits, so a driver listing a full table
-// could be told "65 formats" while the list it then filled held 64.
-constexpr int kMaxCompressedFormats = 64;
+// could be told "65 formats" while the list it then filled held 64. Raised to
+// 96 so container-emulated ETC1/S3TC/PVRTC entries never crowd out driver ETC2.
+constexpr int kMaxCompressedFormats = 96;
 
 // Above this the driver's list is not read at all: the temporary buffer would be
 // sized from a number no real driver produces, and a wrong number would have the
@@ -758,24 +761,44 @@ std::vector<int> DriverCompressedFormats(PendingGlError& pending, int raw) {
 // cannot disagree -- a guest that cross-checked them used to find the extension
 // present and the format missing whenever the driver's own table was full.
 std::vector<int> AdvertisedCompressedFormats(PendingGlError& pending) {
+    static constexpr unsigned kSoftwareCompressedFormats[] = {
+        kEtc1Format,
+        0x8c00,  // GL_COMPRESSED_RGB_PVRTC_4BPPV1_IMG
+        0x8c01,  // GL_COMPRESSED_RGB_PVRTC_2BPPV1_IMG
+        0x8c02,  // GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG
+        0x8c03,  // GL_COMPRESSED_RGBA_PVRTC_2BPPV1_IMG
+        0x83f0,  // GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+        0x83f1,  // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+        0x83f2,  // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+        0x83f3,  // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+    };
     std::vector<int> out;
     out.reserve(kMaxCompressedFormats);
-    out.push_back(static_cast<int>(kEtc1Format));
+    const auto push_unique = [&out](int format) {
+        for (const int existing : out) {
+            if (existing == format) {
+                return;
+            }
+        }
+        if (static_cast<int>(out.size()) < kMaxCompressedFormats) {
+            out.push_back(format);
+        }
+    };
+    for (const unsigned format : kSoftwareCompressedFormats) {
+        push_unique(static_cast<int>(format));
+    }
     const int raw = DriverCompressedFormatCountRaw(pending);
     if (raw > 0 && raw <= kMaxDriverFormats) {
         for (const int format : DriverCompressedFormats(pending, raw)) {
-            if (static_cast<unsigned>(format) == kEtc1Format) {
-                continue;
-            }
+            push_unique(format);
             if (static_cast<int>(out.size()) >= kMaxCompressedFormats) {
                 break;
             }
-            out.push_back(format);
         }
     }
     // A driver that claims more entries than the bounded buffer above can hold
-    // is not queried at all: the guest then sees only the format this container
-    // decodes itself, which is honest and cannot overrun anything.
+    // is not queried at all: the guest then sees only the formats this
+    // container decodes itself, which is honest and cannot overrun anything.
     return out;
 }
 
@@ -1158,6 +1181,7 @@ std::size_t AttributeElementSize(unsigned int type) {
         case 0x1402:  // GL_SHORT
         case 0x1403:  // GL_UNSIGNED_SHORT
         case 0x140b:  // GL_HALF_FLOAT
+        case 0x8d61:  // GL_HALF_FLOAT_OES
             return 2;
         case 0x1404:  // GL_INT
         case 0x1405:  // GL_UNSIGNED_INT
@@ -1684,9 +1708,19 @@ constexpr SafeExtension kSafeExtensions[] = {
     {"GL_OES_stencil8", 3, 0},
     {"GL_OES_stencil4", 0, 0},
     {"GL_EXT_texture_format_BGRA8888", 0, 0},
+    {"GL_EXT_color_buffer_half_float", 0, 0},
+    {"GL_EXT_color_buffer_float", 0, 0},
+    {"GL_OES_texture_half_float", 0, 0},
+    {"GL_OES_texture_half_float_linear", 0, 0},
+    {"GL_OES_texture_float", 0, 0},
+    {"GL_OES_texture_float_linear", 0, 0},
+    {"GL_EXT_sRGB", 0, 0},
+    {"GL_OES_depth_texture", 0, 0},
+    {"GL_OES_vertex_half_float", 0, 0},
+    {"GL_EXT_shader_texture_lod", 0, 0},
     // Compressed formats are advertised only when the driver lists them, with
-    // one exception: ETC1 is decoded by the container itself (DecodeEtc1), so
-    // the claim holds on any GPU. Hiding the compressed names made an engine
+    // the exception of formats the container decodes in software across all
+    // GPUs (ETC1, S3TC, PVRTC1). Hiding the compressed names made an engine
     // that picks its page by capability skip every compressed page without a GL
     // call and without an error.
     {"GL_OES_compressed_ETC1_RGB8_texture", 0, 0},
@@ -1696,18 +1730,31 @@ constexpr SafeExtension kSafeExtensions[] = {
     {"GL_EXT_texture_compression_s3tc", 0, 0},
 };
 
-// ETC1 (GL_ETC1_RGB8_OES). The container decodes it instead of forwarding it,
-// which is what makes the advertised name true on a driver that has no ETC1 of
-// its own: old games ship ETC1 pages and a newer GPU need not accept them.
+// ETC1 (GL_ETC1_RGB8_OES), S3TC, and PVRTC1. The container decodes these in
+// software instead of forwarding them unsupported to drivers, which makes the
+// advertised extension names hold across GPUs and GLES 1.x/2.0/3.0 contexts.
 constexpr unsigned kEtc1Rgb8Oes = 0x8d64;
+constexpr unsigned kPvrtcRgb4Bpp = 0x8c00;   // GL_COMPRESSED_RGB_PVRTC_4BPPV1_IMG
+constexpr unsigned kPvrtcRgb2Bpp = 0x8c01;   // GL_COMPRESSED_RGB_PVRTC_2BPPV1_IMG
+constexpr unsigned kPvrtcRgba4Bpp = 0x8c02;  // GL_COMPRESSED_RGBA_PVRTC_4BPPV1_IMG
+constexpr unsigned kPvrtcRgba2Bpp = 0x8c03;  // GL_COMPRESSED_RGBA_PVRTC_2BPPV1_IMG
 constexpr unsigned kS3tcRgbDxt1Ext = 0x83f0;   // GL_COMPRESSED_RGB_S3TC_DXT1_EXT
 constexpr unsigned kS3tcRgbaDxt1Ext = 0x83f1;  // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
 constexpr unsigned kS3tcRgbaDxt3Ext = 0x83f2;  // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
 constexpr unsigned kS3tcRgbaDxt5Ext = 0x83f3;  // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
 
+bool IsPvrtcFormat(unsigned format) {
+    return format == kPvrtcRgb4Bpp || format == kPvrtcRgb2Bpp ||
+           format == kPvrtcRgba4Bpp || format == kPvrtcRgba2Bpp;
+}
+
 bool IsSoftwareDecodedCompressedFormat(unsigned format) {
     switch (format) {
         case kEtc1Rgb8Oes:
+        case kPvrtcRgb4Bpp:
+        case kPvrtcRgb2Bpp:
+        case kPvrtcRgba4Bpp:
+        case kPvrtcRgba2Bpp:
         case kS3tcRgbDxt1Ext:
         case kS3tcRgbaDxt1Ext:
         case kS3tcRgbaDxt3Ext:
@@ -2043,6 +2090,234 @@ std::vector<unsigned char> DecodeS3tc(unsigned format, const void* data, std::si
     return out;
 }
 
+std::uint32_t LoadLe32(const unsigned char* src) {
+    return static_cast<std::uint32_t>(src[0]) |
+           (static_cast<std::uint32_t>(src[1]) << 8) |
+           (static_cast<std::uint32_t>(src[2]) << 16) |
+           (static_cast<std::uint32_t>(src[3]) << 24);
+}
+
+std::size_t TwiddlePvrtcIndex(int x, int y, int width_blocks, int height_blocks) {
+    const unsigned min_dim = static_cast<unsigned>(std::min(width_blocks, height_blocks));
+    unsigned ux = static_cast<unsigned>(x);
+    unsigned uy = static_cast<unsigned>(y);
+    std::size_t twiddled = 0;
+    unsigned src_bit = 1;
+    unsigned dst_shift = 0;
+    while (src_bit < min_dim) {
+        if ((uy & src_bit) != 0) {
+            twiddled |= std::size_t{1} << dst_shift;
+        }
+        ++dst_shift;
+        if ((ux & src_bit) != 0) {
+            twiddled |= std::size_t{1} << dst_shift;
+        }
+        ++dst_shift;
+        src_bit <<= 1;
+    }
+    const unsigned max_val = (width_blocks < height_blocks) ? uy : ux;
+    twiddled |= static_cast<std::size_t>(max_val & ~(min_dim - 1u)) << (dst_shift / 2);
+    return twiddled;
+}
+
+struct PvrtcColor {
+    int r;
+    int g;
+    int b;
+    int a;
+};
+
+PvrtcColor UnpackPvrtcColorA(std::uint32_t col) {
+    const std::uint32_t raw = (col >> 1) & 0x7fffu;
+    if ((raw & 0x4000u) != 0) {
+        const int r5 = static_cast<int>((raw >> 9) & 0x1fu);
+        const int g5 = static_cast<int>((raw >> 4) & 0x1fu);
+        const int b4 = static_cast<int>(raw & 0x0fu);
+        return {(r5 << 3) | (r5 >> 2), (g5 << 3) | (g5 >> 2), (b4 << 4) | b4, 255};
+    }
+    const int a3 = static_cast<int>((raw >> 11) & 0x7u);
+    const int r4 = static_cast<int>((raw >> 7) & 0xfu);
+    const int g4 = static_cast<int>((raw >> 3) & 0xfu);
+    const int b3 = static_cast<int>(raw & 0x7u);
+    return {(r4 << 4) | r4, (g4 << 4) | g4, (b3 << 5) | (b3 << 2) | (b3 >> 1),
+            (a3 << 5) | (a3 << 2) | (a3 >> 1)};
+}
+
+PvrtcColor UnpackPvrtcColorB(std::uint32_t col) {
+    const std::uint32_t raw = (col >> 16) & 0xffffu;
+    if ((raw & 0x8000u) != 0) {
+        const int r5 = static_cast<int>((raw >> 10) & 0x1fu);
+        const int g5 = static_cast<int>((raw >> 5) & 0x1fu);
+        const int b5 = static_cast<int>(raw & 0x1fu);
+        return {(r5 << 3) | (r5 >> 2), (g5 << 3) | (g5 >> 2), (b5 << 3) | (b5 >> 2), 255};
+    }
+    const int a3 = static_cast<int>((raw >> 12) & 0x7u);
+    const int r4 = static_cast<int>((raw >> 8) & 0xfu);
+    const int g4 = static_cast<int>((raw >> 4) & 0xfu);
+    const int b4 = static_cast<int>(raw & 0xfu);
+    return {(r4 << 4) | r4, (g4 << 4) | g4, (b4 << 4) | b4,
+            (a3 << 5) | (a3 << 2) | (a3 >> 1)};
+}
+
+int PvrtcDirectWeight(std::uint32_t mod, std::uint32_t col, int lx, int ly, bool is_2bpp,
+                      bool* punchthrough) {
+    static constexpr int kWeights[2][4] = {
+        {0, 3, 5, 8},
+        {0, 4, 4, 8},
+    };
+    const std::uint32_t mode = col & 1u;
+    if (!is_2bpp) {
+        const int idx = static_cast<int>((mod >> (2 * (ly * 4 + lx))) & 3u);
+        if (mode != 0 && idx == 2) {
+            *punchthrough = true;
+        }
+        return kWeights[mode][idx];
+    }
+    if (mode == 0) {
+        return ((mod >> (ly * 8 + lx)) & 1u) != 0 ? 8 : 0;
+    }
+    if (((lx ^ ly) & 1) == 0) {
+        const int idx = static_cast<int>((mod >> (2 * (ly * 4 + (lx >> 1)))) & 3u);
+        return kWeights[0][idx];
+    }
+    return -1;
+}
+
+// Decodes PowerVR PVRTC1 (2bpp/4bpp, RGB/RGBA) into tightly packed RGBA8888 so
+// titles using .pvr assets render hardware-equivalent mipmaps on Adreno/Mali.
+std::vector<unsigned char> DecodePvrtc(unsigned format, const void* data, std::size_t size,
+                                       int width, int height) {
+    std::vector<unsigned char> out;
+    if (data == nullptr || width <= 0 || height <= 0) {
+        return out;
+    }
+    const int limit = Etc1MaxDimension();
+    if (width > limit || height > limit) {
+        static std::atomic<bool> reported{false};
+        if (!reported.exchange(true)) {
+            ARMBAT_LOG_WARN("Armbat",
+                            "gles: PVRTC %dx%d refused, this container decodes up to %d",
+                            width, height, limit);
+        }
+        return out;
+    }
+    const bool is_2bpp = (format == kPvrtcRgb2Bpp || format == kPvrtcRgba2Bpp);
+    const bool has_alpha = (format == kPvrtcRgba4Bpp || format == kPvrtcRgba2Bpp);
+    const int block_w = is_2bpp ? 8 : 4;
+    const int block_h = 4;
+    const int words_x = std::max(2, (width + block_w - 1) / block_w);
+    const int words_y = std::max(2, (height + block_h - 1) / block_h);
+    const bool pot_grid =
+        (words_x & (words_x - 1)) == 0 && (words_y & (words_y - 1)) == 0;
+    const std::size_t total_words =
+        static_cast<std::size_t>(words_x) * static_cast<std::size_t>(words_y);
+    if (!pot_grid || total_words > SIZE_MAX / 8 || size < total_words * 8) {
+        return out;
+    }
+
+    struct BlockData {
+        std::uint32_t mod;
+        std::uint32_t col;
+        PvrtcColor a;
+        PvrtcColor b;
+    };
+    const auto* bytes = static_cast<const unsigned char*>(data);
+    std::vector<BlockData> blocks(total_words);
+    for (int by = 0; by < words_y; ++by) {
+        for (int bx = 0; bx < words_x; ++bx) {
+            const std::size_t src_idx = TwiddlePvrtcIndex(bx, by, words_x, words_y);
+            const unsigned char* src = bytes + src_idx * 8;
+            const std::uint32_t mod = LoadLe32(src);
+            const std::uint32_t col = LoadLe32(src + 4);
+            blocks[static_cast<std::size_t>(by) * words_x + bx] = {
+                mod,
+                col,
+                UnpackPvrtcColorA(col),
+                UnpackPvrtcColorB(col),
+            };
+        }
+    }
+
+    const int wrap_w = words_x * block_w;
+    const int wrap_h = words_y * block_h;
+    const auto sample_even_weight = [&](int px, int py) {
+        const int wx = (px + wrap_w) % wrap_w;
+        const int wy = (py + wrap_h) % wrap_h;
+        const BlockData& blk =
+            blocks[static_cast<std::size_t>(wy / block_h) * words_x + (wx / block_w)];
+        bool ignored = false;
+        const int w = PvrtcDirectWeight(blk.mod, blk.col, wx % block_w, wy % block_h, is_2bpp,
+                                        &ignored);
+        return w >= 0 ? w : 0;
+    };
+
+    out.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 255);
+    const int half_w = block_w / 2;
+    const int half_h = block_h / 2;
+    const int area = block_w * block_h;
+    for (int y = 0; y < height; ++y) {
+        const int by_cur = y / block_h;
+        const int ly = y % block_h;
+        const int by0 = (ly < half_h) ? ((by_cur + words_y - 1) % words_y) : by_cur;
+        const int by1 = (by0 + 1) % words_y;
+        const int fy = (ly - half_h + block_h) % block_h;
+        const int iy = block_h - fy;
+        for (int x = 0; x < width; ++x) {
+            const int bx_cur = x / block_w;
+            const int lx = x % block_w;
+            const int bx0 = (lx < half_w) ? ((bx_cur + words_x - 1) % words_x) : bx_cur;
+            const int bx1 = (bx0 + 1) % words_x;
+            const int fx = (lx - half_w + block_w) % block_w;
+            const int ix = block_w - fx;
+
+            const BlockData& b00 = blocks[static_cast<std::size_t>(by0) * words_x + bx0];
+            const BlockData& b10 = blocks[static_cast<std::size_t>(by0) * words_x + bx1];
+            const BlockData& b01 = blocks[static_cast<std::size_t>(by1) * words_x + bx0];
+            const BlockData& b11 = blocks[static_cast<std::size_t>(by1) * words_x + bx1];
+
+            const int w00 = ix * iy;
+            const int w10 = fx * iy;
+            const int w01 = ix * fy;
+            const int w11 = fx * fy;
+
+            const auto interp = [&](auto pick) {
+                return (pick(b00) * w00 + pick(b10) * w10 + pick(b01) * w01 + pick(b11) * w11) /
+                       area;
+            };
+            const int ar = interp([](const BlockData& b) { return b.a.r; });
+            const int ag = interp([](const BlockData& b) { return b.a.g; });
+            const int ab = interp([](const BlockData& b) { return b.a.b; });
+            const int aa = interp([](const BlockData& b) { return b.a.a; });
+            const int br = interp([](const BlockData& b) { return b.b.r; });
+            const int bg = interp([](const BlockData& b) { return b.b.g; });
+            const int bb = interp([](const BlockData& b) { return b.b.b; });
+            const int ba = interp([](const BlockData& b) { return b.b.a; });
+
+            const BlockData& cur = blocks[static_cast<std::size_t>(by_cur) * words_x + bx_cur];
+            bool punchthrough = false;
+            int weight = PvrtcDirectWeight(cur.mod, cur.col, lx, ly, is_2bpp, &punchthrough);
+            if (weight < 0) {
+                weight = (sample_even_weight(x - 1, y) + sample_even_weight(x + 1, y) +
+                          sample_even_weight(x, y - 1) + sample_even_weight(x, y + 1) + 2) /
+                         4;
+            }
+
+            const std::size_t dst =
+                (static_cast<std::size_t>(y) * width + static_cast<std::size_t>(x)) * 4;
+            out[dst + 0] = static_cast<unsigned char>((ar * (8 - weight) + br * weight) / 8);
+            out[dst + 1] = static_cast<unsigned char>((ag * (8 - weight) + bg * weight) / 8);
+            out[dst + 2] = static_cast<unsigned char>((ab * (8 - weight) + bb * weight) / 8);
+            out[dst + 3] = !has_alpha
+                               ? 255
+                               : (punchthrough
+                                      ? 0
+                                      : static_cast<unsigned char>(
+                                            (aa * (8 - weight) + ba * weight) / 8));
+        }
+    }
+    return out;
+}
+
 // The driver's extension list, read the way the current context allows. An ES 3
 // context keeps glGetString(GL_EXTENSIONS) valid; glGetStringi is an additional
 // indexed way to enumerate the same list, so on ES 3 the indexed path is tried
@@ -2145,23 +2420,23 @@ std::vector<std::string> AdvertisedExtensions() {
         }
         out.emplace_back(entry.name);
     }
-    // ETC1 is decoded by the container itself, so it does not depend on the
-    // driver at all. An engine that cannot see it picks no compressed page and
-    // waits for artwork nobody will upload -- silently, with healthy counters.
-    bool has_etc1 = false;
-    for (const std::string& name : out) {
-        if (name == "GL_OES_compressed_ETC1_RGB8_texture") {
-            has_etc1 = true;
-            break;
+    static constexpr const char* kAlwaysAdvertisedExtensions[] = {
+        "GL_OES_compressed_ETC1_RGB8_texture",
+        "GL_IMG_texture_compression_pvrtc",
+        "GL_EXT_texture_compression_s3tc",
+        "GL_EXT_texture_compression_dxt1",
+    };
+    for (const char* required : kAlwaysAdvertisedExtensions) {
+        bool present = false;
+        for (const std::string& name : out) {
+            if (name == required) {
+                present = true;
+                break;
+            }
         }
-    }
-    if (!has_etc1) {
-        // The extended path serves ETC1 in software on any driver, and the list
-        // above always carries the matching format, so the claim is true here.
-        // Forced only when the compressed-format list can carry the format too:
-        // a guest that cross-checks the two answers must not find the extension
-        // without a matching entry, which is the same silent skip again.
-        out.emplace_back("GL_OES_compressed_ETC1_RGB8_texture");
+        if (!present) {
+            out.emplace_back(required);
+        }
     }
     {
         const std::lock_guard lock(cache_mutex);
@@ -2367,6 +2642,9 @@ std::vector<unsigned char> DecodeCompressedTexture(unsigned int format, const vo
                                                    std::size_t size, int width, int height) {
     if (format == kEtc1Rgb8Oes) {
         return DecodeEtc1(data, size, width, height);
+    }
+    if (IsPvrtcFormat(format)) {
+        return DecodePvrtc(format, data, size, width, height);
     }
     if (format == kS3tcRgbDxt1Ext || format == kS3tcRgbaDxt1Ext ||
         format == kS3tcRgbaDxt3Ext || format == kS3tcRgbaDxt5Ext) {
@@ -6275,7 +6553,14 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             }
             const int width = static_cast<int>(call.Arg(3));
             const int height = static_cast<int>(call.Arg(4));
-            if (format != kEtc1Rgb8Oes) {
+            if (IsPvrtcFormat(format)) {
+                static std::atomic<bool> logged_pvrtc{false};
+                if (!logged_pvrtc.exchange(true)) {
+                    ARMBAT_LOG_INFO("Armbat",
+                                    "gles: software-decoding PVRTC format=0x%x %dx%d (es%d)",
+                                    format, width, height, context_version);
+                }
+            } else if (format != kEtc1Rgb8Oes) {
                 static std::atomic<bool> logged_s3tc{false};
                 if (!logged_s3tc.exchange(true)) {
                     ARMBAT_LOG_INFO("Armbat",

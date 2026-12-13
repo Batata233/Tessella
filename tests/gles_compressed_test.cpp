@@ -18,6 +18,10 @@
 namespace {
 
 constexpr unsigned int kEtc1Rgb8Oes = 0x8d64;
+constexpr unsigned int kPvrtcRgb4Bpp = 0x8c00;
+constexpr unsigned int kPvrtcRgb2Bpp = 0x8c01;
+constexpr unsigned int kPvrtcRgba4Bpp = 0x8c02;
+constexpr unsigned int kPvrtcRgba2Bpp = 0x8c03;
 constexpr unsigned int kDxt1Rgb = 0x83f0;
 constexpr unsigned int kDxt1Rgba = 0x83f1;
 constexpr unsigned int kDxt3Rgba = 0x83f2;
@@ -47,6 +51,40 @@ void WriteLe32(unsigned char* dst, std::uint32_t v) {
     dst[1] = static_cast<unsigned char>((v >> 8) & 0xffu);
     dst[2] = static_cast<unsigned char>((v >> 16) & 0xffu);
     dst[3] = static_cast<unsigned char>((v >> 24) & 0xffu);
+}
+
+std::uint32_t PackPvrtcOpaqueA(unsigned r5, unsigned g5, unsigned b4) {
+    return 0x4000u | ((r5 & 0x1fu) << 9) | ((g5 & 0x1fu) << 4) | (b4 & 0x0fu);
+}
+
+std::uint32_t PackPvrtcTranslucentA(unsigned a3, unsigned r4, unsigned g4, unsigned b3) {
+    return ((a3 & 0x7u) << 11) | ((r4 & 0xfu) << 7) | ((g4 & 0xfu) << 3) | (b3 & 0x7u);
+}
+
+std::uint32_t PackPvrtcOpaqueB(unsigned r5, unsigned g5, unsigned b5) {
+    return 0x8000u | ((r5 & 0x1fu) << 10) | ((g5 & 0x1fu) << 5) | (b5 & 0x1fu);
+}
+
+std::uint32_t PackPvrtcColWord(unsigned mode, std::uint32_t colorA15, std::uint32_t colorB16) {
+    return (mode & 1u) | ((colorA15 & 0x7fffu) << 1) | ((colorB16 & 0xffffu) << 16);
+}
+
+std::size_t PvrtcMortonIndex(int x, int y, int wx, int wy) {
+    const unsigned min_dim = static_cast<unsigned>(std::min(wx, wy));
+    unsigned ux = static_cast<unsigned>(x);
+    unsigned uy = static_cast<unsigned>(y);
+    std::size_t out = 0;
+    unsigned src = 1;
+    unsigned shift = 0;
+    while (src < min_dim) {
+        if ((uy & src) != 0) out |= std::size_t{1} << shift;
+        ++shift;
+        if ((ux & src) != 0) out |= std::size_t{1} << shift;
+        ++shift;
+        src <<= 1;
+    }
+    const unsigned extra = (wx < wy) ? uy : ux;
+    return out | (static_cast<std::size_t>(extra & ~(min_dim - 1u)) << (shift / 2));
 }
 
 void TestS3tcAndEtc1Decoders() {
@@ -170,6 +208,114 @@ void TestS3tcAndEtc1Decoders() {
           "ETC1 basic decode sanity");
 }
 
+void TestPvrtcDecoders() {
+    printf("unit: DecodeCompressedTexture (PVRTC1)\n");
+
+    // 1. 4bpp RGB (0x8c00), 8x8 (2x2 blocks = 32 bytes), mode=0:
+    // uniform red ColorA=(31,0,0), green ColorB=(0,31,0), mod row 0 pixels 0..3 -> 0,1,2,3 (0xE4).
+    std::array<unsigned char, 32> pvrtc4_rgb{};
+    const std::uint32_t col_rg_mode0 =
+        PackPvrtcColWord(0, PackPvrtcOpaqueA(31, 0, 0), PackPvrtcOpaqueB(0, 31, 0));
+    for (int i = 0; i < 4; ++i) {
+        WriteLe32(pvrtc4_rgb.data() + i * 8, i == 0 ? 0x000000E4u : 0u);
+        WriteLe32(pvrtc4_rgb.data() + i * 8 + 4, col_rg_mode0);
+    }
+    auto p4_rgb =
+        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 8, 8);
+    Check(p4_rgb.size() == 8 * 8 * 4 &&
+              PixelEquals(&p4_rgb[0], 255, 0, 0, 255) &&
+              PixelEquals(&p4_rgb[4], 159, 95, 0, 255) &&
+              PixelEquals(&p4_rgb[8], 95, 159, 0, 255) &&
+              PixelEquals(&p4_rgb[12], 0, 255, 0, 255),
+          "PVRTC1 4bpp RGB (0x8c00) 4-step modulation weights {0,3,5,8}");
+
+    // 2. 4bpp RGBA (0x8c02), 8x8, translucent ColorA (a3=3 -> 109, r4=15 -> 255, g4=0, b3=0)
+    // and opaque cyan ColorB (0, 31, 31), mode=1 punchthrough at pixel (2, 0) (idx=2).
+    std::array<unsigned char, 32> pvrtc4_rgba{};
+    const std::uint32_t col_rgba_mode1 =
+        PackPvrtcColWord(1, PackPvrtcTranslucentA(3, 15, 0, 0), PackPvrtcOpaqueB(0, 31, 31));
+    for (int i = 0; i < 4; ++i) {
+        WriteLe32(pvrtc4_rgba.data() + i * 8, i == 0 ? 0x000000E4u : 0u);
+        WriteLe32(pvrtc4_rgba.data() + i * 8 + 4, col_rgba_mode1);
+    }
+    auto p4_rgba = armbat::DecodeCompressedTexture(kPvrtcRgba4Bpp, pvrtc4_rgba.data(),
+                                                   pvrtc4_rgba.size(), 8, 8);
+    Check(p4_rgba.size() == 8 * 8 * 4 &&
+              PixelEquals(&p4_rgba[0], 255, 0, 0, 109) &&
+              PixelEquals(&p4_rgba[4], 127, 127, 127, 182) &&
+              PixelEquals(&p4_rgba[8], 127, 127, 127, 0) &&
+              PixelEquals(&p4_rgba[12], 0, 255, 255, 255),
+          "PVRTC1 4bpp RGBA (0x8c02) translucent blend and mode=1 punchthrough alpha");
+
+    // 3. 2bpp RGB (0x8c01), 16x8 (2x2 blocks = 32 bytes), mode=0 (1bpp).
+    std::array<unsigned char, 32> pvrtc2_mode0{};
+    const std::uint32_t col_bw_mode0 =
+        PackPvrtcColWord(0, PackPvrtcOpaqueA(0, 0, 0), PackPvrtcOpaqueB(31, 31, 31));
+    for (int i = 0; i < 4; ++i) {
+        WriteLe32(pvrtc2_mode0.data() + i * 8, i == 0 ? 0x00000002u : 0u);
+        WriteLe32(pvrtc2_mode0.data() + i * 8 + 4, col_bw_mode0);
+    }
+    auto p2_m0 = armbat::DecodeCompressedTexture(kPvrtcRgb2Bpp, pvrtc2_mode0.data(),
+                                                 pvrtc2_mode0.size(), 16, 8);
+    Check(p2_m0.size() == 16 * 8 * 4 &&
+              PixelEquals(&p2_m0[0], 0, 0, 0, 255) &&
+              PixelEquals(&p2_m0[4], 255, 255, 255, 255),
+          "PVRTC1 2bpp RGB (0x8c01) mode=0 1bpp selection");
+
+    // 4. 2bpp RGBA (0x8c03), 16x8, mode=1 checkerboard: even pixel (0,0)=idx 3 (weight 8 -> white),
+    // neighbors=idx 0 (weight 0 -> transparent black) -> odd pixel (1,0) averages (8+0+0+0+2)/4=2.
+    std::array<unsigned char, 32> pvrtc2_m1{};
+    const std::uint32_t col_tc_mode1 =
+        PackPvrtcColWord(1, PackPvrtcTranslucentA(0, 0, 0, 0), PackPvrtcOpaqueB(31, 31, 31));
+    for (int i = 0; i < 4; ++i) {
+        WriteLe32(pvrtc2_m1.data() + i * 8, i == 0 ? 0x00000003u : 0u);
+        WriteLe32(pvrtc2_m1.data() + i * 8 + 4, col_tc_mode1);
+    }
+    auto p2_m1 =
+        armbat::DecodeCompressedTexture(kPvrtcRgba2Bpp, pvrtc2_m1.data(), pvrtc2_m1.size(), 16, 8);
+    Check(p2_m1.size() == 16 * 8 * 4 &&
+              PixelEquals(&p2_m1[0], 255, 255, 255, 255) &&
+              PixelEquals(&p2_m1[4], 63, 63, 63, 63),
+          "PVRTC1 2bpp RGBA (0x8c03) mode=1 checkerboard neighbor interpolation");
+
+    // 5. Non-square 32x8 2bpp (4x2 blocks = 64 bytes) exercises excess X Morton bits:
+    // give block (2,0) pure green and block (3,0) pure blue; sample centers x=20 and x=28.
+    std::array<unsigned char, 64> nonsquare{};
+    const std::uint32_t col_green =
+        PackPvrtcColWord(0, PackPvrtcOpaqueA(0, 31, 0), PackPvrtcOpaqueB(0, 31, 0));
+    const std::uint32_t col_blue =
+        PackPvrtcColWord(0, PackPvrtcOpaqueA(0, 0, 15), PackPvrtcOpaqueB(0, 0, 31));
+    const std::uint32_t col_red =
+        PackPvrtcColWord(0, PackPvrtcOpaqueA(31, 0, 0), PackPvrtcOpaqueB(31, 0, 0));
+    for (int by = 0; by < 2; ++by) {
+        for (int bx = 0; bx < 4; ++bx) {
+            const std::size_t idx = PvrtcMortonIndex(bx, by, 4, 2);
+            const std::uint32_t c = (bx == 2) ? col_green : (bx == 3 ? col_blue : col_red);
+            WriteLe32(nonsquare.data() + idx * 8, 0u);
+            WriteLe32(nonsquare.data() + idx * 8 + 4, c);
+        }
+    }
+    auto p_ns =
+        armbat::DecodeCompressedTexture(kPvrtcRgb2Bpp, nonsquare.data(), nonsquare.size(), 32, 8);
+    const std::size_t row2 = 2u * 32u * 4u;
+    Check(p_ns.size() == 32 * 8 * 4 &&
+              PixelEquals(&p_ns[row2 + 20u * 4u], 0, 255, 0, 255) &&
+              PixelEquals(&p_ns[row2 + 28u * 4u], 0, 0, 255, 255),
+          "PVRTC1 non-square 32x8 (4x2 blocks) Morton twiddling places blocks accurately");
+
+    // 6. Small mipmaps (1x1, 2x2, 4x4 with 32-byte floor) and truncated rejection.
+    auto mip1 =
+        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 1, 1);
+    auto mip2 =
+        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 2, 2);
+    auto mip4 =
+        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 4, 4);
+    auto bad_sz =
+        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), 31, 4, 4);
+    Check(mip1.size() == 4 && mip2.size() == 16 && mip4.size() == 64 && bad_sz.empty(),
+          "PVRTC1 small mipmaps (1x1/2x2/4x4, 32-byte floor) succeed and truncated fails cleanly");
+}
+
 void TestGles1HleUploadAndRender() {
     printf("device: GLES 1.1 HLE glCompressedTexImage2D + render\n");
 
@@ -240,10 +386,42 @@ void TestGles1HleUploadAndRender() {
     const std::uint32_t fn_enable = registry.Resolve("glEnable");
     const std::uint32_t fn_disable = registry.Resolve("glDisable");
     const std::uint32_t fn_is_enabled = registry.Resolve("glIsEnabled");
+    const std::uint32_t fn_get_string = registry.Resolve("glGetString");
+    const std::uint32_t fn_get_integerv = registry.Resolve("glGetIntegerv");
     Check(fn_compressed != 0 && fn_get_error != 0 && fn_pixel_store != 0 &&
               fn_tex_image != 0 && fn_tex_param_i != 0 && fn_enable != 0 &&
-              fn_disable != 0 && fn_is_enabled != 0,
-          "resolved GLES1 HLE stubs (compressed, pixelStore, texImage, texParam, enable)");
+              fn_disable != 0 && fn_is_enabled != 0 && fn_get_string != 0 &&
+              fn_get_integerv != 0,
+          "resolved GLES1 HLE stubs (compressed, pixelStore, texImage, texParam, enable, queries)");
+
+    // Verify HLE advertises GL_IMG_texture_compression_pvrtc & S3TC alongside formats 0x8c00..0x8c03.
+    const std::uint32_t ext_guest_addr = machine.CallFunction(fn_get_string, {GL_EXTENSIONS});
+    const char* ext_str = ext_guest_addr != 0
+                              ? reinterpret_cast<const char*>(arena.Ptr(ext_guest_addr))
+                              : "";
+    int fmt_count = 0;
+    machine.CallFunction(fn_get_integerv, {0x86a2u /* GL_NUM_COMPRESSED_TEXTURE_FORMATS */, kDataAddr + 512});
+    std::memcpy(&fmt_count, arena.Ptr(kDataAddr + 512), sizeof(int));
+    std::vector<int> fmt_list(fmt_count > 0 && fmt_count <= 96 ? fmt_count : 0, 0);
+    bool has_all_pvrtc_fmts = !fmt_list.empty();
+    if (!fmt_list.empty()) {
+        machine.CallFunction(fn_get_integerv, {0x86a3u /* GL_COMPRESSED_TEXTURE_FORMATS */, kDataAddr + 576});
+        std::memcpy(fmt_list.data(), arena.Ptr(kDataAddr + 576), fmt_list.size() * sizeof(int));
+        for (unsigned target_fmt : {kPvrtcRgb4Bpp, kPvrtcRgb2Bpp, kPvrtcRgba4Bpp, kPvrtcRgba2Bpp}) {
+            bool found = false;
+            for (int f : fmt_list) {
+                if (static_cast<unsigned>(f) == target_fmt) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) has_all_pvrtc_fmts = false;
+        }
+    }
+    Check(std::strstr(ext_str, "GL_IMG_texture_compression_pvrtc") != nullptr &&
+              std::strstr(ext_str, "GL_EXT_texture_compression_s3tc") != nullptr &&
+              has_all_pvrtc_fmts,
+          "GLES1 HLE advertises GL_IMG_texture_compression_pvrtc, S3TC, and 0x8c00..0x8c03");
 
     // Solid green 4x4 DXT1 RGB block (c0 = 0x07E0, c1 = 0x0000, all index 0).
     std::array<unsigned char, 8> solid_green_dxt1{};
@@ -362,6 +540,46 @@ void TestGles1HleUploadAndRender() {
               glGetError() == GL_NO_ERROR && px4[0] == 0 && px4[1] == 255 && px4[2] == 255,
           "GLES1 HLE glPixelStorei(UNPACK_ALIGNMENT, 1) + 3x2 RGB + ForceAnisotropy zero error");
 
+    // Verify GLES 1.1 HLE live PVRTC 4bpp RGB & 2bpp RGBA upload + sample.
+    std::array<unsigned char, 32> live_p4_yellow{};
+    const std::uint32_t col_yellow =
+        PackPvrtcColWord(0, PackPvrtcOpaqueA(31, 31, 0), PackPvrtcOpaqueB(31, 31, 0));
+    for (int i = 0; i < 4; ++i) {
+        WriteLe32(live_p4_yellow.data() + i * 8, 0u);
+        WriteLe32(live_p4_yellow.data() + i * 8 + 4, col_yellow);
+    }
+    std::memcpy(arena.Ptr(kDataAddr + 1024), live_p4_yellow.data(), live_p4_yellow.size());
+
+    std::array<unsigned char, 32> live_p2_cyan{};
+    const std::uint32_t col_cyan =
+        PackPvrtcColWord(0, PackPvrtcTranslucentA(7, 0, 15, 7), PackPvrtcOpaqueB(0, 31, 31));
+    for (int i = 0; i < 4; ++i) {
+        WriteLe32(live_p2_cyan.data() + i * 8, 0xffffffffu);
+        WriteLe32(live_p2_cyan.data() + i * 8 + 4, col_cyan);
+    }
+    std::memcpy(arena.Ptr(kDataAddr + 1088), live_p2_cyan.data(), live_p2_cyan.size());
+
+    GLuint pvrtc_tex[2] = {};
+    glGenTextures(2, pvrtc_tex);
+    glBindTexture(GL_TEXTURE_2D, pvrtc_tex[0]);
+    machine.CallFunction(fn_compressed,
+                         {GL_TEXTURE_2D, 0, kPvrtcRgb4Bpp, 8, 8, 0, 32, kDataAddr + 1024});
+    const std::uint32_t err_p4 = machine.CallFunction(fn_get_error, {});
+    unsigned char px_p4[4] = {};
+    draw_and_sample(pvrtc_tex[0], px_p4);
+
+    glBindTexture(GL_TEXTURE_2D, pvrtc_tex[1]);
+    machine.CallFunction(fn_compressed,
+                         {GL_TEXTURE_2D, 0, kPvrtcRgba2Bpp, 16, 8, 0, 32, kDataAddr + 1088});
+    const std::uint32_t err_p2 = machine.CallFunction(fn_get_error, {});
+    unsigned char px_p2[4] = {};
+    draw_and_sample(pvrtc_tex[1], px_p2);
+    glDeleteTextures(2, pvrtc_tex);
+    Check(err_p4 == GL_NO_ERROR && err_p2 == GL_NO_ERROR && glGetError() == GL_NO_ERROR &&
+              px_p4[0] >= 250 && px_p4[1] >= 250 && px_p4[2] <= 4 &&
+              px_p2[0] <= 4 && px_p2[1] >= 250 && px_p2[2] >= 250,
+          "GLES1 HLE PVRTC 4bpp/2bpp upload succeeds and samples yellow/cyan accurately");
+
     // Verify GLES 1.1 fixed-function cap GL_ALPHA_TEST routes to libGLESv1_CM, not libGLESv2.
     machine.CallFunction(fn_enable, {GL_ALPHA_TEST});
     const std::uint32_t alpha_on = machine.CallFunction(fn_is_enabled, {GL_ALPHA_TEST});
@@ -382,6 +600,7 @@ void TestGles1HleUploadAndRender() {
 
 int main() {
     TestS3tcAndEtc1Decoders();
+    TestPvrtcDecoders();
     TestGles1HleUploadAndRender();
     printf("%s (%d failures)\n", failures == 0 ? "PASS" : "FAIL", failures);
     return failures == 0 ? 0 : 1;
