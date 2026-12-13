@@ -12,34 +12,56 @@
 namespace armbat {
 namespace {
 
-std::uint64_t PageSize() {
-    static const std::uint64_t page_size = static_cast<std::uint64_t>(sysconf(_SC_PAGESIZE));
+std::uint64_t RealHostPageSize() {
+    static const std::uint64_t page_size = []() {
+        const long raw = ::sysconf(_SC_PAGESIZE);
+        return raw > 0 ? static_cast<std::uint64_t>(raw) : std::uint64_t{4096};
+    }();
     return page_size;
 }
 
-std::uint64_t PageShift(std::uint64_t page_size) {
-    std::uint64_t shift = 0;
-    while ((std::uint64_t{1} << shift) < page_size) {
-        ++shift;
-    }
-    return shift;
+bool IsPowerOfTwo(std::uint64_t value) {
+    return value != 0 && (value & (value - 1)) == 0;
 }
 
 }  // namespace
 
-GuestArena::GuestArena(std::uint64_t size)
-    : size_(size), page_size_(PageSize()), page_shift_(PageShift(page_size_)) {
-    void* p = mmap(nullptr, static_cast<std::size_t>(size), PROT_NONE,
+GuestArena::GuestArena(std::uint64_t size) {
+    Init(size, RealHostPageSize());
+}
+
+GuestArena::GuestArena(std::uint64_t size, std::uint64_t host_page_size) {
+    Init(size, host_page_size);
+}
+
+void GuestArena::Init(std::uint64_t size, std::uint64_t host_page_size) {
+    const std::uint64_t real_host_page = RealHostPageSize();
+    if (!IsPowerOfTwo(host_page_size) || host_page_size < kGuestPageSize ||
+        host_page_size < real_host_page || (host_page_size % real_host_page) != 0) {
+        error_ = "invalid host page size";
+        return;
+    }
+    if (size == 0 || (size % host_page_size) != 0) {
+        error_ = "arena size is not aligned to host page size";
+        return;
+    }
+
+    size_ = size;
+    page_size_ = kGuestPageSize;
+    page_shift_ = kGuestPageShift;
+    host_page_size_ = host_page_size;
+
+    void* p = mmap(nullptr, static_cast<std::size_t>(size_), PROT_NONE,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (p == MAP_FAILED) {
         error_ = strerror(errno);
         return;
     }
     base_ = static_cast<std::byte*>(p);
-    // One byte per guest page, all clear: nothing is committed yet.
-    pages_ = std::make_unique<std::atomic<std::uint8_t>[]>(
-        static_cast<std::size_t>(size_ / page_size_));
-    for (std::size_t i = 0; i < size_ / page_size_; ++i) {
+    // One byte per 4 KiB guest page, all clear: nothing is committed yet.
+    const std::size_t count = static_cast<std::size_t>(size_ >> page_shift_);
+    pages_ = std::make_unique<std::atomic<std::uint8_t>[]>(count);
+    for (std::size_t i = 0; i < count; ++i) {
         pages_[i].store(0, std::memory_order_relaxed);
     }
     error_ = nullptr;
@@ -51,25 +73,59 @@ GuestArena::~GuestArena() {
     }
 }
 
+int GuestArena::DesiredHostProt(std::uint64_t host_page_start) const {
+    const std::uint64_t first = host_page_start >> page_shift_;
+    const std::uint64_t last = (host_page_start + host_page_size_) >> page_shift_;
+    bool has_read = false;
+    for (std::uint64_t index = first; index < last; ++index) {
+        const std::uint8_t state = pages_[index].load(std::memory_order_relaxed);
+        if (state == kPageReadWrite) {
+            return PROT_READ | PROT_WRITE;
+        }
+        if (state == kPageReadOnly) {
+            has_read = true;
+        }
+    }
+    return has_read ? PROT_READ : PROT_NONE;
+}
+
+bool GuestArena::AllSubPagesFree(std::uint64_t host_page_start) const {
+    const std::uint64_t first = host_page_start >> page_shift_;
+    const std::uint64_t last = (host_page_start + host_page_size_) >> page_shift_;
+    for (std::uint64_t index = first; index < last; ++index) {
+        if (pages_[index].load(std::memory_order_relaxed) != kPageFree) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool GuestArena::Map(std::uint32_t addr, std::uint64_t len) {
     if (!Ok() || len == 0) {
         return false;
     }
 
-    const std::uint64_t page = page_size_;
-    const std::uint64_t start = addr & ~(page - 1);
-    const std::uint64_t end = (static_cast<std::uint64_t>(addr) + len + page - 1) & ~(page - 1);
+    const std::uint64_t start = addr & ~(page_size_ - 1);
+    const std::uint64_t end =
+        (static_cast<std::uint64_t>(addr) + len + page_size_ - 1) & ~(page_size_ - 1);
     if (end > size_) {
         return false;
     }
 
-    void* p = base_ + start;
-    if (mprotect(p, static_cast<std::size_t>(end - start), PROT_READ | PROT_WRITE) != 0) {
+    const std::lock_guard<std::mutex> prot_lock(host_prot_mutex_);
+    const std::uint64_t host_start = start & ~(host_page_size_ - 1);
+    const std::uint64_t host_end = (end + host_page_size_ - 1) & ~(host_page_size_ - 1);
+    if (host_end > size_) {
+        return false;
+    }
+
+    if (mprotect(base_ + host_start, static_cast<std::size_t>(host_end - host_start),
+                 PROT_READ | PROT_WRITE) != 0) {
         return false;
     }
     // Announced after the protection changed: a reader that sees a page as
     // mapped must be able to touch it.
-    for (std::uint64_t index = start / page; index < end / page; ++index) {
+    for (std::uint64_t index = start >> page_shift_; index < (end >> page_shift_); ++index) {
         pages_[index].store(kPageReadWrite, std::memory_order_release);
     }
     {
@@ -99,27 +155,80 @@ bool GuestArena::Unmap(std::uint32_t addr, std::uint64_t len) {
         return false;
     }
 
-    const std::uint64_t page = page_size_;
-    const std::uint64_t start = addr & ~(page - 1);
-    const std::uint64_t end = (static_cast<std::uint64_t>(addr) + len + page - 1) & ~(page - 1);
+    const std::uint64_t start = addr & ~(page_size_ - 1);
+    const std::uint64_t end =
+        (static_cast<std::uint64_t>(addr) + len + page_size_ - 1) & ~(page_size_ - 1);
     if (end > size_) {
         return false;
     }
 
-    // Withdrawn before the protection changes, so no reader is told a page is
-    // usable while it is already PROT_NONE.
-    for (std::uint64_t index = start / page; index < end / page; ++index) {
-        pages_[index].store(kPageFree, std::memory_order_release);
+    {
+        const std::lock_guard<std::mutex> prot_lock(host_prot_mutex_);
+        // Withdrawn before the protection changes, so no reader is told a page is
+        // usable while it is already PROT_NONE.
+        for (std::uint64_t index = start >> page_shift_; index < (end >> page_shift_); ++index) {
+            pages_[index].store(kPageFree, std::memory_order_release);
+        }
+
+        const std::uint64_t host_start = start & ~(host_page_size_ - 1);
+        const std::uint64_t host_end = (end + host_page_size_ - 1) & ~(host_page_size_ - 1);
+
+        // Coalesce contiguous fully-free host pages so large munmap calls keep
+        // one mprotect + MADV_DONTNEED, while host pages that still hold live
+        // 4 KiB guest sub-pages (e.g., on 16 KiB Android 15 kernels) only zero
+        // their freed slivers and keep the survivors' permissions intact.
+        std::uint64_t free_run_start = 0;
+        std::uint64_t free_run_end = 0;
+        auto flush_free_run = [&]() -> bool {
+            if (free_run_end <= free_run_start) {
+                return true;
+            }
+            const std::size_t run_len = static_cast<std::size_t>(free_run_end - free_run_start);
+            if (mprotect(base_ + free_run_start, run_len, PROT_NONE) != 0) {
+                return false;
+            }
+            ::madvise(base_ + free_run_start, run_len, MADV_DONTNEED);
+            free_run_start = 0;
+            free_run_end = 0;
+            return true;
+        };
+
+        for (std::uint64_t h = host_start; h < host_end; h += host_page_size_) {
+            if (AllSubPagesFree(h)) {
+                if (free_run_end == h && free_run_end > free_run_start) {
+                    free_run_end = h + host_page_size_;
+                } else {
+                    if (!flush_free_run()) {
+                        return false;
+                    }
+                    free_run_start = h;
+                    free_run_end = h + host_page_size_;
+                }
+                continue;
+            }
+            if (!flush_free_run()) {
+                return false;
+            }
+            const std::uint64_t sliver_start = std::max(h, start);
+            const std::uint64_t sliver_end = std::min(h + host_page_size_, end);
+            const int target_prot = DesiredHostProt(h);
+            if (mprotect(base_ + h, static_cast<std::size_t>(host_page_size_),
+                         PROT_READ | PROT_WRITE) != 0) {
+                return false;
+            }
+            std::memset(base_ + sliver_start, 0,
+                        static_cast<std::size_t>(sliver_end - sliver_start));
+            if (target_prot != (PROT_READ | PROT_WRITE)) {
+                if (mprotect(base_ + h, static_cast<std::size_t>(host_page_size_),
+                             target_prot) != 0) {
+                    return false;
+                }
+            }
+        }
+        if (!flush_free_run()) {
+            return false;
+        }
     }
-    if (mprotect(base_ + start, static_cast<std::size_t>(end - start), PROT_NONE) != 0) {
-        return false;
-    }
-    // Handing the pages back is not bookkeeping. Unmapping a few hundred
-    // megabytes of unpacked assets otherwise leaves them resident, because
-    // PROT_NONE still keeps the physical pages, and the host's low-memory killer
-    // settles on the container. MADV_DONTNEED leaves them reading as zero, which
-    // is what Map() promises for a recycled range.
-    ::madvise(base_ + start, static_cast<std::size_t>(end - start), MADV_DONTNEED);
 
     std::vector<std::pair<std::uint64_t, std::uint64_t>> kept;
     kept.reserve(mapped_.size() + 1);
@@ -150,9 +259,9 @@ bool GuestArena::Protect(std::uint32_t addr, std::uint64_t len, int prot) {
     // Not traced: a startup calls this tens of thousands of times at a few
     // microseconds each, and that many zones drown the trace without saying
     // anything a total would not.
-    const std::uint64_t page = page_size_;
-    const std::uint64_t start = addr & ~(page - 1);
-    const std::uint64_t end = (static_cast<std::uint64_t>(addr) + len + page - 1) & ~(page - 1);
+    const std::uint64_t start = addr & ~(page_size_ - 1);
+    const std::uint64_t end =
+        (static_cast<std::uint64_t>(addr) + len + page_size_ - 1) & ~(page_size_ - 1);
     if (end > size_) {
         return false;
     }
@@ -163,12 +272,6 @@ bool GuestArena::Protect(std::uint32_t addr, std::uint64_t len, int prot) {
     constexpr int kProtExec = 0x4;
     const bool writable = (prot & kProtWrite) != 0;
     const bool accessible = (prot & (0x1 | kProtWrite | kProtExec)) != 0;
-    int host = PROT_NONE;
-    if (writable) {
-        host = PROT_READ | PROT_WRITE;
-    } else if (accessible) {
-        host = PROT_READ;
-    }
     const std::uint8_t state = !accessible ? kPageGuard
                                            : (writable ? kPageReadWrite : kPageReadOnly);
     // How much a state lets a guest do. The numeric order of the states means
@@ -184,10 +287,12 @@ bool GuestArena::Protect(std::uint32_t addr, std::uint64_t len, int prot) {
         }
     };
 
+    const std::lock_guard<std::mutex> prot_lock(host_prot_mutex_);
+
     // The kernel answers ENOMEM for a range with a hole in it, and a caller that
     // got zero instead would go on to rely on protection that is not there.
-    const std::uint64_t first_index = start / page;
-    const std::uint64_t last_index = end / page;
+    const std::uint64_t first_index = start >> page_shift_;
+    const std::uint64_t last_index = end >> page_shift_;
     bool downgrade = false;
     for (std::uint64_t index = first_index; index < last_index; ++index) {
         const std::uint8_t current = pages_[index].load(std::memory_order_relaxed);
@@ -196,6 +301,7 @@ bool GuestArena::Protect(std::uint32_t addr, std::uint64_t len, int prot) {
         }
         downgrade = downgrade || rank(current) > rank(state);
     }
+
     // Publication order follows the direction of the change. A reader that sees
     // a page as accessible must be able to touch it, so a range that gains
     // access is announced after the host protection grew. A range that loses it
@@ -203,24 +309,75 @@ bool GuestArena::Protect(std::uint32_t addr, std::uint64_t len, int prot) {
     // page is already read-only or gone while the table still says a write will
     // work, and a guest thread writing in that window faults in the host instead
     // of the guest.
-    std::vector<std::uint8_t> previous;
-    if (downgrade) {
-        previous.resize(static_cast<std::size_t>(last_index - first_index));
-        for (std::uint64_t index = first_index; index < last_index; ++index) {
-            const std::uint8_t current = pages_[index].load(std::memory_order_relaxed);
-            previous[static_cast<std::size_t>(index - first_index)] = current;
-            if (rank(current) > rank(state)) {
-                pages_[index].store(state, std::memory_order_relaxed);
-            }
+    std::vector<std::uint8_t> previous(static_cast<std::size_t>(last_index - first_index));
+    for (std::uint64_t index = first_index; index < last_index; ++index) {
+        const std::uint8_t current = pages_[index].load(std::memory_order_relaxed);
+        previous[static_cast<std::size_t>(index - first_index)] = current;
+        if (downgrade && rank(current) > rank(state)) {
+            pages_[index].store(state, std::memory_order_relaxed);
         }
     }
-    if (mprotect(base_ + start, static_cast<std::size_t>(end - start), host) != 0) {
-        // Nothing was actually changed, so the table must not claim it was.
+
+    const std::uint64_t host_start = start & ~(host_page_size_ - 1);
+    const std::uint64_t host_end = (end + host_page_size_ - 1) & ~(host_page_size_ - 1);
+
+    auto apply_desired = [&](std::uint64_t h_from, std::uint64_t h_to) -> bool {
+        std::uint64_t run_start = h_from;
+        int run_prot = -1;
+        for (std::uint64_t h = h_from; h < h_to; h += host_page_size_) {
+            // Compute the maximum required protection across all 4 KiB sub-pages
+            // in this host page using the target state for [first_index, last_index)
+            // even on upgrades, so a single pass sets the exact host protection.
+            bool has_rw = false;
+            bool has_ro = false;
+            const std::uint64_t sub_first = h >> page_shift_;
+            const std::uint64_t sub_last = (h + host_page_size_) >> page_shift_;
+            for (std::uint64_t sub = sub_first; sub < sub_last; ++sub) {
+                const std::uint8_t sub_state =
+                    (sub >= first_index && sub < last_index)
+                        ? state
+                        : pages_[sub].load(std::memory_order_relaxed);
+                if (sub_state == kPageReadWrite) {
+                    has_rw = true;
+                    break;
+                }
+                if (sub_state == kPageReadOnly) {
+                    has_ro = true;
+                }
+            }
+            const int desired = has_rw ? (PROT_READ | PROT_WRITE) : (has_ro ? PROT_READ : PROT_NONE);
+            if (run_prot == -1) {
+                run_start = h;
+                run_prot = desired;
+            } else if (desired != run_prot) {
+                if (mprotect(base_ + run_start, static_cast<std::size_t>(h - run_start),
+                             run_prot) != 0) {
+                    return false;
+                }
+                run_start = h;
+                run_prot = desired;
+            }
+        }
+        if (run_prot != -1) {
+            if (mprotect(base_ + run_start, static_cast<std::size_t>(h_to - run_start),
+                         run_prot) != 0) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    if (!apply_desired(host_start, host_end)) {
         for (std::size_t index = 0; index < previous.size(); ++index) {
             pages_[first_index + index].store(previous[index], std::memory_order_relaxed);
         }
+        for (std::uint64_t h = host_start; h < host_end; h += host_page_size_) {
+            (void)mprotect(base_ + h, static_cast<std::size_t>(host_page_size_),
+                           DesiredHostProt(h));
+        }
         return false;
     }
+
     // Announced after the protection changed: a reader that sees a page as
     // accessible must be able to touch it.
     for (std::uint64_t index = first_index; index < last_index; ++index) {
@@ -229,11 +386,55 @@ bool GuestArena::Protect(std::uint32_t addr, std::uint64_t len, int prot) {
     return true;
 }
 
+bool GuestArena::WriteProtected(std::uint32_t addr, const void* data, std::size_t len) {
+    if (!Ok() || len == 0 || data == nullptr) {
+        return false;
+    }
+    const std::uint64_t end = static_cast<std::uint64_t>(addr) + len;
+    if (end > size_) {
+        return false;
+    }
+
+    const std::lock_guard<std::mutex> prot_lock(host_prot_mutex_);
+    if (!IsMapped(addr, len)) {
+        return false;
+    }
+    const std::uint64_t host_start = static_cast<std::uint64_t>(addr) & ~(host_page_size_ - 1);
+    const std::uint64_t host_end = (end + host_page_size_ - 1) & ~(host_page_size_ - 1);
+    if (host_end > size_) {
+        return false;
+    }
+    if (mprotect(base_ + host_start, static_cast<std::size_t>(host_end - host_start),
+                 PROT_READ | PROT_WRITE) != 0) {
+        return false;
+    }
+    std::memcpy(base_ + addr, data, len);
+
+    std::uint64_t run_start = host_start;
+    int run_prot = -1;
+    for (std::uint64_t h = host_start; h < host_end; h += host_page_size_) {
+        const int desired = DesiredHostProt(h);
+        if (run_prot == -1) {
+            run_start = h;
+            run_prot = desired;
+        } else if (desired != run_prot) {
+            (void)mprotect(base_ + run_start, static_cast<std::size_t>(h - run_start), run_prot);
+            run_start = h;
+            run_prot = desired;
+        }
+    }
+    if (run_prot != -1) {
+        (void)mprotect(base_ + run_start, static_cast<std::size_t>(host_end - run_start),
+                       run_prot);
+    }
+    return true;
+}
+
 std::uint64_t GuestArena::AccessibleEnd(std::uint32_t addr, std::uint64_t limit) const {
     if (pages_ == nullptr || addr >= size_) {
         return 0;
     }
-    const std::uint64_t count = size_ / page_size_;
+    const std::uint64_t count = size_ >> page_shift_;
     std::uint64_t index = static_cast<std::uint64_t>(addr) >> page_shift_;
     if (index >= count || pages_[index].load(std::memory_order_acquire) == kPageFree) {
         return 0;
@@ -256,7 +457,7 @@ std::uint64_t GuestArena::AccessibleEnd(std::uint32_t addr, std::uint64_t limit)
         }
         ++index;
     }
-    return index * page_size_;
+    return index << page_shift_;
 }
 
 bool GuestArena::IsCommitted(std::uint32_t addr, std::uint64_t len) const {
@@ -274,7 +475,8 @@ bool GuestArena::IsCommitted(std::uint32_t addr, std::uint64_t len) const {
     return true;
 }
 
-std::uint64_t GuestArena::MappedEnd(std::uint32_t addr) const {    const std::uint64_t point = addr;
+std::uint64_t GuestArena::MappedEnd(std::uint32_t addr) const {
+    const std::uint64_t point = addr;
     if (point >= size_) {
         return 0;
     }

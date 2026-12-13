@@ -21,8 +21,11 @@ namespace armbat {
 class GuestArena {
 public:
     static constexpr std::uint64_t kDefaultSize = 4ull << 30;
+    static constexpr std::uint64_t kGuestPageSize = 4096;
+    static constexpr std::uint64_t kGuestPageShift = 12;
 
     explicit GuestArena(std::uint64_t size = kDefaultSize);
+    GuestArena(std::uint64_t size, std::uint64_t host_page_size);
     ~GuestArena();
 
     GuestArena(const GuestArena&) = delete;
@@ -135,12 +138,21 @@ public:
         std::shared_lock lock(ranges_mutex_);
         return mapped_;
     }
+    // Writes `len` bytes into mapped guest memory even when the target range is
+    // currently read-only, temporarily opening the enclosing host page(s) and
+    // restoring each host page's aggregate protection afterwards.
+    bool WriteProtected(std::uint32_t addr, const void* data, std::size_t len);
+
     std::uint64_t PageBytes() const { return page_size_; }
+    std::uint64_t HostPageBytes() const { return host_page_size_; }
 
     std::byte* Ptr(std::uint32_t addr) { return base_ + addr; }
     const std::byte* Ptr(std::uint32_t addr) const { return base_ + addr; }
 
 private:
+    void Init(std::uint64_t size, std::uint64_t host_page_size);
+    int DesiredHostProt(std::uint64_t host_page_start) const;
+    bool AllSubPagesFree(std::uint64_t host_page_start) const;
     void Normalize();
 
     // `pages_` is one byte per guest page, and the value is the answer a guest
@@ -154,8 +166,9 @@ private:
 
     std::byte* base_{nullptr};
     std::uint64_t size_{0};
-    std::uint64_t page_size_{4096};
-    std::uint64_t page_shift_{12};
+    std::uint64_t page_size_{kGuestPageSize};
+    std::uint64_t page_shift_{kGuestPageShift};
+    std::uint64_t host_page_size_{kGuestPageSize};
     const char* error_{"not initialised"};
     // One byte per guest page: the answer every guest load and store needs.
     // The JIT asks whether an address is mapped in front of each memory access,
@@ -163,6 +176,9 @@ private:
     // mutex on the hottest path in the emulator. Mapping still goes through the
     // range list below, which is what MappedEnd answers from.
     std::unique_ptr<std::atomic<std::uint8_t>[]> pages_;
+    // Serialises host mprotect / madvise operations across Map, Unmap, Protect,
+    // and WriteProtected so sub-pages sharing one host page never race.
+    mutable std::mutex host_prot_mutex_;
     // Guest threads map and query ranges concurrently: mmap from one thread while
     // another faults into the callbacks. Readers are the common case.
     mutable std::shared_mutex ranges_mutex_;

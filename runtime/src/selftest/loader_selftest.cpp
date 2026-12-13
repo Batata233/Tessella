@@ -1710,6 +1710,52 @@ SuiteReport RunLoaderSelftest() {
         SetCrashArena(nullptr, 0);
     }
 
+    // --- 16 KiB host-page sub-page isolation --------------------------------
+    {
+        const long page_raw = ::sysconf(_SC_PAGESIZE);
+        const std::uint64_t real_page = page_raw > 0 ? static_cast<std::uint64_t>(page_raw) : 4096;
+        const std::uint64_t simulated_host_page = real_page > 16384 ? real_page : 16384;
+        GuestArena arena16(1u << 20, simulated_host_page);
+        if (!arena16.Ok()) {
+            report.Fail("arena.page_16k", arena16.Error() ? arena16.Error() : "init failed");
+        } else {
+            constexpr std::uint32_t kSubA = 0x00010000;
+            constexpr std::uint32_t kSubB = 0x00011000;
+            bool ok = arena16.Map(kSubA, 4096) && arena16.Map(kSubB, 4096);
+            if (ok) {
+                std::memset(arena16.Ptr(kSubA), 0xA5, 4096);
+                std::memset(arena16.Ptr(kSubB), 0x5A, 4096);
+                ok = arena16.Unmap(kSubB, 4096) && !arena16.IsMapped(kSubB, 4096) &&
+                     arena16.IsMapped(kSubA, 4096) && arena16.IsWritable(kSubA, 4096);
+                const auto* a_bytes = reinterpret_cast<const std::uint8_t*>(arena16.Ptr(kSubA));
+                for (int i = 0; ok && i < 4096; ++i) {
+                    if (a_bytes[i] != 0xA5) ok = false;
+                }
+                ok = ok && arena16.Map(kSubB, 4096);
+                const auto* b_bytes = reinterpret_cast<const std::uint8_t*>(arena16.Ptr(kSubB));
+                for (int i = 0; ok && i < 4096; ++i) {
+                    if (b_bytes[i] != 0) ok = false;
+                }
+                const std::uint32_t kWord = 0xCAFEBABEu;
+                std::uint32_t read_back = 0;
+                ok = ok && arena16.Protect(kSubB, 4096, 0x1 /* PROT_READ */) &&
+                     arena16.WriteProtected(kSubB - 2, &kWord, sizeof(kWord));
+                if (ok) {
+                    std::memcpy(&read_back, arena16.Ptr(kSubB - 2), sizeof(read_back));
+                }
+                ok = ok && (read_back == kWord) &&
+                     arena16.Protect(kSubB, 4096, 0 /* PROT_NONE */) &&
+                     arena16.IsWritable(kSubA, 4096) && !arena16.IsMapped(kSubB, 4096) &&
+                     arena16.IsCommitted(kSubB, 4096) &&
+                     arena16.Unmap(kSubA, 4096) && arena16.Unmap(kSubB, 4096);
+            }
+            report.Check("arena.page_16k", ok,
+                         detail::Format("host_page=%llu guest_page=%llu",
+                                        static_cast<unsigned long long>(arena16.HostPageBytes()),
+                                        static_cast<unsigned long long>(arena16.PageBytes())));
+        }
+    }
+
     return finish();
 }
 

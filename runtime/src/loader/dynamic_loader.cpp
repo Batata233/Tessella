@@ -4,9 +4,6 @@
 
 #include "armbat/log.h"
 
-#include <sys/mman.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -102,40 +99,11 @@ std::uint32_t ReadWord(const GuestArena& arena, std::uint32_t address) {
 }
 
 // The library text stays read-only on the host, mirroring the guest's
-// protection -- the mods' write path does the same dance. The page opens for
-// writing only for the copy and goes back to the protection it had, read
-// from /proc/self/maps. False when the page could not be opened.
+// protection -- the mods' write path uses the same helper. The enclosing host
+// page opens for writing only for the copy and goes back to its aggregate
+// protection afterwards.
 bool WriteWord(GuestArena& arena, std::uint32_t address, std::uint32_t word) {
-    const auto host = reinterpret_cast<std::uintptr_t>(arena.Ptr(address));
-    // The host page size is not fixed (16 KiB kernels exist): the window has
-    // to cover exactly the pages the word lives on.
-    const long host_page = ::sysconf(_SC_PAGESIZE);
-    const std::uintptr_t kPage =
-        host_page > 0 ? static_cast<std::uintptr_t>(host_page) : 4096;
-    const std::uintptr_t begin = host & ~(kPage - 1);
-    int original = PROT_READ;
-    if (std::FILE* maps = std::fopen("/proc/self/maps", "re")) {
-        char line[512];
-        while (std::fgets(line, sizeof(line), maps) != nullptr) {
-            unsigned long low = 0;
-            unsigned long high = 0;
-            char perms[8] = {};
-            if (std::sscanf(line, "%lx-%lx %7s", &low, &high, perms) == 3 && begin >= low &&
-                begin < high) {
-                original = (perms[0] == 'r' ? PROT_READ : 0) |
-                           (perms[1] == 'w' ? PROT_WRITE : 0) |
-                           (perms[2] == 'x' ? PROT_EXEC : 0);
-                break;
-            }
-        }
-        std::fclose(maps);
-    }
-    if (::mprotect(reinterpret_cast<void*>(begin), kPage, PROT_READ | PROT_WRITE) != 0) {
-        return false;
-    }
-    std::memcpy(reinterpret_cast<void*>(host), &word, sizeof(word));
-    ::mprotect(reinterpret_cast<void*>(begin), kPage, original);
-    return true;
+    return arena.WriteProtected(address, &word, sizeof(word));
 }
 
 // The exact instruction shapes the examined builds (N.O.V.A. 3 and the 9mm

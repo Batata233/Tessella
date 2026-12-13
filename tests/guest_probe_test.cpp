@@ -93,6 +93,66 @@ int main() {
 
     ::mprotect(arena.Ptr(kFaultAddr), host_page, PROT_READ | PROT_WRITE);
     armbat::SetCrashArena(nullptr, 0);
+
+    // 16 KiB host-page isolation: unmapping or protecting one 4 KiB guest page
+    // must never disturb an adjacent 4 KiB guest page sharing the same 16 KiB
+    // host page, and WriteProtected must handle cross-page read-only writes.
+    if (host_page <= 16384) {
+        armbat::GuestArena arena16(1u << 20, 16384);
+        Check(arena16.Ok() && arena16.HostPageBytes() == 16384 && arena16.PageBytes() == 4096,
+              "arena16 initialized with 16 KiB host pages and 4 KiB guest pages");
+        if (arena16.Ok()) {
+            constexpr std::uint32_t kSubA = 0x00010000;
+            constexpr std::uint32_t kSubB = 0x00011000;
+            Check(arena16.Map(kSubA, 4096) && arena16.Map(kSubB, 4096),
+                  "map two adjacent 4 KiB sub-pages in one 16 KiB host page");
+            std::memset(arena16.Ptr(kSubA), 0xA5, 4096);
+            std::memset(arena16.Ptr(kSubB), 0x5A, 4096);
+
+            Check(arena16.Unmap(kSubB, 4096), "unmap sub-page B inside shared 16 KiB host page");
+            Check(!arena16.IsMapped(kSubB, 4096) && arena16.IsMapped(kSubA, 4096),
+                  "sub-page A remains mapped while sub-page B is unmapped");
+            bool a_intact = true;
+            const auto* a_bytes = reinterpret_cast<const std::uint8_t*>(arena16.Ptr(kSubA));
+            for (int i = 0; i < 4096; ++i) {
+                if (a_bytes[i] != 0xA5) {
+                    a_intact = false;
+                    break;
+                }
+            }
+            Check(a_intact && arena16.IsWritable(kSubA, 4096),
+                  "sub-page A contents and writability survive neighbor unmap");
+
+            Check(arena16.Map(kSubB, 4096), "remap sub-page B");
+            bool b_zeroed = true;
+            const auto* b_bytes = reinterpret_cast<const std::uint8_t*>(arena16.Ptr(kSubB));
+            for (int i = 0; i < 4096; ++i) {
+                if (b_bytes[i] != 0) {
+                    b_zeroed = false;
+                    break;
+                }
+            }
+            Check(b_zeroed, "remapped sub-page B reads as zero after sliver purge");
+
+            Check(arena16.Protect(kSubB, 4096, PROT_READ), "protect sub-page B read-only");
+            const std::uint32_t kCrossWord = 0x12345678u;
+            Check(arena16.WriteProtected(kSubB - 2, &kCrossWord, sizeof(kCrossWord)),
+                  "WriteProtected writes across 4 KiB boundary into read-only sub-page");
+            std::uint32_t read_back = 0;
+            std::memcpy(&read_back, arena16.Ptr(kSubB - 2), sizeof(read_back));
+            Check(read_back == kCrossWord, "WriteProtected cross-boundary word matches");
+
+            Check(arena16.Protect(kSubB, 4096, 0 /* PROT_NONE */),
+                  "protect sub-page B as guard while A stays writable");
+            Check(arena16.IsWritable(kSubA, 4096) && !arena16.IsMapped(kSubB, 4096) &&
+                      arena16.IsCommitted(kSubB, 4096),
+                  "sub-page A remains writable while sub-page B is committed guard");
+
+            Check(arena16.Unmap(kSubA, 4096) && arena16.Unmap(kSubB, 4096),
+                  "unmap both sub-pages cleanly");
+        }
+    }
+
     printf("\n%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }
