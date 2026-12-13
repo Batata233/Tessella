@@ -2208,27 +2208,43 @@ class GuestLauncher(private val host: Activity) {
 
     /** Builds an activity the archive asked for and drives it to the screen. */
     private fun open(session: Session, start: Action.Start) {
-        val flags = start.intent.flags
-        val bringToFront = (flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) != 0 ||
-            ((flags and Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0 &&
-                (flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
-        if (bringToFront) {
-            val existingIndex = session.stack.indexOfLast {
-                !it.destroyed && !it.finished && it.info.name == start.className
-            }
-            if (existingIndex >= 0) {
-                val existing = session.stack[existingIndex]
-                if ((flags and Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0) {
-                    while (session.stack.lastIndex > existingIndex) {
-                        destroyHosted(session.stack.removeLast())
+        val liveStack = session.stack.filter { !it.destroyed && !it.finished }
+        val existingLaunchMode = liveStack.lastOrNull { it.info.name == start.className }?.info?.launchMode
+            ?: archiveActivity(session.prepared, start.className)?.launchMode
+            ?: ActivityInfo.LAUNCH_MULTIPLE
+        val (reuse, liveIdx) = resolveActivityReuse(
+            stackNames = liveStack.map { it.info.name },
+            targetName = start.className,
+            launchMode = existingLaunchMode,
+            intentFlags = start.intent.flags,
+        )
+        if (reuse != ActivityReuse.CREATE && liveIdx >= 0) {
+            val existing = liveStack[liveIdx]
+            val stackIdx = session.stack.indexOf(existing)
+            if (stackIdx >= 0) {
+                when (reuse) {
+                    ActivityReuse.CLEAR_TO_EXISTING -> {
+                        while (session.stack.lastIndex > stackIdx) {
+                            destroyHosted(session.stack.removeLast())
+                        }
                     }
-                } else if (existingIndex != session.stack.lastIndex) {
-                    val caller = session.stack.last()
-                    suspendHosted(caller)
-                    session.stack.removeAt(existingIndex)
-                    session.stack.addLast(existing)
+                    ActivityReuse.REORDER_TO_FRONT -> {
+                        if (stackIdx != session.stack.lastIndex) {
+                            suspendHosted(session.stack.last())
+                            val targetPos = session.stack.indexOf(existing)
+                            if (targetPos >= 0) {
+                                session.stack.removeAt(targetPos)
+                                session.stack.addLast(existing)
+                            }
+                        }
+                    }
+                    ActivityReuse.REUSE_TOP, ActivityReuse.CREATE -> Unit
                 }
                 existing.activity.intent = start.intent
+                ArmbatLog.i(
+                    TAG,
+                    "guest activity reused ($reuse, launchMode=$existingLaunchMode): ${existing.info.name}",
+                )
                 runCatching {
                     Activity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java)
                         .apply { isAccessible = true }
@@ -2249,7 +2265,9 @@ class GuestLauncher(private val host: Activity) {
                         return
                     }
                 }
-                settle(existing)
+                if (this.hosted !== existing) {
+                    settle(existing)
+                }
                 return
             }
         }
@@ -2438,6 +2456,7 @@ class GuestLauncher(private val host: Activity) {
         info.metaData = archive.metaData
         info.screenOrientation = archive.screenOrientation
         info.configChanges = archive.configChanges
+        info.launchMode = archive.launchMode
         return info
     }
 
@@ -4433,7 +4452,46 @@ class GuestLauncher(private val host: Activity) {
         runCatching { field(target, name, value) }
     }
 
+    internal enum class ActivityReuse {
+        CREATE,
+        REUSE_TOP,
+        CLEAR_TO_EXISTING,
+        REORDER_TO_FRONT,
+    }
+
     internal companion object {
+        /**
+         * Resolves Android activity reuse semantics (`singleTop`, `singleTask`, `singleInstance`,
+         * `FLAG_ACTIVITY_SINGLE_TOP`, `FLAG_ACTIVITY_CLEAR_TOP`, `FLAG_ACTIVITY_REORDER_TO_FRONT`)
+         * against the live hosted activity stack.
+         */
+        internal fun resolveActivityReuse(
+            stackNames: List<String>,
+            targetName: String,
+            launchMode: Int,
+            intentFlags: Int,
+        ): Pair<ActivityReuse, Int> {
+            val existingIndex = stackNames.indexOfLast { it == targetName }
+            if (existingIndex < 0) {
+                return ActivityReuse.CREATE to -1
+            }
+            val singleTaskOrInstance = launchMode == ActivityInfo.LAUNCH_SINGLE_TASK ||
+                launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE
+            val clearTop = (intentFlags and Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0
+            val singleTop = launchMode == ActivityInfo.LAUNCH_SINGLE_TOP ||
+                (intentFlags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0
+            val reorderToFront = (intentFlags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) != 0
+            return when {
+                singleTaskOrInstance || (clearTop && singleTop) ->
+                    ActivityReuse.CLEAR_TO_EXISTING to existingIndex
+                singleTop && existingIndex == stackNames.lastIndex ->
+                    ActivityReuse.REUSE_TOP to existingIndex
+                reorderToFront ->
+                    ActivityReuse.REORDER_TO_FRONT to existingIndex
+                else ->
+                    ActivityReuse.CREATE to -1
+            }
+        }
         /**
          * Resolves the cache directory visible to the guest via `Context.getCacheDir()`.
          *
