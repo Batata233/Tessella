@@ -1,6 +1,7 @@
 #pragma once
 
 #include <csetjmp>
+#include <cstddef>
 
 namespace armbat {
 
@@ -38,7 +39,9 @@ bool TakeGuestSample();
 // the copy would fault the whole container. A reader under a probe takes that
 // fault instead: the crash handler unwinds to the active probe before it
 // reports anything, and the reader drops the operation it could not finish.
+void SetCrashArena(const void* base, std::size_t size);
 void BeginGuestReadProbe(::sigjmp_buf* jump);
 void EndGuestReadProbe();
+bool CopyUnderGuestReadProbe(const void* src, void* dst, std::size_t length);
 
 }  // namespace armbat

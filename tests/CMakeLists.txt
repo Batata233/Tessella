@@ -29,3 +29,8 @@ target_compile_features(native_lookup_test PRIVATE cxx_std_20)
 add_executable(gles_precision_test gles_precision_test.cpp)
 target_link_libraries(gles_precision_test PRIVATE armbat_core armbat_warnings EGL GLESv2)
 target_compile_features(gles_precision_test PRIVATE cxx_std_20)
+
+# Consecutive SIGSEGV read probes and StageClientIndices draw-drop behavior.
+add_executable(guest_probe_test guest_probe_test.cpp)
+target_link_libraries(guest_probe_test PRIVATE armbat_core armbat_warnings)
+target_compile_features(guest_probe_test PRIVATE cxx_std_20)

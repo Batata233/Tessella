@@ -44,7 +44,9 @@ SignalSlot g_slots[kSignalCount];
 thread_local A32Machine* t_machine = nullptr;
 A32Machine* CurrentMachine() { return t_machine; }
 
-thread_local ::sigjmp_buf* t_read_probe = nullptr;
+thread_local ::sigjmp_buf* volatile t_read_probe = nullptr;
+std::atomic<std::uintptr_t> g_arena_base{0};
+std::atomic<std::uintptr_t> g_arena_end{0};
 
 // A report is built in place: a crash handler may not allocate, and a handler
 // that needs a std::string is a handler that may not survive the fault it is
@@ -321,13 +323,20 @@ void ChainToPlatform(int signal, siginfo_t* info, void* context) {
 }
 
 void Handler(int signal, siginfo_t* info, void* context) {
-    // A fault taken under a guest-read probe belongs to the reader: the guest
-    // was unmapping the range the copy was reading from, and the operation is
+    // A fault taken under a guest-read probe belongs to the reader only when
+    // it is a synchronous memory fault inside the guest arena: the guest was
+    // unmapping the range the copy was reading from, and the operation is
     // dropped instead of the container dying over it.
     ::sigjmp_buf* probe = t_read_probe;
-    if (probe != nullptr) {
-        t_read_probe = nullptr;
-        ::siglongjmp(*probe, 1);
+    if (probe != nullptr && (signal == SIGSEGV || signal == SIGBUS) && info != nullptr) {
+        const auto fault_addr = reinterpret_cast<std::uintptr_t>(info->si_addr);
+        const std::uintptr_t arena_base = g_arena_base.load(std::memory_order_acquire);
+        const std::uintptr_t arena_end = g_arena_end.load(std::memory_order_acquire);
+        if (arena_base != 0 && fault_addr >= arena_base && fault_addr < arena_end) {
+            t_read_probe = nullptr;
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            ::siglongjmp(*probe, 1);
+        }
     }
     const auto* uc = static_cast<const ucontext_t*>(context);
     std::uintptr_t pc = 0;
@@ -478,9 +487,48 @@ std::atomic<bool> g_sample{false};
 
 void RequestGuestSample() { g_sample.store(true); }
 
-void BeginGuestReadProbe(::sigjmp_buf* jump) { t_read_probe = jump; }
+void SetCrashArena(const void* base, std::size_t size) {
+    if (base == nullptr || size == 0) {
+        g_arena_base.store(0, std::memory_order_release);
+        g_arena_end.store(0, std::memory_order_release);
+        return;
+    }
+    const auto start = reinterpret_cast<std::uintptr_t>(base);
+    const auto end = start + size;
+    g_arena_base.store(start, std::memory_order_release);
+    g_arena_end.store(end >= start ? end : UINTPTR_MAX, std::memory_order_release);
+}
 
-void EndGuestReadProbe() { t_read_probe = nullptr; }
+void BeginGuestReadProbe(::sigjmp_buf* jump) {
+    t_read_probe = jump;
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+}
+
+void EndGuestReadProbe() {
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+    t_read_probe = nullptr;
+}
+
+__attribute__((noinline)) bool CopyUnderGuestReadProbe(const void* src, void* dst,
+                                                       std::size_t length) {
+    if (length == 0) {
+        return true;
+    }
+    if (src == nullptr || dst == nullptr) {
+        return false;
+    }
+    ::sigjmp_buf jump;
+    // savesigs=1: restore the signal mask if siglongjmp unwinds from Handler so
+    // SIGSEGV/SIGBUS does not stay permanently blocked on this thread.
+    if (::sigsetjmp(jump, 1) == 0) {
+        BeginGuestReadProbe(&jump);
+        std::memcpy(dst, src, length);
+        EndGuestReadProbe();
+        return true;
+    }
+    EndGuestReadProbe();
+    return false;
+}
 bool TakeGuestSample() {
     // The JIT asks once per instruction it translates, which is millions of
     // times while a game loads. The exchange only has to happen when a sample

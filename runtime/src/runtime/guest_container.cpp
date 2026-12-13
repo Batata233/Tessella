@@ -339,6 +339,7 @@ struct GuestContainer::Impl {
         // platform (ART recovers from some of them) instead of ending the
         // process by itself.
         InstallCrashHandler();
+        SetCrashArena(arena.Base(), static_cast<std::size_t>(arena.Size()));
         machine = std::make_unique<A32Machine>(arena);
         SetCrashMachine(machine.get());
         machine->SetSp(kMainStackAddr + kMainStackSize - 64);

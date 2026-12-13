@@ -1100,55 +1100,66 @@ bool ValidateDrawArrays(HleCall& call, const std::shared_ptr<GlesState>& state,
            check(state->legacy_normal) && check(state->legacy_texcoord);
 }
 
-// Largest index in a guest-side index array, or false when the array cannot be
-// read. Only the legacy path (no element buffer) reaches this.
-bool ScanClientIndices(HleCall& call, std::uint32_t address, int count, unsigned int type,
-                       std::uint64_t* max_index) {
+// Stages a guest-side index array into a host buffer under the read probe and
+// computes its largest index. Returns false when the range is invalid or when
+// a concurrent unmap faults during the copy, so the draw is dropped cleanly.
+// Exposed in hle.h for native probe tests.
+}  // namespace
+
+bool StageClientIndices(GuestArena& arena, std::uint32_t address, int count, unsigned int type,
+                        std::vector<std::byte>* out, std::uint64_t* max_index) {
+    if (out == nullptr || max_index == nullptr) {
+        return false;
+    }
     const std::size_t element = IndexSize(type);
-    if (element == 0 || count <= 0) {
+    if (element == 0 || count <= 0 || address == 0) {
         return false;
     }
-    const std::size_t length = static_cast<std::size_t>(count) * element;
-    const std::byte* indices = call.Mapped(address, length);
-    if (indices == nullptr) {
+    const std::uint64_t total = static_cast<std::uint64_t>(count) * element;
+    if (total > kMaxStagedBytes || static_cast<std::uint64_t>(address) + total > 0xffffffffull) {
         return false;
     }
-    // The table can say mapped while the host page is already PROT_NONE: the
-    // guest may be unmapping the range on another thread while this draw runs.
-    // The read runs under a probe, so that fault drops the draw instead of
-    // ending the container.
-    ::sigjmp_buf jump;
-    std::uint64_t largest = 0;
-    BeginGuestReadProbe(&jump);
-    if (::sigsetjmp(jump, 0) == 0) {
-        for (int i = 0; i < count; ++i) {
-            std::uint32_t value = 0;
-            if (element == 1) {
-                value = static_cast<unsigned char>(indices[i]);
-            } else if (element == 2) {
-                std::uint16_t half = 0;
-                std::memcpy(&half, indices + static_cast<std::size_t>(i) * 2, sizeof(half));
-                value = half;
-            } else {
-                std::memcpy(&value, indices + static_cast<std::size_t>(i) * 4, sizeof(value));
-            }
-            if (value > largest) {
-                largest = value;
-            }
+    const std::size_t length = static_cast<std::size_t>(total);
+    if (!arena.IsMapped(address, length)) {
+        return false;
+    }
+    const std::byte* src = arena.Ptr(address);
+    if (src == nullptr) {
+        return false;
+    }
+    out->resize(length);
+    if (!CopyUnderGuestReadProbe(src, out->data(), length)) {
+        out->clear();
+        static std::atomic<int> faulted{0};
+        if (faulted.fetch_add(1) < 8) {
+            ARMBAT_LOG_WARN("Armbat",
+                            "gles: index staging faulted on 0x%08x+%zu, draw dropped (guest race)",
+                            address, length);
         }
-        EndGuestReadProbe();
-        *max_index = largest;
-        return true;
+        return false;
     }
-    EndGuestReadProbe();
-    static std::atomic<int> faulted{0};
-    if (faulted.fetch_add(1) < 8) {
-        ARMBAT_LOG_WARN("Armbat",
-                        "gles: index scan faulted on 0x%08x+%zu, draw dropped (guest race)",
-                        address, length);
+    std::uint64_t largest = 0;
+    const std::byte* staged = out->data();
+    for (int i = 0; i < count; ++i) {
+        std::uint32_t value = 0;
+        if (element == 1) {
+            value = static_cast<unsigned char>(staged[i]);
+        } else if (element == 2) {
+            std::uint16_t half = 0;
+            std::memcpy(&half, staged + static_cast<std::size_t>(i) * 2, sizeof(half));
+            value = half;
+        } else {
+            std::memcpy(&value, staged + static_cast<std::size_t>(i) * 4, sizeof(value));
+        }
+        if (value > largest) {
+            largest = value;
+        }
     }
-    return false;
+    *max_index = largest;
+    return true;
 }
+
+namespace {
 
 // The buffer the container believes is bound to target, in the terms the guest
 // uses. Never called while the state mutex is already held elsewhere in a way
@@ -4279,9 +4290,10 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     // glDrawElements and glDrawRangeElements read the same index data; only the
     // argument slots differ. Answers the pointer to hand the driver, or false
     // when the draw has to be dropped.
-    const auto prepare_elements = [state](HleCall& call, int count, unsigned type,
-                                          std::uint32_t address, const char* name,
-                                          void** indices) -> bool {
+    const auto prepare_elements = [&registry, state](HleCall& call, int count, unsigned type,
+                                                     std::uint32_t address, const char* name,
+                                                     void** indices,
+                                                     std::vector<std::byte>* staged_indices) -> bool {
         if (count < 0) {
             return false;
         }
@@ -4293,15 +4305,27 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         const std::size_t index_size = IndexSize(type);
         const std::size_t length =
             index_size != 0 ? static_cast<std::size_t>(count) * index_size : 1;
-        bool ok = true;
-        *indices = OffsetOrPointer(call, address, buffer, length, name, &ok);
-        if (!ok) {
-            return false;
+        std::uint64_t client_max_index = 0;
+        bool has_client_max = false;
+        if (buffer == 0 && count > 0) {
+            if (!StageClientIndices(registry.Arena(), address, count, type, staged_indices,
+                                    &client_max_index)) {
+                RejectBuffer(name, address, length);
+                return false;
+            }
+            *indices = staged_indices->data();
+            has_client_max = true;
+        } else {
+            bool ok = true;
+            *indices = OffsetOrPointer(call, address, buffer, length, name, &ok);
+            if (!ok) {
+                return false;
+            }
         }
         // Client-side attributes are read through the indices, so the largest
         // index the draw can reach bounds the range they have to cover. With an
         // element buffer that value comes from the upload-time scan; without
-        // one the guest's own index array is read here.
+        // one the guest's own index array was staged and scanned above.
         if (count > 0 && HasClientArrays(state)) {
             bool bounded = false;
             std::uint64_t max_index = 0;
@@ -4333,8 +4357,11 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                                                   : bounds.words;
                     bounded = true;
                 }
+            } else if (has_client_max) {
+                max_index = client_max_index;
+                bounded = true;
             } else {
-                bounded = ScanClientIndices(call, address, count, type, &max_index);
+                return false;
             }
             if (!ValidateDrawArrays(call, state, name, max_index, bounded)) {
                 return false;
@@ -4349,11 +4376,16 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             return;
         }
         const int count = static_cast<int>(call.Arg(1));
+        thread_local std::vector<std::byte> t_staged_indices;
         void* indices = nullptr;
-        if (!prepare_elements(call, count, call.Arg(2), call.Arg(3), "glDrawElements", &indices)) {
+        if (!prepare_elements(call, count, call.Arg(2), call.Arg(3), "glDrawElements", &indices,
+                              &t_staged_indices)) {
             return;
         }
         function(call.Arg(0), count, call.Arg(2), indices);
+        if (t_staged_indices.capacity() > (4u << 20)) {
+            std::vector<std::byte>().swap(t_staged_indices);
+        }
     });
     // glDrawRangeElements(mode, start, end, count, type, indices), ES 3.0. It was
     // missing from the registry and every call was a silent no-op: Irrlicht
@@ -4366,11 +4398,16 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             return;
         }
         const int count = static_cast<int>(call.Arg(3));
+        thread_local std::vector<std::byte> t_staged_indices;
         void* indices = nullptr;
-        if (!prepare_elements(call, count, call.Arg(4), call.Arg(5), "glDrawRangeElements", &indices)) {
+        if (!prepare_elements(call, count, call.Arg(4), call.Arg(5), "glDrawRangeElements",
+                              &indices, &t_staged_indices)) {
             return;
         }
         function(call.Arg(0), call.Arg(1), call.Arg(2), count, call.Arg(4), indices);
+        if (t_staged_indices.capacity() > (4u << 20)) {
+            std::vector<std::byte>().swap(t_staged_indices);
+        }
     });
     // glDrawElementsInstanced(mode, count, type, indices, instancecount), ES 3.0:
     // the indices are read and bounded exactly as glDrawElements reads them.
@@ -4382,12 +4419,16 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             return;
         }
         const int count = static_cast<int>(call.Arg(1));
+        thread_local std::vector<std::byte> t_staged_indices;
         void* indices = nullptr;
         if (!prepare_elements(call, count, call.Arg(2), call.Arg(3), "glDrawElementsInstanced",
-                              &indices)) {
+                              &indices, &t_staged_indices)) {
             return;
         }
         function(call.Arg(0), count, call.Arg(2), indices, static_cast<int>(call.Arg(4)));
+        if (t_staged_indices.capacity() > (4u << 20)) {
+            std::vector<std::byte>().swap(t_staged_indices);
+        }
     });
 
     // ---- fixed-function pipeline (GLES 1.x) --------------------------------

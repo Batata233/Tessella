@@ -1,6 +1,7 @@
 #include "armbat/selftest.h"
 
 #include <algorithm>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -9,9 +10,11 @@
 #include <fstream>
 #include <iterator>
 
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include "armbat/a32_machine.h"
+#include "armbat/crash_handler.h"
 #include "armbat/detail/report.h"
 #include "armbat/guest_apk.h"
 #include "armbat/dynamic_loader.h"
@@ -1654,6 +1657,57 @@ SuiteReport RunLoaderSelftest() {
         const bool named = load_error.find("missing_external") != std::string::npos;
         report.Check("elf.reject_import", !missing && named,
                      missing ? "unresolved import was accepted" : load_error);
+    }
+
+    // --- Guest read probe (repeated faults + draw staging) ------------------
+    {
+        InstallCrashHandler();
+        SetCrashArena(arena.Base(), static_cast<std::size_t>(arena.Size()));
+        const long page_raw = ::sysconf(_SC_PAGESIZE);
+        const std::size_t host_page = page_raw > 0 ? static_cast<std::size_t>(page_raw) : 4096;
+        constexpr std::uint32_t kProbeGoodAddr = 0x00600000;
+        constexpr std::uint32_t kProbeFaultAddr = 0x00640000;
+        const bool mapped =
+            arena.Map(kProbeGoodAddr, host_page) && arena.Map(kProbeFaultAddr, host_page);
+        if (mapped) {
+            const std::uint16_t kSampleIndices[] = {4, 2, 9, 1};
+            std::memcpy(arena.Ptr(kProbeGoodAddr), kSampleIndices, sizeof(kSampleIndices));
+            ::mprotect(arena.Ptr(kProbeFaultAddr), host_page, PROT_NONE);
+
+            bool all_dropped = true;
+            bool sigsegv_unblocked = true;
+            std::uint8_t scratch[16] = {};
+            for (int round = 0; round < 5; ++round) {
+                if (CopyUnderGuestReadProbe(arena.Ptr(kProbeFaultAddr), scratch, sizeof(scratch))) {
+                    all_dropped = false;
+                }
+                sigset_t mask;
+                sigemptyset(&mask);
+                if (::sigprocmask(SIG_BLOCK, nullptr, &mask) != 0 ||
+                    sigismember(&mask, SIGSEGV) == 1) {
+                    sigsegv_unblocked = false;
+                }
+            }
+            std::vector<std::byte> staged;
+            std::uint64_t max_index = 0;
+            const bool fault_staged = StageClientIndices(
+                arena, kProbeFaultAddr, 4, 0x1403 /* GL_UNSIGNED_SHORT */, &staged, &max_index);
+            const bool good_staged = StageClientIndices(
+                arena, kProbeGoodAddr, 4, 0x1403 /* GL_UNSIGNED_SHORT */, &staged, &max_index);
+            report.Check("probe.repeated_faults",
+                         all_dropped && sigsegv_unblocked && !fault_staged && good_staged &&
+                             max_index == 9,
+                         detail::Format("dropped=%d unblocked=%d fault_staged=%d good=%d max=%llu",
+                                        all_dropped ? 1 : 0, sigsegv_unblocked ? 1 : 0,
+                                        fault_staged ? 1 : 0, good_staged ? 1 : 0,
+                                        static_cast<unsigned long long>(max_index)));
+            ::mprotect(arena.Ptr(kProbeFaultAddr), host_page, PROT_READ | PROT_WRITE);
+            arena.Unmap(kProbeFaultAddr, host_page);
+            arena.Unmap(kProbeGoodAddr, host_page);
+        } else {
+            report.Fail("probe.repeated_faults", "cannot map probe pages");
+        }
+        SetCrashArena(nullptr, 0);
     }
 
     return finish();

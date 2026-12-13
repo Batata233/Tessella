@@ -265,6 +265,12 @@ void RegisterGlesFunctions(HleRegistry& registry);
 // here for tests/gles_precision_test.cpp.
 void MatchUniformPrecision(unsigned int program, void (*link)(unsigned int));
 
+// Stages a guest client-side index array into `out` under the guest read probe
+// and computes its largest index. Returns false if the range is invalid or a
+// concurrent unmap faults during the copy, so the caller drops the draw.
+bool StageClientIndices(GuestArena& arena, std::uint32_t address, int count, unsigned int type,
+                        std::vector<std::byte>* out, std::uint64_t* max_index);
+
 // The sensor API (android/sensor.h). The host's own sensors are pumped on a
 // thread of the container's and copied into the queues the guest created, so the
 // archive sees the device's accelerometer and gyroscope instead of a null
