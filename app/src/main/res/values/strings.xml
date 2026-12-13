@@ -204,4 +204,20 @@
     <string name="hw_therm_mod">MOD</string>
     <string name="hw_therm_severe">HOT</string>
     <string name="hw_therm_crit">CRIT</string>
+
+    <!-- In-game side drawer quick menu. -->
+    <string name="ingame_menu_title">Quick Menu</string>
+    <string name="ingame_section_live">Live (instant)</string>
+    <string name="ingame_section_restart">Requires restart</string>
+    <string name="ingame_badge_restart">Restart</string>
+    <string name="ingame_edit_controls">Edit Controls</string>
+    <string name="ingame_exit_game">Exit game</string>
+    <string name="ingame_apply_restart">Apply &amp; restart</string>
+    <string name="ingame_pending_changes">Changes pending restart</string>
+    <string name="ingame_close">Close</string>
+    <string name="ingame_engine_mode">Execution engine</string>
+    <string name="ingame_handle_desc">Open quick menu</string>
+    <string name="ingame_ctrl_native">Native</string>
+    <string name="ingame_ctrl_xbox">Xbox</string>
+    <string name="ingame_ctrl_off">Off</string>
 </resources>

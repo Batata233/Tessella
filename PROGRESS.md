@@ -1,5 +1,12 @@
 # PROGRESS
 
+## 2026-12-13 — Fase 3: Configurações Globais, Monitor de Hardware Arrastável e Menu Lateral In-Game
+
+- **Commit 1 (`a64513a`)**: Herança global `override(pkg) ?: global()` em `GuestScreen`/`GuestController`/`GuestLicense`/`GuestNetwork`/`GuestImage`/`EngineSettings`/`HardwareMonitorSettings` (com `.commit()` entre processos); `SettingsScreen` e `GameSettingsScreen` com herança `Global (<valor>)` e reset para global (`SettingsInheritanceTest` verde).
+- **Commit 2 (`811d26e`)**: Monitor de Hardware rootless (`HardwareTelemetry` + `HardwareMonitorOverlay`, sampling 500 ms com `SwapCount()` JNI, `/proc/self/stat`, bateria/potência, térmica API 29+/30+ e probe único sysfs KGSL/Mali com fallback silencioso), arrastável com layouts Horizontal/Vertical (`HardwareTelemetryTest` verde).
+- **Commit 3 (Menu Lateral In-Game)**: `InGameOverlayHost` + `InGameDrawer` sobre `stageRoot` (abertura via `KEYCODE_BACK`, alça discreta de borda ou `SELECT+L1`), pass-through total fora do HUD/alça, seção Ao Vivo (`targetFps`, `fpsUnlocked`, monitor, Editar Controles, Sair) e seção Requer Reinício com `"Aplicar e reiniciar"` (`InGameMenuStateTest` verde).
+- **Gate & Validação no AYN Thor**: `214` testes unitários JVM verdes (`0` falhas, `0` avisos novos); no Thor, **Neon Shadow** validou arrasto do HUD Horizontal (`62 FPS`), abertura do Menu Rápido, queda ao vivo `60 → 30.0 fps` sem reiniciar (`SwapCadence`) e modo Vertical (`30 FPS`, `33.6 ms`); **MC3** validou HUD (`119 FPS`, `8.4 ms`, `GPU 23%`) + Menu Rápido (`0` faults/crashes).
+
 ## 2026-12-13 — Fase 2: Gameplay 3D MC3/Sandstorm, FPS Limiter, EGL14 MSAA e AOT limpo (relatório §9.14)
 
 - **Commit 1 (`launchMode`)**: `GuestLauncher` implementa `singleTop`/`singleTask`/`singleInstance` (`onNewIntent` sem duplicar Activity); MC3 passa da cutscene para Missão 1 em 3D no Thor (`build/lab/mc3/ingame-post-cutscene.png`, **0 faults**).

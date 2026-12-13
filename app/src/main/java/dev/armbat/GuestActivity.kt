@@ -148,6 +148,21 @@ class GuestActivity : ComponentActivity() {
             guest.openCheats()
             return
         }
+        if (BuildConfig.BUILD_TYPE == "debug" && intent.hasExtra(MainActivity.EXTRA_HW_MONITOR)) {
+            val mode = intent.getStringExtra(MainActivity.EXTRA_HW_MONITOR)
+            intent.removeExtra(MainActivity.EXTRA_HW_MONITOR)
+            when (mode?.lowercase()) {
+                "off", "false", "0" -> guest.configureMonitorDebug(false, null)
+                "vertical", "v" -> guest.configureMonitorDebug(true, dev.tessella.monitor.MonitorOrientation.VERTICAL)
+                "horizontal", "h", "on", "true", "1" -> guest.configureMonitorDebug(true, dev.tessella.monitor.MonitorOrientation.HORIZONTAL)
+            }
+            return
+        }
+        if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(MainActivity.EXTRA_IN_GAME_MENU, false)) {
+            intent.removeExtra(MainActivity.EXTRA_IN_GAME_MENU)
+            guest.openInGameMenu()
+            return
+        }
         if (intent.action == MainActivity.ACTION_CLOSE) {
             ArmbatLog.i(TAG, "host closed from the notification")
             ArmbatLog.flush()

@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
      * once the library it names is loaded.
      */
     private var launchRequest by mutableStateOf<String?>(null)
+    private var restartDelayRequested = false
 
     /** Where the boot screen is while [GuestLauncher] prepares an archive. */
     private var launchStage by mutableStateOf(LaunchStage.PREPARE)
@@ -194,6 +195,10 @@ class MainActivity : ComponentActivity() {
         applyControllerExtra(intent)
         applyGraphicsExtras(intent)
         applyShowUpdateExtra(intent)
+        if (intent?.getBooleanExtra(EXTRA_RESTART_GUEST, false) == true) {
+            intent?.removeExtra(EXTRA_RESTART_GUEST)
+            restartDelayRequested = true
+        }
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
         // Only on a fresh start: after a recreation the view intent is still
         // attached, and importing the same archive twice is exactly what the
@@ -361,7 +366,38 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        if (BuildConfig.BUILD_TYPE == "debug" && intent.hasExtra(EXTRA_HW_MONITOR)) {
+            val mode = intent.getStringExtra(EXTRA_HW_MONITOR)
+            intent.removeExtra(EXTRA_HW_MONITOR)
+            when (mode?.lowercase()) {
+                "off", "false", "0" -> guest.configureMonitorDebug(false, null)
+                "vertical", "v" -> guest.configureMonitorDebug(true, dev.tessella.monitor.MonitorOrientation.VERTICAL)
+                "horizontal", "h", "on", "true", "1" -> guest.configureMonitorDebug(true, dev.tessella.monitor.MonitorOrientation.HORIZONTAL)
+            }
+            runCatching {
+                startActivity(
+                    Intent(this, GuestActivity::class.java)
+                        .putExtra(EXTRA_HW_MONITOR, mode)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+        if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(EXTRA_IN_GAME_MENU, false)) {
+            intent.removeExtra(EXTRA_IN_GAME_MENU)
+            guest.openInGameMenu()
+            runCatching {
+                startActivity(
+                    Intent(this, GuestActivity::class.java)
+                        .putExtra(EXTRA_IN_GAME_MENU, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
         applyShowUpdateExtra(intent)
+        if (intent.getBooleanExtra(EXTRA_RESTART_GUEST, false)) {
+            intent.removeExtra(EXTRA_RESTART_GUEST)
+            restartDelayRequested = true
+        }
         intent.getStringExtra(EXTRA_LAUNCH)?.let { target ->
             intent.removeExtra(EXTRA_LAUNCH)
             launchRequest = target
@@ -983,8 +1019,13 @@ class MainActivity : ComponentActivity() {
                 return@LaunchedEffect
             }
             val target = launchRequest ?: return@LaunchedEffect
+            val delayRestart = restartDelayRequested
+            restartDelayRequested = false
             launchRequest = null
             intent?.removeExtra(EXTRA_LAUNCH)
+            if (delayRestart) {
+                kotlinx.coroutines.delay(500L)
+            }
             apps.firstOrNull { it.packageName == target }?.let { run(it) }
         }
 
@@ -1671,6 +1712,9 @@ class MainActivity : ComponentActivity() {
         /** Tessella (só depuração): abre o editor de controles do jogo em execução. */
         const val EXTRA_CONTROLS_EDITOR = "controls_editor"
         const val EXTRA_CHEATS = "cheats"
+        const val EXTRA_IN_GAME_MENU = "in_game_menu"
+        const val EXTRA_HW_MONITOR = "hw_monitor"
+        const val EXTRA_RESTART_GUEST = "restart_guest"
         const val EXTRA_NETWORK = "network"
         const val EXTRA_LICENSE = "license"
         const val EXTRA_CONTROLLER = "controller"

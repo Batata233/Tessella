@@ -190,4 +190,20 @@
     <string name="hw_therm_mod">MOD</string>
     <string name="hw_therm_severe">QUENTE</string>
     <string name="hw_therm_crit">CRÍT</string>
+
+    <!-- Menu lateral rápido dentro do jogo. -->
+    <string name="ingame_menu_title">Menu Rápido</string>
+    <string name="ingame_section_live">Ao vivo (imediato)</string>
+    <string name="ingame_section_restart">Requer reinício</string>
+    <string name="ingame_badge_restart">Reiniciar</string>
+    <string name="ingame_edit_controls">Editar Controles</string>
+    <string name="ingame_exit_game">Sair do jogo</string>
+    <string name="ingame_apply_restart">Aplicar e reiniciar</string>
+    <string name="ingame_pending_changes">Alterações pendentes de reinício</string>
+    <string name="ingame_close">Fechar</string>
+    <string name="ingame_engine_mode">Motor de execução</string>
+    <string name="ingame_handle_desc">Abrir menu rápido</string>
+    <string name="ingame_ctrl_native">Nativo</string>
+    <string name="ingame_ctrl_xbox">Xbox</string>
+    <string name="ingame_ctrl_off">Desl.</string>
 </resources>

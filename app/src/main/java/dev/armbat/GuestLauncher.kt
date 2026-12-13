@@ -2679,6 +2679,7 @@ class GuestLauncher(private val host: Activity) {
 
     /** Controles do jogo em execução (gamepad, toque virtual, overlay). */
     private var input: dev.tessella.input.TessellaInput? = null
+    private var inGameOverlay: dev.tessella.ingame.InGameOverlayHost? = null
 
     private var controlsTouchReported = false
 
@@ -2724,12 +2725,37 @@ class GuestLauncher(private val host: Activity) {
                 },
                 injectKey = { event -> frame.deliverKey(event) },
             )
+            controls?.onOpenInGameMenu = { inGameOverlay?.toggleMenu() }
+            controls?.onPanelVisibilityChanged = { open -> inGameOverlay?.setControlsOverlayOpen(open) }
+            val overlay = inGameOverlay ?: dev.tessella.ingame.InGameOverlayHost(
+                context = host,
+                packageName = pkg,
+                guestTitle = runCatching {
+                    session.context.applicationInfo
+                        .loadLabel(session.context.packageManager)
+                        .toString()
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: pkg,
+                onEditControls = { openControlsEditor() },
+                onExitGame = { exitFromInGameMenu() },
+                onRestartGame = { restartFromInGameMenu(pkg) },
+            ).also { inGameOverlay = it }
+            controls?.let { overlay.setControlsOverlayOpen(it.isPanelOpen()) }
+            overlay.attach(root)
         }
         return root
     }
 
     /** Tecla física: os controles do Tessella decidem primeiro (true = consumida). */
     fun onInputKey(event: KeyEvent): Boolean {
+        if (inGameOverlay?.isMenuOpen == true) {
+            if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                    inGameOverlay?.closeMenu()
+                }
+                return true
+            }
+            return false
+        }
         if (runCatching { input?.onKeyEvent(event) == true }.getOrDefault(false)) {
             return true
         }
@@ -2738,6 +2764,9 @@ class GuestLauncher(private val host: Activity) {
 
     /** Eixos do gamepad: idem, e depois a fila de input do próprio archive. */
     fun onInputMotion(event: MotionEvent): Boolean {
+        if (inGameOverlay?.isMenuOpen == true) {
+            return false
+        }
         if (runCatching { input?.onGenericMotionEvent(event) == true }.getOrDefault(false)) {
             return true
         }
@@ -2805,6 +2834,43 @@ class GuestLauncher(private val host: Activity) {
 
     fun openCheats() {
         input?.openCheats()
+    }
+
+    fun openInGameMenu() {
+        inGameOverlay?.openMenu()
+    }
+
+    fun configureMonitorDebug(enabled: Boolean?, orientation: dev.tessella.monitor.MonitorOrientation?) {
+        inGameOverlay?.configureMonitorDebug(enabled, orientation)
+    }
+
+    private fun exitFromInGameMenu() {
+        ArmbatLog.i(TAG, "exiting guest from in-game side menu")
+        val finishHost = onFinished
+        if (finishHost != null) {
+            finishHost()
+        } else {
+            host.finish()
+        }
+    }
+
+    private fun restartFromInGameMenu(packageName: String) {
+        ArmbatLog.i(TAG, "restarting guest $packageName from in-game side menu")
+        val restartIntent = Intent(host, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_LAUNCH, packageName)
+            .putExtra(MainActivity.EXTRA_RESTART_GUEST, true)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            )
+        runCatching { host.startActivity(restartIntent) }
+        val finishHost = onFinished
+        if (finishHost != null) {
+            finishHost()
+        } else {
+            host.finish()
+        }
     }
 
     /** Puts the activity's decor into the host and makes it the visible one. */
@@ -3401,7 +3467,19 @@ class GuestLauncher(private val host: Activity) {
      * own back behaviour.
      */
     fun pressBack(): Boolean {
+        if (input?.isPanelOpen() == true) {
+            return true
+        }
+        val overlay = inGameOverlay
+        if (overlay != null && overlay.isMenuOpen) {
+            overlay.closeMenu()
+            return true
+        }
         val hosted = hosted ?: return false
+        if (overlay != null) {
+            overlay.openMenu()
+            return true
+        }
         val time = android.os.SystemClock.uptimeMillis()
         val down = backKey(time, KeyEvent.ACTION_DOWN)
         val up = backKey(time, KeyEvent.ACTION_UP)
@@ -3546,6 +3624,8 @@ class GuestLauncher(private val host: Activity) {
     fun destroy() {
         runCatching { dev.tessella.engine.TessellaSession.flush(currentGuestPackage) }
         GuestDisplay.setVirtual(null)
+        runCatching { inGameOverlay?.detach() }
+        inGameOverlay = null
         runCatching { input?.detach() }
         input = null
         stageRoot?.removeAllViews()

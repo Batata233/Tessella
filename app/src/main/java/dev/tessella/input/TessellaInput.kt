@@ -59,6 +59,8 @@ class TessellaInput(
 ) {
     /** Cor de destaque do overlay e do editor. */
     var accent: Color = ControlsDefaultAccent
+    var onOpenInGameMenu: (() -> Unit)? = null
+    var onPanelVisibilityChanged: ((Boolean) -> Unit)? = null
 
     private val appContext = context.applicationContext ?: context
     private val main = Handler(Looper.getMainLooper())
@@ -113,7 +115,13 @@ class TessellaInput(
     private val cheatsChord = ChordDetector(
         scheduler,
         keys = setOf(GamepadCodes.BUTTON_SELECT, GamepadCodes.BUTTON_R1),
+        holdMs = 1000L,
     ) { openCheats() }
+    private val menuChord = ChordDetector(
+        scheduler,
+        keys = setOf(GamepadCodes.BUTTON_SELECT, GamepadCodes.BUTTON_L1),
+        holdMs = 600L,
+    ) { onOpenInGameMenu?.invoke() }
     private val nav = StickNavigator(scheduler) { code, down, repeat ->
         val now = SystemClock.uptimeMillis()
         editorKey(
@@ -162,6 +170,7 @@ class TessellaInput(
         mapper.realCancel()
         chord.reset()
         cheatsChord.reset()
+        menuChord.reset()
         nav.reset()
         passedDown.clear()
         host?.let { (it.parent as? ViewGroup)?.removeView(it) }
@@ -196,6 +205,7 @@ class TessellaInput(
         if (event.repeatCount == 0) {
             chord.onKey(code, down)
             cheatsChord.onKey(code, down)
+            menuChord.onKey(code, down)
         }
         keyDeviceId = event.deviceId
         keySource = event.source
@@ -284,6 +294,8 @@ class TessellaInput(
 
     // ------------------------------------------------------------------ editor
 
+    fun isPanelOpen(): Boolean = panelOpen
+
     /** Abre o editor visual sobre o jogo (também pelo acorde SELECT+START, 1 s). */
     /** Abre o painel de cheats sobre o jogo (também pelo acorde SELECT+R1, 1 s). */
     fun openCheats() {
@@ -291,24 +303,30 @@ class TessellaInput(
         if (panelOpen) return
         chord.reset()
         cheatsChord.reset()
+        menuChord.reset()
         mapper.releaseAll()
         ui.cheats = CheatsState(packageName)
         h.setEditing(true)
+        onPanelVisibilityChanged?.invoke(true)
     }
 
     internal fun closeCheats() {
         nav.reset()
         ui.cheats = null
         host?.setEditing(false)
+        onPanelVisibilityChanged?.invoke(panelOpen)
     }
 
     fun openEditor() {
         val h = host ?: return
         if (panelOpen) return
         chord.reset()
+        cheatsChord.reset()
+        menuChord.reset()
         mapper.releaseAll()
         ui.editor = EditorState(profile)
         h.setEditing(true)
+        onPanelVisibilityChanged?.invoke(true)
     }
 
     internal fun closeEditor(save: ControlProfile?) {
@@ -316,6 +334,7 @@ class TessellaInput(
         nav.reset()
         ui.editor = null
         host?.setEditing(false)
+        onPanelVisibilityChanged?.invoke(panelOpen)
     }
 
     private fun applyProfile(p: ControlProfile) {
