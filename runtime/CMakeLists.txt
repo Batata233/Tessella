@@ -22,6 +22,7 @@ add_library(armbat_core STATIC
     src/hle/image_enhance.cpp
     src/hle/smaa_tables.cpp
     src/kernel/guest_kernel.cpp
+    src/kernel/legacy_font_compat.cpp
     src/kernel/read_window.cpp
     src/kernel/guest_signal.cpp
     src/kernel/guest_memory.cpp

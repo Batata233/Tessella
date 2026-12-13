@@ -44,3 +44,8 @@ target_compile_features(gles_compressed_test PRIVATE cxx_std_20)
 add_executable(native_start_gate_test native_start_gate_test.cpp)
 target_link_libraries(native_start_gate_test PRIVATE armbat_core armbat_warnings)
 target_compile_features(native_start_gate_test PRIVATE cxx_std_20)
+
+# Generic legacy FreeType font compatibility (SFNT VF detection & static TTF fallback).
+add_executable(legacy_font_compat_test legacy_font_compat_test.cpp)
+target_link_libraries(legacy_font_compat_test PRIVATE armbat_core armbat_warnings)
+target_compile_features(legacy_font_compat_test PRIVATE cxx_std_20)

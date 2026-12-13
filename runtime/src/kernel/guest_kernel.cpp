@@ -1,4 +1,5 @@
 #include "armbat/guest_kernel.h"
+#include "armbat/legacy_font_compat.h"
 #include "armbat/tessella_mods.h"
 
 #include <algorithm>
@@ -1261,11 +1262,11 @@ bool GuestKernel::WriteGuest(std::uint32_t address, const void* data, std::size_
 std::string GuestKernel::MapPath(const std::string& guest_path) const {
     const std::string translated = TranslateProcThreadPath(guest_path);
     // Tessella: o overlay de arquivos dos mods vem depois do mapeamento do
-    // container, sobre o caminho de host final.
-    if (path_mapper_) {
-        return tessella::mods::Redirect(path_mapper_(translated));
-    }
-    return tessella::mods::Redirect(translated);
+    // container, sobre o caminho de host final; fontes variáveis/incompatíveis
+    // do sistema são redirecionadas para uma TTF estática legada.
+    std::string host_path = path_mapper_ ? path_mapper_(translated) : translated;
+    host_path = tessella::mods::Redirect(host_path);
+    return font_compat::MaybeRedirectSystemFontPath(host_path);
 }
 
 int GuestKernel::ServeMaps() {
@@ -2338,18 +2339,45 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
             TrackGuestFd(maps);
             return maps;
         }
-        const std::string host_path = MapPath(path);
+        std::string host_path = MapPath(path);
 
-        const int fd = with_directory
-                           ? ::openat(static_cast<int>(args[0]), host_path.c_str(), flags, mode)
-                           : ::open(host_path.c_str(), flags, mode);
-        TracePath(path, host_path, fd < 0 ? -errno : 0);
+        int fd = with_directory
+                     ? ::openat(static_cast<int>(args[0]), host_path.c_str(), flags, mode)
+                     : ::open(host_path.c_str(), flags, mode);
+        int open_errno = fd < 0 ? errno : 0;
+        if (fd < 0 && open_errno == ENOENT) {
+            const std::string fallback =
+                font_compat::ResolveMissingReadOnlyFontFallback(path, flags);
+            if (!fallback.empty() && fallback != host_path) {
+                const int fallback_fd =
+                    with_directory
+                        ? ::openat(static_cast<int>(args[0]), fallback.c_str(), flags, mode)
+                        : ::open(fallback.c_str(), flags, mode);
+                if (fallback_fd >= 0) {
+                    static std::mutex s_font_log_mutex;
+                    static std::unordered_set<std::string> s_font_logged_paths;
+                    bool should_log = false;
+                    {
+                        std::lock_guard<std::mutex> lock(s_font_log_mutex);
+                        should_log = s_font_logged_paths.insert(path).second;
+                    }
+                    if (should_log) {
+                        ARMBAT_LOG_INFO("Armbat", "vfs: legacy font fallback '%s' -> '%s'",
+                                        path.c_str(), fallback.c_str());
+                    }
+                    fd = fallback_fd;
+                    open_errno = 0;
+                    host_path = fallback;
+                }
+            }
+        }
+        TracePath(path, host_path, fd < 0 ? -open_errno : 0);
         if (fd >= 0) {
             // A descriptor the guest may only read is served from a window: the
             // position then lives in the description, not in the host descriptor.
             TrackGuestFd(fd, nullptr, (flags & O_ACCMODE) == O_RDONLY);
         }
-        return fd < 0 ? -errno : fd;
+        return fd < 0 ? -open_errno : fd;
     }
 
     case kSysClose: {
