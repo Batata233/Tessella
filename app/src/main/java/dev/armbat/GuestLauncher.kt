@@ -262,6 +262,7 @@ class GuestLauncher(private val host: Activity) {
         private val guestDisplay: Display,
         private val guestPackage: String,
         private val startGuest: (Intent) -> Boolean,
+        private val nativeHost: Boolean = false,
     ) : ContextWrapper(base) {
         private var guestTheme: Resources.Theme? = null
 
@@ -620,12 +621,22 @@ class GuestLauncher(private val host: Activity) {
         }
 
         override fun getCacheDir(): File {
-            val dir = File(GuestStorage.dataDir(guestPackage), "cache")
-            if (!dir.exists()) {
-                GuestStorage.ensure(guestPackage)
+            if (!nativeHost) {
+                val externalCacheTree = File(GuestStorage.dataDir(guestPackage), "cache")
+                if (!externalCacheTree.exists()) {
+                    GuestStorage.ensure(guestPackage)
+                }
             }
-            return dir
+            return resolveGuestCacheDir(
+                baseContext.cacheDir,
+                GuestStorage.dataDir(guestPackage),
+                guestPackage,
+                nativeHost,
+            )
         }
+
+        override fun getCodeCacheDir(): File =
+            resolveGuestCodeCacheDir(super.getCodeCacheDir(), guestPackage, nativeHost)
 
         /**
          * The framework keeps the internal and the external files directory
@@ -1678,6 +1689,7 @@ class GuestLauncher(private val host: Activity) {
         // core is the architecture it was built for, so the platform maps it
         // and the container only has to start the activity it exports.
         val hostLibrary: String?,
+        val nativeHost: Boolean = false,
     )
 
     private fun prepare(apkPath: String): Prepared {
@@ -1816,6 +1828,7 @@ class GuestLauncher(private val host: Activity) {
             resolution = resolution,
             refreshRate = refreshRate,
             hostLibrary = hostLibrary,
+            nativeHost = native.host,
         )
     }
 
@@ -2013,6 +2026,7 @@ class GuestLauncher(private val host: Activity) {
             screen.display.display,
             prepared.packageName,
             startGuest = { startGuestActivity(it, -1) },
+            nativeHost = prepared.nativeHost,
         )
         GuestDisplay.setVirtual(measuredDisplay(screen.display.display))
         val guestLibraries = File(host.codeCacheDir.absolutePath + GUEST_LIBRARY_DIR)
@@ -4419,7 +4433,39 @@ class GuestLauncher(private val host: Activity) {
         runCatching { field(target, name, value) }
     }
 
-    private companion object {
+    internal companion object {
+        /**
+         * Resolves the cache directory visible to the guest via `Context.getCacheDir()`.
+         *
+         * In `native-host` mode (self-contained 64-bit archives running directly on the host linker),
+         * POSIX contracts such as `unlink()` on an open temp file followed by `fstat(fd)->st_nlink == 0`
+         * require real internal app storage (ext4/f2fs) instead of `/sdcard` FUSE. Emulated 32-bit games
+         * preserve `GuestStorage.dataDir(guestPackage)/cache` so Java and runtime path mapping agree.
+         */
+        internal fun resolveGuestCacheDir(
+            hostCacheDir: File,
+            guestDataDir: File,
+            guestPackage: String,
+            nativeHost: Boolean,
+        ): File = if (nativeHost) {
+            File(hostCacheDir, "guest/$guestPackage").apply { mkdirs() }
+        } else {
+            File(guestDataDir, "cache").apply { mkdirs() }
+        }
+
+        /**
+         * Resolves `Context.getCodeCacheDir()`, isolating `native-host` archives per package under the
+         * host's private code cache while keeping 32-bit emulated archives unchanged.
+         */
+        internal fun resolveGuestCodeCacheDir(
+            hostCodeCacheDir: File,
+            guestPackage: String,
+            nativeHost: Boolean,
+        ): File = if (nativeHost) {
+            File(hostCodeCacheDir, "guest/$guestPackage").apply { mkdirs() }
+        } else {
+            hostCodeCacheDir
+        }
         const val TAG = "Armbat"
         // The launcher that owns this process's guest world, null until one is
         // built. The world belongs to the process (see endWorld), so a second

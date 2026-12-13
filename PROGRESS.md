@@ -1,5 +1,19 @@
 # PROGRESS
 
+## 2026-12-13 — Dead Space (1.2.0): `cacheDir` POSIX em `native-host` e cena 3D no Thor (relatório §9.13)
+
+- **Causa raiz**: `Arm32Bridge` cria `$TMPDIR/arm32-cpuinfo-XXXXXX`, chama `unlink` com
+  `fd` aberto e exige `st_nlink == 0`; em `/sdcard` (FUSE), o `.fuse_hidden` quebrava o
+  `ARMv7 cpuinfo selfcheck`.
+- **Fix genérico (`GuestLauncher.kt`)**: em modo `native-host`, `GuestContext.getCacheDir()`
+  e `getCodeCacheDir()` apontam para `host.{cacheDir,codeCacheDir}/guest/<pkg>` (ext4/f2fs
+  privado), mantendo `externalCacheDir` e todos os jogos 32-bit inalterados.
+- **Gate**: `./gradlew :app:assembleDebug :app:testDebugUnitTest` verde (`193` testes, `0` falhas,
+  incluindo `GuestCacheDirTest`).
+- **Thor (`deadspace-v2`)**: `ARMv7 cpuinfo selfcheck uid=10135 result=PASS`,
+  `DeadSpaceGLES3: OpenGL ES 3.2`, menu `//Select Difficulty` → cena 3D em tempo real
+  com texturas corretas e **0 faults** (`build/lab/deadspace/gameplay.png`).
+
 ## 2026-12-13 — MC3: `isInstallScreen` estrutural, `drmNativeStart` por manifest e menu 3D no Thor (relatório §9.12)
 
 - **Fixes genéricos**: `GuestDex.kt` (v51) torna `isInstallScreen(method)` estrutural

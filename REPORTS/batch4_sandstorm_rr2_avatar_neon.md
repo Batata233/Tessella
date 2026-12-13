@@ -698,3 +698,33 @@ manifesto para gerar os arquivos que a ingestão não trouxe.
     `MyVideoView` → `GLGame`); o abort subsequente em `GameRenderer.nativeInit`
     (`GetArrayLength` em `GOOGLE_DRM checkoint 1`) é pré-existente do `nativeStart` não
     patcheado em `libCopStory.so`.
+
+## 9.13 Dead Space (1.2.0) — `cacheDir` POSIX em modo `native-host` e validação `deadspace-v2`
+
+- **Causa raiz (`deadspace-v1` no build `b6fe2a2`)**:
+  - `com.eamobile.BridgeInit.init()` define `TMPDIR = activity.getCacheDir()` antes do
+    self-check do `Arm32Bridge` embutido em `lib/arm64-v8a/libDeadSpace.so`.
+  - O `Arm32Bridge_CPU` abre `$TMPDIR/arm32-cpuinfo-XXXXXX` via `mkstemp`, reabre com
+    `open`, chama `unlink()` e valida `fstat(fd)->st_nlink == 0`. No `GuestContext.getCacheDir()`
+    anterior (`/storage/emulated/0/Tessella/android/data/.../cache`), o FUSE/MediaProvider
+    mantinha `st_nlink == 1` (`.fuse_hidden*`), causando `ARMv7 cpuinfo selfcheck result=FAIL`
+    e `std::logic_error: Guest ELF is not loaded` (`SIGABRT`).
+- **Correção genérica (`GuestLauncher.kt`)**:
+  - Helpers `GuestLauncher.resolveGuestCacheDir` e `GuestLauncher.resolveGuestCodeCacheDir`:
+    quando `nativeHost == true`, `GuestContext.getCacheDir()` e `getCodeCacheDir()` passam
+    a responder com diretórios privados internos do host
+    (`File(host.cacheDir, "guest/$guestPackage")` e
+    `File(host.codeCacheDir, "guest/$guestPackage")`, ext4/f2fs com semântica POSIX),
+    preservando `getExternalCacheDir()` e todos os paths dos jogos 32-bit emulados.
+  - Gate unitário: [GuestCacheDirTest.kt](app/src/test/java/dev/armbat/GuestCacheDirTest.kt)
+    cobre `nativeHost == true` vs `false` e contrato de `unlink` com arquivo aberto
+    (`193` testes no total, `0` falhas).
+- **Validação no AYN Thor (`192.168.1.198:5555`, `deadspace-v2`)**:
+  - `--es launch com.eamobile.deadspace_full_azn --es license on --es controller native --es mode dynamic_jit`,
+    confirmação no modal `"APK 64-bit"` (`"Abrir mesmo assim"`).
+  - Log (`/data/local/tmp/deadspace-v2.log`): `Arm32Bridge_CPU: ARMv7 cpuinfo selfcheck uid=10135 result=PASS`,
+    `guest activity shown: com.eamobile.deadspace_full_azn.DeadSpaceActivity`,
+    `DeadSpaceGLES3: OpenGL ES 3.2`, **0 faults**.
+  - Evidência visual: tela de dicas (`v2-25s.png`) → `//Select Difficulty` → cena 3D em
+    tempo real completamente texturizada (`build/lab/deadspace/gameplay.png`).
+
