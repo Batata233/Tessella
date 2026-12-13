@@ -638,3 +638,25 @@ manifesto para gerar os arquivos que a ingestão não trouxe.
   - **Regressão N.O.V.A. 3 (`com.gameloft.android.ANMP.GloftN3HM`)**:
     `glDrawElements=1817`, `glCompressedTexImage2D=623`, `glDeleteTextures=3`,
     0 faults.
+
+## 9.11 MC Sandstorm HD — validação `sandstorm-v5` no build `7db7e53` (intro → menu interativo)
+
+- **Setup no AYN Thor (`192.168.1.198:5555`)**: build `7db7e53` com
+  `--es launch com.gameloft.android.GAND.GloftMCHP --es license on --es controller native --es mode dynamic_jit`
+  (log em `/data/local/tmp/sandstorm-v5.log`).
+- **Transição & controle de task**:
+  - `GameInstaller` → `Sandstorm` → `MyVideoView`, com
+    `guest task: moveTaskToBack(true) absorbed for com.gameloft.android.GAND.GloftMCHP.Sandstorm`
+    mantendo a task em foreground contínuo (`GuestActivity` em `topResumedActivity`).
+  - `state-v4.png` mostrou o vídeo de intro em execução sem `mSkip` inicialmente
+    visível; em `sandstorm-v5`, o toque na tela revelou
+    `com.gameloft.android.GAND.GloftMCHP:id/skip` em `[883,916][1037,1053]`.
+  - O `input tap 960 985` encerrou `MyVideoView` e devolveu foco limpo para
+    `com.gameloft.android.GAND.GloftMCHP.Sandstorm`.
+- **Renderização e interação**:
+  - Tela inicial ("MODERN COMBAT SANDSTORM" / "НАЖМИТЕ НА ЭКРАН") avançou com
+    toque em `960 540` para o menu principal completo (`НОВАЯ ИГРА`,
+    `ВЫБОР УРОВНЯ`, `СЕТЕВАЯ ИГРА`, `ВЫХОД`, `Gameloft LIVE`).
+  - `gfx counts`: `glDrawElements=13861`, `glDrawArrays=15`, `glGenTextures=6`,
+    `glTexImage2D=15`, `glBindTexture=6625`, **0 faults**.
+  - Evidência visual: `build/lab/sandstorm/gameplay.png`.

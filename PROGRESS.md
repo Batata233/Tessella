@@ -1,5 +1,19 @@
 # PROGRESS
 
+## 2026-12-13 — MC Sandstorm HD: handoff pós-intro e menu interativo validados no Thor (relatório §9.11)
+
+- **Build testado (`7db7e53`)**: lançado no Thor (`192.168.1.198:5555`) com
+  `--es license on --es controller native --es mode dynamic_jit`.
+- **Intro & foreground**: `GuestTask.moveTaskToBack(true)` absorvido para
+  `Sandstorm` na ida para `MyVideoView` (`MediaPlayerNative` info `(3, 0)`).
+  Toque revelou `id/skip` (`[883,916][1037,1053]`), fechando `MyVideoView` com
+  handoff limpo de volta para `com.gameloft.android.GAND.GloftMCHP.Sandstorm`.
+- **Menu & render**: tela de título e menu principal interativo (`НОВАЯ ИГРА`,
+  `ВЫБОР УРОВНЯ`, `СЕТЕВАЯ ИГРА`, `ВЫХОД`) renderizados com texturas intactas
+  (`glDrawElements=13861`, `glDrawArrays=15`, `glGenTextures=6`,
+  `glTexImage2D=15`, `glBindTexture=6625`, 0 faults).
+- **Evidência**: `build/lab/sandstorm/gameplay.png` e `/data/local/tmp/sandstorm-v5.log`.
+
 ## 2026-12-13 — Avatar HD: texturas S3TC/DXT corrigidas via decodificador SW + dispatch GLES 1.x (relatório §9.10)
 
 - **Causa raiz**: `libavatar.so` (`GLES11Texture::Load`) envia todas as
