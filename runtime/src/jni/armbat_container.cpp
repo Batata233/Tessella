@@ -1550,6 +1550,16 @@ Java_dev_armbat_GuestNatives_setFpsUnlocked(JNIEnv* /*env*/, jclass /*self*/, jb
     armbat::tessella::SetFpsUnlocked(enabled == JNI_TRUE);
 }
 
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_armbat_GuestNatives_swapCount(JNIEnv* /*env*/, jclass /*self*/) {
+    return static_cast<jlong>(armbat::tessella::SwapCount());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_resetSwapCount(JNIEnv* /*env*/, jclass /*self*/) {
+    armbat::tessella::ResetSwapCount();
+}
+
 // Called from GuestPresent, which the archive's own EGL code reaches through a
 // call injected into its dex. An application that presents from Java has no
 // window this process ever saw, so the finished frame is sharpened here, on the

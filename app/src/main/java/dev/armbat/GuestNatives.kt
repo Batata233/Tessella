@@ -326,6 +326,12 @@ internal object GuestNatives {
     /** Alterna ao vivo a liberação de eglSwapInterval. */
     external fun setFpsUnlocked(enabled: Boolean)
 
+    /** Contagem monotônica de swaps de frame (eglSwapBuffers nativo + GuestPresent). */
+    external fun swapCount(): Long
+
+    /** Zera o contador de swaps (opcional para início de sessão). */
+    external fun resetSwapCount()
+
     /**
      * System properties that take precedence over the container's device
      * profile, as flattened key/value pairs (see GuestDevice). Empty restores

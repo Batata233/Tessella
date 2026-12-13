@@ -189,4 +189,19 @@
     <string name="hw_monitor_reset_desc">Return the draggable HUD to its default corner</string>
     <string name="global_controller_note">Default physical controller behavior for games without an override.</string>
     <string name="global_advanced_defaults_note">Default network and offline license verification used when a game inherits the global setting.</string>
+
+    <!-- Draggable hardware monitor HUD metrics and thermal labels. -->
+    <string name="hw_metric_fps">%1$d FPS</string>
+    <string name="hw_metric_ms">%1$.1f ms</string>
+    <string name="hw_metric_cpu">CPU %1$d%%</string>
+    <string name="hw_metric_gpu">GPU %1$d%%</string>
+    <string name="hw_metric_bat">%1$d%%</string>
+    <string name="hw_metric_bat_temp">%1$.0f°C</string>
+    <string name="hw_metric_watts">%1$.1fW</string>
+    <string name="hw_metric_therm">THR %1$s</string>
+    <string name="hw_therm_none">OK</string>
+    <string name="hw_therm_light">WARM</string>
+    <string name="hw_therm_mod">MOD</string>
+    <string name="hw_therm_severe">HOT</string>
+    <string name="hw_therm_crit">CRIT</string>
 </resources>

@@ -175,4 +175,19 @@
     <string name="hw_monitor_reset_desc">Retornar o HUD arrastável para o canto padrão</string>
     <string name="global_controller_note">Comportamento padrão do controle físico para jogos sem ajuste próprio.</string>
     <string name="global_advanced_defaults_note">Padrões de rede e licença offline usados quando o jogo herda a configuração global.</string>
+
+    <!-- Métricas e rótulos térmicos do monitor de hardware arrastável. -->
+    <string name="hw_metric_fps">%1$d FPS</string>
+    <string name="hw_metric_ms">%1$.1f ms</string>
+    <string name="hw_metric_cpu">CPU %1$d%%</string>
+    <string name="hw_metric_gpu">GPU %1$d%%</string>
+    <string name="hw_metric_bat">%1$d%%</string>
+    <string name="hw_metric_bat_temp">%1$.0f°C</string>
+    <string name="hw_metric_watts">%1$.1fW</string>
+    <string name="hw_metric_therm">TÉR %1$s</string>
+    <string name="hw_therm_none">OK</string>
+    <string name="hw_therm_light">MORNO</string>
+    <string name="hw_therm_mod">MOD</string>
+    <string name="hw_therm_severe">QUENTE</string>
+    <string name="hw_therm_crit">CRÍT</string>
 </resources>
