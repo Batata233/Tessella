@@ -169,6 +169,24 @@ class GuestLauncher(private val host: Activity) {
             if (name.startsWith(CONTAINER_PACKAGE)) {
                 return super.loadClass(name, resolve)
             }
+            // <uses-library android:name="org.apache.http.legacy"/> attaches
+            // the real legacy Apache HTTP jar to `parent` (PathClassLoader),
+            // not to BootClassLoader (`platformLoader`). APKs targeting API
+            // 23+ often bundle compile-time `Stub!` copies of org.apache.http.*
+            // that throw `RuntimeException("Stub!")` if loaded via `findClass`
+            // first. Delegate `org.apache.http.*` to `parent` first and fall
+            // back to `findClass` only when `parent` does not carry the class
+            // (e.g. bundled add-ons like httpmime).
+            if (shouldDelegateLegacyApacheFirst(name)) {
+                return synchronized(this) {
+                    loadParentFirstWithGuestFallback(
+                        name,
+                        findLoaded = ::findLoadedClass,
+                        loadParent = { parent.loadClass(it) },
+                        findGuest = ::findClass,
+                    )
+                }
+            }
             // An installed application's loader has only the platform above
             // it. The container's loader, the parent here, also carries the
             // container's own androidx, Kotlin and Compose, and asking it first
@@ -4621,6 +4639,26 @@ class GuestLauncher(private val host: Activity) {
 
         /** The package the container's webkit stand-ins answer for (see GuestClassLoader). */
         const val WEBKIT_PACKAGE = "android.webkit."
+
+        /** Framework optional library attached to the host PathClassLoader via `<uses-library>`. */
+        const val APACHE_HTTP_PACKAGE = "org.apache.http."
+
+        internal fun shouldDelegateLegacyApacheFirst(name: String): Boolean =
+            name.startsWith(APACHE_HTTP_PACKAGE)
+
+        internal inline fun loadParentFirstWithGuestFallback(
+            name: String,
+            findLoaded: (String) -> Class<*>?,
+            loadParent: (String) -> Class<*>,
+            findGuest: (String) -> Class<*>,
+        ): Class<*> {
+            findLoaded(name)?.let { return it }
+            return try {
+                loadParent(name)
+            } catch (_: ClassNotFoundException) {
+                findGuest(name)
+            }
+        }
 
         /**
          * Context.getSharedPreferences(File, int): out of the public SDK, but in
