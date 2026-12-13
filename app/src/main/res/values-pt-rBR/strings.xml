@@ -91,7 +91,7 @@
     <string name="gl_api_es3">3.0 -> 2.0</string>
     <string name="gl_api_mixed">1.x e 2.0</string>
     <string name="gl_api_archive">%1$s (do APK)</string>
-    <string name="display_inherit">Global - %1$s</string>
+    <string name="display_inherit">Global (%1$s)</string>
     <string name="updates">Atualizações</string>
     <string name="update_check_now">Procurar atualizações</string>
     <string name="update_channel">Canal de atualização</string>
@@ -157,4 +157,22 @@
         <item quantity="one">%d JOGO</item>
         <item quantity="other">%d JOGOS</item>
     </plurals>
+
+    <!-- Padrões globais, herança e configurações do monitor de hardware. -->
+    <string name="display_use_global">Usar padrão global</string>
+    <string name="target_fps_title">Trava de FPS</string>
+    <string name="target_fps_off">Desligado (sem limite)</string>
+    <string name="target_fps_value">%1$d FPS</string>
+    <string name="setting_enabled">Ativado</string>
+    <string name="setting_disabled">Desativado</string>
+    <string name="hw_monitor_title">Monitor de hardware</string>
+    <string name="hw_monitor_on">Exibido sobre o jogo</string>
+    <string name="hw_monitor_off">Oculto</string>
+    <string name="hw_monitor_orientation">Orientação do monitor</string>
+    <string name="hw_monitor_horizontal">Horizontal</string>
+    <string name="hw_monitor_vertical">Vertical</string>
+    <string name="hw_monitor_reset_pos">Resetar posição do monitor</string>
+    <string name="hw_monitor_reset_desc">Retornar o HUD arrastável para o canto padrão</string>
+    <string name="global_controller_note">Comportamento padrão do controle físico para jogos sem ajuste próprio.</string>
+    <string name="global_advanced_defaults_note">Padrões de rede e licença offline usados quando o jogo herda a configuração global.</string>
 </resources>

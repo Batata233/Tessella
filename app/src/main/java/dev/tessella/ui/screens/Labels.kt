@@ -6,10 +6,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import dev.armbat.ArmbatLog
+import dev.armbat.GuestController
 import dev.armbat.GuestImage
 import dev.armbat.GuestScreen
 import dev.armbat.R
 import dev.armbat.Updates
+import dev.tessella.monitor.MonitorOrientation
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -82,6 +84,46 @@ fun imageModeLabel(mode: Int): String = when (mode) {
     GuestImage.MODE_SMAA -> stringResource(R.string.image_effect_smaa)
     else -> stringResource(R.string.image_effect_off)
 }
+
+@Composable
+fun aspectLabel(aspect: GuestScreen.Aspect): String = when (aspect) {
+    GuestScreen.Aspect.ERA -> stringResource(R.string.aspect_era)
+    GuestScreen.Aspect.PANEL -> stringResource(R.string.aspect_panel)
+    GuestScreen.Aspect.WIDE_21_9 -> stringResource(R.string.aspect_21_9)
+    GuestScreen.Aspect.SUPER_32_9 -> stringResource(R.string.aspect_32_9)
+}
+
+@Composable
+fun targetFpsLabel(fps: Int): String =
+    if (fps <= 0) stringResource(R.string.target_fps_off) else stringResource(R.string.target_fps_value, fps)
+
+/** "Do jogo" para zero, senão o número no formato dado (4x, 16x). */
+@Composable
+fun samplesLabel(value: Int, format: Int): String =
+    if (value <= 0) stringResource(R.string.graphics_game_default) else stringResource(format, value)
+
+/** Nome do modo de encaminhamento do controle físico. */
+@Composable
+fun controllerModeLabel(mode: String): String = stringResource(
+    when (GuestController.normalizeMode(mode)) {
+        GuestController.MODE_XBOX -> R.string.controller_mode_xbox
+        GuestController.MODE_OFF -> R.string.controller_mode_off
+        else -> R.string.controller_mode_native
+    },
+)
+
+@Composable
+fun monitorOrientationLabel(orientation: MonitorOrientation): String = stringResource(
+    if (orientation == MonitorOrientation.VERTICAL) R.string.hw_monitor_vertical else R.string.hw_monitor_horizontal,
+)
+
+@Composable
+fun boolLabel(enabled: Boolean): String =
+    stringResource(if (enabled) R.string.setting_enabled else R.string.setting_disabled)
+
+@Composable
+fun inheritLabel(globalText: String): String =
+    stringResource(R.string.display_inherit, globalText)
 
 /** A API GL do arquivo ([GuestImage.detect]). */
 @Composable

@@ -2,6 +2,7 @@ package dev.armbat
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Bundle
 
@@ -38,9 +39,33 @@ object GuestLicense {
     var active: Boolean = false
         private set
 
-    /** True unless this package was told to answer its license check offline. */
+    fun globalEnabled(context: Context): Boolean = globalEnabled(prefs(context))
+
+    internal fun globalEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(KEY, false)
+
+    fun setGlobalEnabled(context: Context, enabled: Boolean) {
+        setGlobalEnabled(prefs(context), enabled)
+    }
+
+    internal fun setGlobalEnabled(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(KEY, enabled).commit()
+    }
+
+    fun enabledOverride(context: Context, packageName: String): Boolean? =
+        enabledOverride(prefs(context), packageName)
+
+    internal fun enabledOverride(prefs: SharedPreferences, packageName: String): Boolean? {
+        val key = "$KEY.$packageName"
+        return if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+
+    /** True unless this package (and global default) leaves license check online. */
     fun enabled(context: Context, packageName: String): Boolean =
-        prefs(context).getBoolean("$KEY.$packageName", false)
+        enabled(prefs(context), packageName)
+
+    internal fun enabled(prefs: SharedPreferences, packageName: String): Boolean =
+        enabledOverride(prefs, packageName) ?: globalEnabled(prefs)
 
     /** Launch manifest metadata supplied by the container for the active session. */
     @Volatile
@@ -142,8 +167,19 @@ object GuestLicense {
         return value
     }
 
-    fun setEnabled(context: Context, packageName: String, enabled: Boolean) {
-        prefs(context).edit().putBoolean("$KEY.$packageName", enabled).apply()
+    fun setEnabled(context: Context, packageName: String?, enabled: Boolean?) {
+        setEnabled(prefs(context), packageName, enabled)
+    }
+
+    internal fun setEnabled(prefs: SharedPreferences, packageName: String?, enabled: Boolean?) {
+        if (packageName == null) {
+            setGlobalEnabled(prefs, enabled == true)
+            return
+        }
+        val key = "$KEY.$packageName"
+        prefs.edit().apply {
+            if (enabled == null) remove(key) else putBoolean(key, enabled)
+        }.commit()
     }
 
     /**
@@ -854,5 +890,5 @@ object GuestLicense {
     }
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        (context.applicationContext ?: context).getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

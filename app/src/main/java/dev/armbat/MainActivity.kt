@@ -193,7 +193,6 @@ class MainActivity : ComponentActivity() {
         applyLicenseExtra(intent)
         applyControllerExtra(intent)
         applyGraphicsExtras(intent)
-        applyGraphicsExtras(intent)
         applyShowUpdateExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
         // Only on a fresh start: after a recreation the view intent is still
@@ -694,7 +693,16 @@ class MainActivity : ComponentActivity() {
         var standalone by remember { mutableStateOf(LaunchMode.standalone(context)) }
         var resolution by remember { mutableStateOf(GuestScreen.resolution(context, null)) }
         var screenRate by remember { mutableStateOf(GuestScreen.refreshRate(context, null)) }
-        var imageMode by remember { mutableStateOf(GuestImage.mode(context)) }
+        var globalAspect by remember { mutableStateOf(GuestScreen.aspect(context, null)) }
+        var globalTargetFps by remember { mutableStateOf(GuestScreen.targetFps(context, null)) }
+        var globalFpsUnlocked by remember { mutableStateOf(GuestScreen.fpsUnlocked(context, null)) }
+        var globalMsaa by remember { mutableStateOf(GuestScreen.msaa(context, null)) }
+        var globalAnisotropy by remember { mutableStateOf(GuestScreen.anisotropy(context, null)) }
+        var imageMode by remember { mutableStateOf(GuestImage.mode(context, null)) }
+        var hwMonitor by remember { mutableStateOf(dev.tessella.monitor.HardwareMonitorSettings.global(context)) }
+        var globalControllerMode by remember { mutableStateOf(GuestController.globalMode(context)) }
+        var globalNetworkEnabled by remember { mutableStateOf(GuestNetwork.globalEnabled(context)) }
+        var globalOfflineLicense by remember { mutableStateOf(GuestLicense.globalEnabled(context)) }
         // Data import: the two files a game needs besides its own archive, which
         // a current platform no longer lets a file manager place by hand.
         var zipQueue by remember { mutableStateOf<List<Pair<Uri, String>>>(emptyList()) }
@@ -1419,10 +1427,63 @@ class MainActivity : ComponentActivity() {
                             screenRate = hz
                             GuestScreen.setRefreshRate(this@MainActivity, null, hz)
                         },
+                        aspect = globalAspect,
+                        onAspect = { picked ->
+                            globalAspect = picked
+                            GuestScreen.setAspect(this@MainActivity, null, picked)
+                        },
+                        targetFps = globalTargetFps,
+                        onTargetFps = { fps ->
+                            globalTargetFps = fps
+                            GuestScreen.setTargetFps(this@MainActivity, null, fps)
+                        },
+                        fpsUnlocked = globalFpsUnlocked,
+                        onFpsUnlocked = { unlocked ->
+                            globalFpsUnlocked = unlocked
+                            GuestScreen.setFpsUnlocked(this@MainActivity, null, unlocked)
+                        },
+                        msaa = globalMsaa,
+                        onMsaa = { samples ->
+                            globalMsaa = samples
+                            GuestScreen.setMsaa(this@MainActivity, null, samples)
+                        },
+                        anisotropy = globalAnisotropy,
+                        onAnisotropy = { aniso ->
+                            globalAnisotropy = aniso
+                            GuestScreen.setAnisotropy(this@MainActivity, null, aniso)
+                        },
                         imageMode = imageMode,
                         onImageMode = { picked ->
                             imageMode = picked
-                            GuestImage.setMode(this@MainActivity, picked)
+                            GuestImage.setMode(this@MainActivity, null, picked)
+                        },
+                        hwMonitor = hwMonitor,
+                        onHwMonitorEnabled = { on ->
+                            hwMonitor = hwMonitor.copy(enabled = on)
+                            dev.tessella.monitor.HardwareMonitorSettings.setGlobalEnabled(this@MainActivity, on)
+                        },
+                        onHwMonitorOrientation = { orient ->
+                            hwMonitor = hwMonitor.copy(orientation = orient)
+                            dev.tessella.monitor.HardwareMonitorSettings.setGlobalOrientation(this@MainActivity, orient)
+                        },
+                        onHwMonitorResetPos = {
+                            dev.tessella.monitor.HardwareMonitorSettings.resetPosition(this@MainActivity, null)
+                            hwMonitor = dev.tessella.monitor.HardwareMonitorSettings.global(this@MainActivity)
+                        },
+                        controllerMode = globalControllerMode,
+                        onControllerMode = { picked ->
+                            globalControllerMode = picked
+                            GuestController.setGlobalMode(this@MainActivity, picked)
+                        },
+                        networkEnabled = globalNetworkEnabled,
+                        onNetwork = { on ->
+                            globalNetworkEnabled = on
+                            GuestNetwork.setGlobalEnabled(this@MainActivity, on)
+                        },
+                        offlineLicense = globalOfflineLicense,
+                        onOfflineLicense = { on ->
+                            globalOfflineLicense = on
+                            GuestLicense.setGlobalEnabled(this@MainActivity, on)
                         },
                         updatesEnabled = Updates.enabled,
                         channel = channel,

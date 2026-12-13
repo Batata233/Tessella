@@ -1,6 +1,7 @@
 package dev.armbat
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.Looper
@@ -93,15 +94,51 @@ object GuestController {
         else -> DEFAULT_MODE
     }
 
+    fun globalMode(context: Context): String = globalMode(prefs(context))
+
+    internal fun globalMode(prefs: SharedPreferences): String =
+        normalizeMode(prefs.getString(KEY, DEFAULT_MODE))
+
+    fun setGlobalMode(context: Context, mode: String) {
+        setGlobalMode(prefs(context), mode)
+    }
+
+    internal fun setGlobalMode(prefs: SharedPreferences, mode: String) {
+        prefs.edit().putString(KEY, normalizeMode(mode)).commit()
+    }
+
+    fun modeOverride(context: Context, packageName: String): String? =
+        modeOverride(prefs(context), packageName)
+
+    internal fun modeOverride(prefs: SharedPreferences, packageName: String): String? {
+        val key = "$KEY.$packageName"
+        if (!prefs.contains(key)) return null
+        return normalizeMode(prefs.getString(key, DEFAULT_MODE))
+    }
+
     /** True when Xbox InputDevice spoofing is selected for this package. */
     fun enabled(context: Context, packageName: String): Boolean =
         modeOf(context, packageName) == MODE_XBOX
 
     fun modeOf(context: Context, packageName: String): String =
-        normalizeMode(prefs(context).getString("$KEY.$packageName", DEFAULT_MODE))
+        modeOf(prefs(context), packageName)
 
-    fun setMode(context: Context, packageName: String, mode: String) {
-        prefs(context).edit().putString("$KEY.$packageName", normalizeMode(mode)).apply()
+    internal fun modeOf(prefs: SharedPreferences, packageName: String): String =
+        modeOverride(prefs, packageName) ?: globalMode(prefs)
+
+    fun setMode(context: Context, packageName: String?, mode: String?) {
+        setMode(prefs(context), packageName, mode)
+    }
+
+    internal fun setMode(prefs: SharedPreferences, packageName: String?, mode: String?) {
+        if (packageName == null) {
+            setGlobalMode(prefs, mode ?: DEFAULT_MODE)
+            return
+        }
+        val key = "$KEY.$packageName"
+        prefs.edit().apply {
+            if (mode == null) remove(key) else putString(key, normalizeMode(mode))
+        }.commit()
     }
 
     /** Reads the mode for [packageName] and makes it this process's answer. */
@@ -232,5 +269,5 @@ object GuestController {
     }
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        (context.applicationContext ?: context).getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

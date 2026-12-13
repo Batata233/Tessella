@@ -105,7 +105,7 @@
     <string name="gl_api_es3">3.0 -> 2.0</string>
     <string name="gl_api_mixed">1.x and 2.0</string>
     <string name="gl_api_archive">%1$s (from the APK)</string>
-    <string name="display_inherit">Global - %1$s</string>
+    <string name="display_inherit">Global (%1$s)</string>
 
     <string name="updates">Updates</string>
     <string name="update_check_now">Check for updates</string>
@@ -171,4 +171,22 @@
     <string name="delete_confirm_detail">%1$s is removed from the library. Its data and saves stay on the device.</string>
     <string name="shortcut_title">Home screen shortcut</string>
     <string name="shortcut_unsupported">The system launcher does not support pinned shortcuts.</string>
+
+    <!-- Global defaults, inheritance, and hardware monitor settings. -->
+    <string name="display_use_global">Use global default</string>
+    <string name="target_fps_title">FPS limit</string>
+    <string name="target_fps_off">Off (no limit)</string>
+    <string name="target_fps_value">%1$d FPS</string>
+    <string name="setting_enabled">Enabled</string>
+    <string name="setting_disabled">Disabled</string>
+    <string name="hw_monitor_title">Hardware monitor</string>
+    <string name="hw_monitor_on">Shown over the game</string>
+    <string name="hw_monitor_off">Hidden</string>
+    <string name="hw_monitor_orientation">Monitor orientation</string>
+    <string name="hw_monitor_horizontal">Horizontal</string>
+    <string name="hw_monitor_vertical">Vertical</string>
+    <string name="hw_monitor_reset_pos">Reset monitor position</string>
+    <string name="hw_monitor_reset_desc">Return the draggable HUD to its default corner</string>
+    <string name="global_controller_note">Default physical controller behavior for games without an override.</string>
+    <string name="global_advanced_defaults_note">Default network and offline license verification used when a game inherits the global setting.</string>
 </resources>

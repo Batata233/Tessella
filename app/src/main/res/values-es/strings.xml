@@ -103,7 +103,7 @@
     <string name="gl_api_es3">3.0 -> 2.0</string>
     <string name="gl_api_mixed">1.x y 2.0</string>
     <string name="gl_api_archive">%1$s (del APK)</string>
-    <string name="display_inherit">Global: %1$s</string>
+    <string name="display_inherit">Global (%1$s)</string>
 
     <string name="updates">Actualizaciones</string>
     <string name="update_check_now">Buscar actualizaciones</string>
@@ -169,4 +169,22 @@
     <string name="controller_mode_off">Desactivado (solo remapeo)</string>
     <string name="services_framework_hidden">Oculto</string>
     <string name="services_framework_shown">Visible</string>
+
+    <!-- Valores globales, herencia y ajustes del monitor de hardware. -->
+    <string name="display_use_global">Usar predeterminado global</string>
+    <string name="target_fps_title">Límite de FPS</string>
+    <string name="target_fps_off">Desactivado (sin límite)</string>
+    <string name="target_fps_value">%1$d FPS</string>
+    <string name="setting_enabled">Activado</string>
+    <string name="setting_disabled">Desactivado</string>
+    <string name="hw_monitor_title">Monitor de hardware</string>
+    <string name="hw_monitor_on">Mostrado sobre el juego</string>
+    <string name="hw_monitor_off">Oculto</string>
+    <string name="hw_monitor_orientation">Orientación del monitor</string>
+    <string name="hw_monitor_horizontal">Horizontal</string>
+    <string name="hw_monitor_vertical">Vertical</string>
+    <string name="hw_monitor_reset_pos">Restablecer posición del monitor</string>
+    <string name="hw_monitor_reset_desc">Devolver el HUD arrastrable a su esquina predeterminada</string>
+    <string name="global_controller_note">Comportamiento predeterminado del control físico para juegos sin ajuste propio.</string>
+    <string name="global_advanced_defaults_note">Valores predeterminados de red y licencia sin conexión cuando el juego hereda el ajuste global.</string>
 </resources>

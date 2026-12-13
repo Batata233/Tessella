@@ -42,11 +42,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.armbat.GuestController
 import dev.armbat.GuestImage
 import dev.armbat.GuestScreen
 import dev.armbat.R
 import dev.armbat.Updates
 import dev.tessella.engine.ExecutionMode
+import dev.tessella.monitor.HardwareMonitorConfig
+import dev.tessella.monitor.MonitorOrientation
 import dev.tessella.ui.components.SectionHeader
 import dev.tessella.ui.components.TessellaSwitchRow
 import dev.tessella.ui.components.ThemeCustomizer
@@ -86,7 +89,19 @@ private fun sectionTitle(section: SettingsSection): String = stringResource(
 const val TESSELLA_REPO_URL = "https://github.com/dfdx047/Tessella"
 const val ARMBAT_REPO_URL = "https://github.com/dima-xd/armbat"
 
-private enum class SettingsDialog { RESOLUTION, REFRESH, IMAGE, CHANNEL, LOG }
+private enum class SettingsDialog {
+    RESOLUTION,
+    REFRESH,
+    ASPECT,
+    TARGET_FPS,
+    MSAA,
+    ANISOTROPY,
+    IMAGE,
+    CONTROLLER,
+    HW_ORIENTATION,
+    CHANNEL,
+    LOG,
+}
 
 /**
  * Configurações em seções: um trilho à esquerda em paisagem, abas no topo em
@@ -113,8 +128,28 @@ fun SettingsScreen(
     refreshRate: Int,
     refreshChoices: List<Int>,
     onRefreshRate: (Int) -> Unit,
+    aspect: GuestScreen.Aspect,
+    onAspect: (GuestScreen.Aspect) -> Unit,
+    targetFps: Int,
+    onTargetFps: (Int) -> Unit,
+    fpsUnlocked: Boolean,
+    onFpsUnlocked: (Boolean) -> Unit,
+    msaa: Int,
+    onMsaa: (Int) -> Unit,
+    anisotropy: Int,
+    onAnisotropy: (Int) -> Unit,
     imageMode: Int,
     onImageMode: (Int) -> Unit,
+    hwMonitor: HardwareMonitorConfig,
+    onHwMonitorEnabled: (Boolean) -> Unit,
+    onHwMonitorOrientation: (MonitorOrientation) -> Unit,
+    onHwMonitorResetPos: () -> Unit,
+    controllerMode: String,
+    onControllerMode: (String) -> Unit,
+    networkEnabled: Boolean,
+    onNetwork: (Boolean) -> Unit,
+    offlineLicense: Boolean,
+    onOfflineLicense: (Boolean) -> Unit,
     updatesEnabled: Boolean,
     channel: String,
     onChannel: (String) -> Unit,
@@ -177,12 +212,45 @@ fun SettingsScreen(
                 )
                 NavRow(stringResource(R.string.screen_size), { dialog = SettingsDialog.RESOLUTION }, summary = resolutionLabel(resolution))
                 NavRow(stringResource(R.string.refresh_rate), { dialog = SettingsDialog.REFRESH }, summary = refreshLabel(refreshRate))
+                NavRow(stringResource(R.string.aspect_title), { dialog = SettingsDialog.ASPECT }, summary = aspectLabel(aspect))
+                NavRow(stringResource(R.string.target_fps_title), { dialog = SettingsDialog.TARGET_FPS }, summary = targetFpsLabel(targetFps))
+                TessellaSwitchRow(
+                    checked = fpsUnlocked,
+                    onCheckedChange = onFpsUnlocked,
+                    title = stringResource(R.string.fps_unlock),
+                    description = stringResource(R.string.fps_unlock_desc),
+                )
+                NavRow(stringResource(R.string.msaa_title), { dialog = SettingsDialog.MSAA }, summary = samplesLabel(msaa, R.string.msaa_value))
+                NavRow(stringResource(R.string.aniso_title), { dialog = SettingsDialog.ANISOTROPY }, summary = samplesLabel(anisotropy, R.string.aniso_value))
                 NavRow(stringResource(R.string.image_effect), { dialog = SettingsDialog.IMAGE }, summary = imageModeLabel(imageMode))
+                TessellaSwitchRow(
+                    checked = hwMonitor.enabled,
+                    onCheckedChange = onHwMonitorEnabled,
+                    title = stringResource(R.string.hw_monitor_title),
+                    description = stringResource(if (hwMonitor.enabled) R.string.hw_monitor_on else R.string.hw_monitor_off),
+                )
+                NavRow(
+                    stringResource(R.string.hw_monitor_orientation),
+                    { dialog = SettingsDialog.HW_ORIENTATION },
+                    summary = monitorOrientationLabel(hwMonitor.orientation),
+                )
+                NavRow(
+                    stringResource(R.string.hw_monitor_reset_pos),
+                    onHwMonitorResetPos,
+                    summary = stringResource(R.string.hw_monitor_reset_desc),
+                    showChevron = false,
+                )
                 Note(stringResource(R.string.ui_display_note))
             }
 
             SettingsSection.CONTROLS -> {
                 Lead(stringResource(R.string.ui_controls_desc))
+                NavRow(
+                    stringResource(R.string.controller_mode_title),
+                    { dialog = SettingsDialog.CONTROLLER },
+                    summary = controllerModeLabel(controllerMode),
+                    glyph = Glyph.Controller,
+                )
                 NavRow(
                     stringResource(R.string.ui_controls_configure),
                     onOpenControls,
@@ -192,6 +260,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(tokens.spacing.s))
                 SectionHeader(stringResource(R.string.ui_ctest_title))
                 controllerTest()
+                Note(stringResource(R.string.global_controller_note))
             }
 
             SettingsSection.UPDATES -> {
@@ -210,6 +279,18 @@ fun SettingsScreen(
             }
 
             SettingsSection.ADVANCED -> {
+                TessellaSwitchRow(
+                    checked = networkEnabled,
+                    onCheckedChange = onNetwork,
+                    title = stringResource(R.string.network),
+                    description = stringResource(if (networkEnabled) R.string.network_on else R.string.network_off),
+                )
+                TessellaSwitchRow(
+                    checked = offlineLicense,
+                    onCheckedChange = onOfflineLicense,
+                    title = stringResource(R.string.license_compat),
+                    description = stringResource(if (offlineLicense) R.string.license_compat_on else R.string.license_compat_off),
+                )
                 NavRow(stringResource(R.string.log_level), { dialog = SettingsDialog.LOG }, summary = stringResource(logLevelLabel(logLevel)), glyph = Glyph.Stats)
                 NavRow(
                     stringResource(R.string.ui_setup_again),
@@ -217,6 +298,7 @@ fun SettingsScreen(
                     summary = stringResource(R.string.ui_setup_again_desc),
                     glyph = Glyph.Sparkle,
                 )
+                Note(stringResource(R.string.global_advanced_defaults_note))
             }
 
             SettingsSection.ABOUT -> AboutBody(version, appCount, onOpenLink)
@@ -304,6 +386,46 @@ fun SettingsScreen(
             },
             onDismiss = { dialog = null },
         )
+        SettingsDialog.ASPECT -> ChoiceDialog(
+            title = stringResource(R.string.aspect_title),
+            options = GuestScreen.Aspect.entries.map { it to aspectLabel(it) },
+            selected = aspect,
+            onPick = {
+                dialog = null
+                onAspect(it)
+            },
+            onDismiss = { dialog = null },
+        )
+        SettingsDialog.TARGET_FPS -> ChoiceDialog(
+            title = stringResource(R.string.target_fps_title),
+            options = GuestScreen.TARGET_FPS_CHOICES.map { it to targetFpsLabel(it) },
+            selected = targetFps,
+            onPick = {
+                dialog = null
+                onTargetFps(it)
+            },
+            onDismiss = { dialog = null },
+        )
+        SettingsDialog.MSAA -> ChoiceDialog(
+            title = stringResource(R.string.msaa_title),
+            options = GuestScreen.MSAA_CHOICES.map { it to samplesLabel(it, R.string.msaa_value) },
+            selected = msaa,
+            onPick = {
+                dialog = null
+                onMsaa(it)
+            },
+            onDismiss = { dialog = null },
+        )
+        SettingsDialog.ANISOTROPY -> ChoiceDialog(
+            title = stringResource(R.string.aniso_title),
+            options = GuestScreen.ANISOTROPY_CHOICES.map { it to samplesLabel(it, R.string.aniso_value) },
+            selected = anisotropy,
+            onPick = {
+                dialog = null
+                onAnisotropy(it)
+            },
+            onDismiss = { dialog = null },
+        )
         SettingsDialog.IMAGE -> ChoiceDialog(
             title = stringResource(R.string.image_effect),
             options = listOf(GuestImage.MODE_OFF, GuestImage.MODE_SHARPEN, GuestImage.MODE_SMAA).map { it to imageModeLabel(it) },
@@ -311,6 +433,30 @@ fun SettingsScreen(
             onPick = {
                 dialog = null
                 onImageMode(it)
+            },
+            onDismiss = { dialog = null },
+        )
+        SettingsDialog.CONTROLLER -> ChoiceDialog(
+            title = stringResource(R.string.controller_mode_title),
+            options = listOf(
+                GuestController.MODE_NATIVE to stringResource(R.string.controller_mode_native),
+                GuestController.MODE_XBOX to stringResource(R.string.controller_mode_xbox),
+                GuestController.MODE_OFF to stringResource(R.string.controller_mode_off),
+            ),
+            selected = GuestController.normalizeMode(controllerMode),
+            onPick = {
+                dialog = null
+                onControllerMode(it)
+            },
+            onDismiss = { dialog = null },
+        )
+        SettingsDialog.HW_ORIENTATION -> ChoiceDialog(
+            title = stringResource(R.string.hw_monitor_orientation),
+            options = MonitorOrientation.entries.map { it to monitorOrientationLabel(it) },
+            selected = hwMonitor.orientation,
+            onPick = {
+                dialog = null
+                onHwMonitorOrientation(it)
             },
             onDismiss = { dialog = null },
         )

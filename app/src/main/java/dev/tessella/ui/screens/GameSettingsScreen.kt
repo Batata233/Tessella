@@ -33,9 +33,11 @@ import androidx.compose.ui.unit.dp
 import dev.armbat.ApkInfo
 import dev.armbat.GuestController
 import dev.armbat.GuestDevice
+import dev.armbat.GuestImage
 import dev.armbat.GuestScreen
 import dev.armbat.R
 import dev.armbat.Silence
+import dev.tessella.monitor.MonitorOrientation
 import dev.tessella.ui.components.TessellaSwitchRow
 import dev.tessella.ui.theme.LocalTessella
 
@@ -57,20 +59,39 @@ fun GameSettingsScreen(
     aspect: GuestScreen.Aspect?,
     globalAspect: GuestScreen.Aspect,
     onAspect: (GuestScreen.Aspect?) -> Unit,
-    fpsUnlocked: Boolean,
-    onFpsUnlocked: (Boolean) -> Unit,
-    msaa: Int,
-    onMsaa: (Int) -> Unit,
-    anisotropy: Int,
-    onAnisotropy: (Int) -> Unit,
+    targetFps: Int?,
+    globalTargetFps: Int,
+    onTargetFps: (Int?) -> Unit,
+    fpsUnlocked: Boolean?,
+    globalFpsUnlocked: Boolean,
+    onFpsUnlocked: (Boolean?) -> Unit,
+    msaa: Int?,
+    globalMsaa: Int,
+    onMsaa: (Int?) -> Unit,
+    anisotropy: Int?,
+    globalAnisotropy: Int,
+    onAnisotropy: (Int?) -> Unit,
+    imageMode: Int?,
+    globalImageMode: Int,
+    onImageMode: (Int?) -> Unit,
+    hwMonitorEnabled: Boolean?,
+    globalHwMonitorEnabled: Boolean,
+    onHwMonitorEnabled: (Boolean?) -> Unit,
+    hwMonitorOrientation: MonitorOrientation?,
+    globalHwMonitorOrientation: MonitorOrientation,
+    onHwMonitorOrientation: (MonitorOrientation?) -> Unit,
+    onResetHwMonitorPos: () -> Unit,
     device: GuestDevice.Profile?,
     onDevice: (GuestDevice.Profile?) -> Unit,
-    networkEnabled: Boolean,
-    onNetwork: (Boolean) -> Unit,
-    offlineLicense: Boolean,
-    onOfflineLicense: (Boolean) -> Unit,
-    controllerMode: String,
-    onControllerMode: (String) -> Unit,
+    networkEnabled: Boolean?,
+    globalNetworkEnabled: Boolean,
+    onNetwork: (Boolean?) -> Unit,
+    offlineLicense: Boolean?,
+    globalOfflineLicense: Boolean,
+    onOfflineLicense: (Boolean?) -> Unit,
+    controllerMode: String?,
+    globalControllerMode: String,
+    onControllerMode: (String?) -> Unit,
     frameworkShown: Boolean,
     onFramework: (Boolean) -> Unit,
     silenceState: Silence.State,
@@ -83,9 +104,16 @@ fun GameSettingsScreen(
     var resolutionOpen by remember { mutableStateOf(false) }
     var refreshOpen by remember { mutableStateOf(false) }
     var aspectOpen by remember { mutableStateOf(false) }
+    var targetFpsOpen by remember { mutableStateOf(false) }
+    var fpsUnlockedOpen by remember { mutableStateOf(false) }
     var msaaOpen by remember { mutableStateOf(false) }
     var anisoOpen by remember { mutableStateOf(false) }
+    var imageOpen by remember { mutableStateOf(false) }
+    var hwEnabledOpen by remember { mutableStateOf(false) }
+    var hwOrientationOpen by remember { mutableStateOf(false) }
     var deviceOpen by remember { mutableStateOf(false) }
+    var networkOpen by remember { mutableStateOf(false) }
+    var licenseOpen by remember { mutableStateOf(false) }
     var controllerOpen by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
     InitialFocus(firstFocus, app.path)
@@ -121,43 +149,82 @@ fun GameSettingsScreen(
                         NavRow(
                             title = stringResource(R.string.aspect_title),
                             summary = aspect?.let { aspectLabel(it) }
-                                ?: stringResource(R.string.display_inherit, aspectLabel(globalAspect)),
+                                ?: inheritLabel(aspectLabel(globalAspect)),
                             onClick = { aspectOpen = true },
                         )
-                        TessellaSwitchRow(
-                            checked = fpsUnlocked,
-                            onCheckedChange = onFpsUnlocked,
+                        NavRow(
+                            title = stringResource(R.string.target_fps_title),
+                            summary = targetFps?.let { targetFpsLabel(it) }
+                                ?: inheritLabel(targetFpsLabel(globalTargetFps)),
+                            onClick = { targetFpsOpen = true },
+                        )
+                        NavRow(
                             title = stringResource(R.string.fps_unlock),
-                            description = stringResource(R.string.fps_unlock_desc),
+                            summary = fpsUnlocked?.let { boolLabel(it) }
+                                ?: inheritLabel(boolLabel(globalFpsUnlocked)),
+                            onClick = { fpsUnlockedOpen = true },
                         )
                         NavRow(
                             title = stringResource(R.string.msaa_title),
-                            summary = samplesLabel(msaa, R.string.msaa_value),
+                            summary = msaa?.let { samplesLabel(it, R.string.msaa_value) }
+                                ?: inheritLabel(samplesLabel(globalMsaa, R.string.msaa_value)),
                             onClick = { msaaOpen = true },
                         )
                         NavRow(
                             title = stringResource(R.string.aniso_title),
-                            summary = samplesLabel(anisotropy, R.string.aniso_value),
+                            summary = anisotropy?.let { samplesLabel(it, R.string.aniso_value) }
+                                ?: inheritLabel(samplesLabel(globalAnisotropy, R.string.aniso_value)),
                             onClick = { anisoOpen = true },
+                        )
+                        NavRow(
+                            title = stringResource(R.string.image_effect),
+                            summary = imageMode?.let { imageModeLabel(it) }
+                                ?: inheritLabel(imageModeLabel(globalImageMode)),
+                            onClick = { imageOpen = true },
+                        )
+                        NavRow(
+                            title = stringResource(R.string.hw_monitor_title),
+                            summary = hwMonitorEnabled?.let { boolLabel(it) }
+                                ?: inheritLabel(boolLabel(globalHwMonitorEnabled)),
+                            onClick = { hwEnabledOpen = true },
+                        )
+                        NavRow(
+                            title = stringResource(R.string.hw_monitor_orientation),
+                            summary = hwMonitorOrientation?.let { monitorOrientationLabel(it) }
+                                ?: inheritLabel(monitorOrientationLabel(globalHwMonitorOrientation)),
+                            onClick = { hwOrientationOpen = true },
+                        )
+                        NavRow(
+                            title = stringResource(R.string.hw_monitor_reset_pos),
+                            summary = stringResource(R.string.hw_monitor_reset_desc),
+                            showChevron = false,
+                            onClick = onResetHwMonitorPos,
                         )
                         Text(stringResource(R.string.graphics_next_launch), style = tokens.type.bodySmall, color = tokens.textSecondary)
                     }
                     SectionPanel(stringResource(R.string.ui_section_app), glyph = Glyph.Sliders) {
-                        TessellaSwitchRow(
-                            checked = networkEnabled,
-                            onCheckedChange = onNetwork,
+                        NavRow(
                             title = stringResource(R.string.network),
-                            description = stringResource(if (networkEnabled) R.string.network_on else R.string.network_off),
+                            summary = networkEnabled?.let {
+                                stringResource(if (it) R.string.network_on else R.string.network_off)
+                            } ?: inheritLabel(
+                                stringResource(if (globalNetworkEnabled) R.string.network_on else R.string.network_off),
+                            ),
+                            onClick = { networkOpen = true },
                         )
-                        TessellaSwitchRow(
-                            checked = offlineLicense,
-                            onCheckedChange = onOfflineLicense,
+                        NavRow(
                             title = stringResource(R.string.license_compat),
-                            description = stringResource(if (offlineLicense) R.string.license_compat_on else R.string.license_compat_off),
+                            summary = offlineLicense?.let {
+                                stringResource(if (it) R.string.license_compat_on else R.string.license_compat_off)
+                            } ?: inheritLabel(
+                                stringResource(if (globalOfflineLicense) R.string.license_compat_on else R.string.license_compat_off),
+                            ),
+                            onClick = { licenseOpen = true },
                         )
                         NavRow(
                             title = stringResource(R.string.controller_mode_title),
-                            summary = controllerModeLabel(controllerMode),
+                            summary = controllerMode?.let { controllerModeLabel(it) }
+                                ?: inheritLabel(controllerModeLabel(globalControllerMode)),
                             onClick = { controllerOpen = true },
                         )
                         TessellaSwitchRow(
@@ -223,8 +290,42 @@ fun GameSettingsScreen(
             onDismiss = { deviceOpen = false },
         )
     }
+    if (targetFpsOpen) {
+        val options = listOf<Pair<Int?, String>>(
+            null to inheritLabel(targetFpsLabel(globalTargetFps)),
+        ) + GuestScreen.TARGET_FPS_CHOICES.map { it to targetFpsLabel(it) }
+        ChoiceDialog(
+            title = stringResource(R.string.target_fps_title),
+            options = options,
+            selected = targetFps,
+            onPick = {
+                targetFpsOpen = false
+                onTargetFps(it)
+            },
+            onDismiss = { targetFpsOpen = false },
+        )
+    }
+    if (fpsUnlockedOpen) {
+        val options = listOf<Pair<Boolean?, String>>(
+            null to inheritLabel(boolLabel(globalFpsUnlocked)),
+            true to boolLabel(true),
+            false to boolLabel(false),
+        )
+        ChoiceDialog(
+            title = stringResource(R.string.fps_unlock),
+            options = options,
+            selected = fpsUnlocked,
+            onPick = {
+                fpsUnlockedOpen = false
+                onFpsUnlocked(it)
+            },
+            onDismiss = { fpsUnlockedOpen = false },
+        )
+    }
     if (msaaOpen) {
-        val options = GuestScreen.MSAA_CHOICES.map { it to samplesLabel(it, R.string.msaa_value) }
+        val options = listOf<Pair<Int?, String>>(
+            null to inheritLabel(samplesLabel(globalMsaa, R.string.msaa_value)),
+        ) + GuestScreen.MSAA_CHOICES.map { it to samplesLabel(it, R.string.msaa_value) }
         ChoiceDialog(
             title = stringResource(R.string.msaa_title),
             options = options,
@@ -237,7 +338,9 @@ fun GameSettingsScreen(
         )
     }
     if (anisoOpen) {
-        val options = GuestScreen.ANISOTROPY_CHOICES.map { it to samplesLabel(it, R.string.aniso_value) }
+        val options = listOf<Pair<Int?, String>>(
+            null to inheritLabel(samplesLabel(globalAnisotropy, R.string.aniso_value)),
+        ) + GuestScreen.ANISOTROPY_CHOICES.map { it to samplesLabel(it, R.string.aniso_value) }
         ChoiceDialog(
             title = stringResource(R.string.aniso_title),
             options = options,
@@ -249,9 +352,56 @@ fun GameSettingsScreen(
             onDismiss = { anisoOpen = false },
         )
     }
+    if (imageOpen) {
+        val options = listOf<Pair<Int?, String>>(
+            null to inheritLabel(imageModeLabel(globalImageMode)),
+        ) + listOf(GuestImage.MODE_OFF, GuestImage.MODE_SHARPEN, GuestImage.MODE_SMAA).map { it to imageModeLabel(it) }
+        ChoiceDialog(
+            title = stringResource(R.string.image_effect),
+            options = options,
+            selected = imageMode,
+            onPick = {
+                imageOpen = false
+                onImageMode(it)
+            },
+            onDismiss = { imageOpen = false },
+        )
+    }
+    if (hwEnabledOpen) {
+        val options = listOf<Pair<Boolean?, String>>(
+            null to inheritLabel(boolLabel(globalHwMonitorEnabled)),
+            true to boolLabel(true),
+            false to boolLabel(false),
+        )
+        ChoiceDialog(
+            title = stringResource(R.string.hw_monitor_title),
+            options = options,
+            selected = hwMonitorEnabled,
+            onPick = {
+                hwEnabledOpen = false
+                onHwMonitorEnabled(it)
+            },
+            onDismiss = { hwEnabledOpen = false },
+        )
+    }
+    if (hwOrientationOpen) {
+        val options = listOf<Pair<MonitorOrientation?, String>>(
+            null to inheritLabel(monitorOrientationLabel(globalHwMonitorOrientation)),
+        ) + MonitorOrientation.entries.map { it to monitorOrientationLabel(it) }
+        ChoiceDialog(
+            title = stringResource(R.string.hw_monitor_orientation),
+            options = options,
+            selected = hwMonitorOrientation,
+            onPick = {
+                hwOrientationOpen = false
+                onHwMonitorOrientation(it)
+            },
+            onDismiss = { hwOrientationOpen = false },
+        )
+    }
     if (aspectOpen) {
         val options = listOf<Pair<GuestScreen.Aspect?, String>>(
-            null to stringResource(R.string.display_inherit, aspectLabel(globalAspect)),
+            null to inheritLabel(aspectLabel(globalAspect)),
         ) + GuestScreen.Aspect.entries.map { it to aspectLabel(it) }
         ChoiceDialog(
             title = stringResource(R.string.aspect_title),
@@ -266,7 +416,7 @@ fun GameSettingsScreen(
     }
     if (refreshOpen) {
         val options = listOf<Pair<Int?, String>>(
-            null to stringResource(R.string.display_inherit, refreshLabel(globalRefreshRate)),
+            null to inheritLabel(refreshLabel(globalRefreshRate)),
         ) + refreshChoices.map { it to refreshLabel(it) }
         ChoiceDialog(
             title = stringResource(R.string.refresh_rate),
@@ -279,8 +429,43 @@ fun GameSettingsScreen(
             onDismiss = { refreshOpen = false },
         )
     }
+    if (networkOpen) {
+        val options = listOf<Pair<Boolean?, String>>(
+            null to inheritLabel(stringResource(if (globalNetworkEnabled) R.string.network_on else R.string.network_off)),
+            true to stringResource(R.string.network_on),
+            false to stringResource(R.string.network_off),
+        )
+        ChoiceDialog(
+            title = stringResource(R.string.network),
+            options = options,
+            selected = networkEnabled,
+            onPick = {
+                networkOpen = false
+                onNetwork(it)
+            },
+            onDismiss = { networkOpen = false },
+        )
+    }
+    if (licenseOpen) {
+        val options = listOf<Pair<Boolean?, String>>(
+            null to inheritLabel(stringResource(if (globalOfflineLicense) R.string.license_compat_on else R.string.license_compat_off)),
+            true to stringResource(R.string.license_compat_on),
+            false to stringResource(R.string.license_compat_off),
+        )
+        ChoiceDialog(
+            title = stringResource(R.string.license_compat),
+            options = options,
+            selected = offlineLicense,
+            onPick = {
+                licenseOpen = false
+                onOfflineLicense(it)
+            },
+            onDismiss = { licenseOpen = false },
+        )
+    }
     if (controllerOpen) {
-        val options = listOf(
+        val options = listOf<Pair<String?, String>>(
+            null to inheritLabel(controllerModeLabel(globalControllerMode)),
             GuestController.MODE_NATIVE to stringResource(R.string.controller_mode_native),
             GuestController.MODE_XBOX to stringResource(R.string.controller_mode_xbox),
             GuestController.MODE_OFF to stringResource(R.string.controller_mode_off),
@@ -288,7 +473,7 @@ fun GameSettingsScreen(
         ChoiceDialog(
             title = stringResource(R.string.controller_mode_title),
             options = options,
-            selected = GuestController.normalizeMode(controllerMode),
+            selected = controllerMode?.let { GuestController.normalizeMode(it) },
             onPick = {
                 controllerOpen = false
                 onControllerMode(it)
@@ -348,32 +533,6 @@ fun SilenceEditorScreen(
         }
     }
 }
-
-/** Nome de uma proporção de tela. */
-@Composable
-fun aspectLabel(aspect: GuestScreen.Aspect): String = stringResource(
-    when (aspect) {
-        GuestScreen.Aspect.ERA -> R.string.aspect_era
-        GuestScreen.Aspect.PANEL -> R.string.aspect_panel
-        GuestScreen.Aspect.WIDE_21_9 -> R.string.aspect_21_9
-        GuestScreen.Aspect.SUPER_32_9 -> R.string.aspect_32_9
-    },
-)
-
-/** "Do jogo" para zero, senão o número no formato dado (4x, 16x). */
-@Composable
-private fun samplesLabel(value: Int, format: Int): String =
-    if (value <= 0) stringResource(R.string.graphics_game_default) else stringResource(format, value)
-
-/** Nome do modo de encaminhamento do controle físico. */
-@Composable
-private fun controllerModeLabel(mode: String): String = stringResource(
-    when (GuestController.normalizeMode(mode)) {
-        GuestController.MODE_XBOX -> R.string.controller_mode_xbox
-        GuestController.MODE_OFF -> R.string.controller_mode_off
-        else -> R.string.controller_mode_native
-    },
-)
 
 /** Nome de um perfil de aparelho. */
 @Composable

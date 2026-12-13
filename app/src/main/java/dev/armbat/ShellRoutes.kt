@@ -138,13 +138,18 @@ internal fun GameSettingsRoute(
     var resolution by remember(pkg) { mutableStateOf(GuestScreen.resolutionOverride(context, pkg)) }
     var refreshRate by remember(pkg) { mutableStateOf(GuestScreen.refreshOverride(context, pkg)) }
     var aspect by remember(pkg) { mutableStateOf(GuestScreen.aspectOverride(context, pkg)) }
-    var fpsUnlocked by remember(pkg) { mutableStateOf(GuestScreen.fpsUnlocked(context, pkg)) }
-    var msaa by remember(pkg) { mutableStateOf(GuestScreen.msaa(context, pkg)) }
-    var anisotropy by remember(pkg) { mutableStateOf(GuestScreen.anisotropy(context, pkg)) }
+    var targetFps by remember(pkg) { mutableStateOf(GuestScreen.targetFpsOverride(context, pkg)) }
+    var fpsUnlocked by remember(pkg) { mutableStateOf(GuestScreen.fpsUnlockedOverride(context, pkg)) }
+    var msaa by remember(pkg) { mutableStateOf(GuestScreen.msaaOverride(context, pkg)) }
+    var anisotropy by remember(pkg) { mutableStateOf(GuestScreen.anisotropyOverride(context, pkg)) }
+    var imageMode by remember(pkg) { mutableStateOf(GuestImage.modeOverride(context, pkg)) }
+    var hwMonitorEnabled by remember(pkg) { mutableStateOf(dev.tessella.monitor.HardwareMonitorSettings.enabledOverride(context, pkg)) }
+    var hwMonitorOrientation by remember(pkg) { mutableStateOf(dev.tessella.monitor.HardwareMonitorSettings.orientationOverride(context, pkg)) }
+    val globalHwMonitor = remember(pkg) { dev.tessella.monitor.HardwareMonitorSettings.global(context) }
     var device by remember(pkg) { mutableStateOf(GuestDevice.override(context, pkg)) }
-    var networkEnabled by remember(pkg) { mutableStateOf(GuestNetwork.enabled(context, pkg)) }
-    var offlineLicense by remember(pkg) { mutableStateOf(GuestLicense.enabled(context, pkg)) }
-    var controllerMode by remember(pkg) { mutableStateOf(GuestController.modeOf(context, pkg)) }
+    var networkEnabled by remember(pkg) { mutableStateOf(GuestNetwork.enabledOverride(context, pkg)) }
+    var offlineLicense by remember(pkg) { mutableStateOf(GuestLicense.enabledOverride(context, pkg)) }
+    var controllerMode by remember(pkg) { mutableStateOf(GuestController.modeOverride(context, pkg)) }
     var frameworkShown by remember(pkg) { mutableStateOf(GuestServicesFramework.shown(context, pkg)) }
     val silenceState = remember(pkg) { Silence.state(pkg) }
 
@@ -169,20 +174,50 @@ internal fun GameSettingsRoute(
             aspect = it
             GuestScreen.setAspect(context, pkg, it)
         },
+        targetFps = targetFps,
+        globalTargetFps = GuestScreen.targetFps(context, null),
+        onTargetFps = {
+            targetFps = it
+            GuestScreen.setTargetFps(context, pkg, it)
+        },
         fpsUnlocked = fpsUnlocked,
+        globalFpsUnlocked = GuestScreen.fpsUnlocked(context, null),
         onFpsUnlocked = {
             fpsUnlocked = it
             GuestScreen.setFpsUnlocked(context, pkg, it)
         },
         msaa = msaa,
+        globalMsaa = GuestScreen.msaa(context, null),
         onMsaa = {
             msaa = it
             GuestScreen.setMsaa(context, pkg, it)
         },
         anisotropy = anisotropy,
+        globalAnisotropy = GuestScreen.anisotropy(context, null),
         onAnisotropy = {
             anisotropy = it
             GuestScreen.setAnisotropy(context, pkg, it)
+        },
+        imageMode = imageMode,
+        globalImageMode = GuestImage.mode(context, null),
+        onImageMode = {
+            imageMode = it
+            GuestImage.setMode(context, pkg, it)
+        },
+        hwMonitorEnabled = hwMonitorEnabled,
+        globalHwMonitorEnabled = globalHwMonitor.enabled,
+        onHwMonitorEnabled = {
+            hwMonitorEnabled = it
+            dev.tessella.monitor.HardwareMonitorSettings.setOverrideEnabled(context, pkg, it)
+        },
+        hwMonitorOrientation = hwMonitorOrientation,
+        globalHwMonitorOrientation = globalHwMonitor.orientation,
+        onHwMonitorOrientation = {
+            hwMonitorOrientation = it
+            dev.tessella.monitor.HardwareMonitorSettings.setOverrideOrientation(context, pkg, it)
+        },
+        onResetHwMonitorPos = {
+            dev.tessella.monitor.HardwareMonitorSettings.resetPosition(context, pkg)
         },
         device = device,
         onDevice = {
@@ -190,16 +225,19 @@ internal fun GameSettingsRoute(
             GuestDevice.setOverride(context, pkg, it)
         },
         networkEnabled = networkEnabled,
+        globalNetworkEnabled = GuestNetwork.globalEnabled(context),
         onNetwork = {
             networkEnabled = it
             GuestNetwork.setEnabled(context, pkg, it)
         },
         offlineLicense = offlineLicense,
+        globalOfflineLicense = GuestLicense.globalEnabled(context),
         onOfflineLicense = {
             offlineLicense = it
             GuestLicense.setEnabled(context, pkg, it)
         },
         controllerMode = controllerMode,
+        globalControllerMode = GuestController.globalMode(context),
         onControllerMode = {
             controllerMode = it
             GuestController.setMode(context, pkg, it)

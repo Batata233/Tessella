@@ -1,6 +1,7 @@
 package dev.armbat
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
 import android.view.Display
 import kotlin.math.max
@@ -68,8 +69,10 @@ object GuestScreen {
      */
     val OFFERED_RATES = listOf(60, 90, 120)
 
-    fun widescreen(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_WIDESCREEN, false)
+    fun widescreen(context: Context): Boolean = widescreen(prefs(context))
+
+    internal fun widescreen(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(KEY_WIDESCREEN, false)
 
     /**
      * The aspect of the guest's screen on its long side.
@@ -93,63 +96,181 @@ object GuestScreen {
     }
 
     /** The aspect a guest gets: its own choice, else the global switch. */
-    fun aspect(context: Context, packageName: String?): Aspect {
-        if (packageName != null) aspectOverride(context, packageName)?.let { return it }
-        return if (widescreen(context)) Aspect.PANEL else Aspect.ERA
+    fun aspect(context: Context, packageName: String? = null): Aspect =
+        aspect(prefs(context), packageName)
+
+    internal fun aspect(prefs: SharedPreferences, packageName: String? = null): Aspect {
+        if (packageName != null) aspectOverride(prefs, packageName)?.let { return it }
+        Aspect.of(prefs.getString(KEY_ASPECT, null))?.let { return it }
+        return if (widescreen(prefs)) Aspect.PANEL else Aspect.ERA
     }
 
     fun aspectOverride(context: Context, packageName: String): Aspect? =
-        Aspect.of(prefs(context).getString("$KEY_ASPECT.$packageName", null))
+        aspectOverride(prefs(context), packageName)
 
-    fun setAspect(context: Context, packageName: String, value: Aspect?) {
-        val editor = prefs(context).edit()
-        if (value == null) editor.remove("$KEY_ASPECT.$packageName") else editor.putString("$KEY_ASPECT.$packageName", value.stored)
-        editor.apply()
+    internal fun aspectOverride(prefs: SharedPreferences, packageName: String): Aspect? =
+        Aspect.of(prefs.getString("$KEY_ASPECT.$packageName", null))
+
+    fun setAspect(context: Context, packageName: String?, value: Aspect?) {
+        setAspect(prefs(context), packageName, value)
+    }
+
+    internal fun setAspect(prefs: SharedPreferences, packageName: String?, value: Aspect?) {
+        val key = if (packageName == null) KEY_ASPECT else "$KEY_ASPECT.$packageName"
+        prefs.edit().apply {
+            if (value == null) remove(key) else putString(key, value.stored)
+        }.commit()
     }
 
     /**
      * Whether the guest's own frame cap is lifted: an engine that asks EGL
-     * for a swap interval of 2 or more (30 fps or less on a 60 Hz panel) gets
-     * 1, so it presents at the rate chosen above. A cap the engine keeps with
-     * its own timers is not touched.
+     * for a swap interval of 1 or more gets 0 (fallback 1) so it presents freely.
      */
-    fun fpsUnlocked(context: Context, packageName: String): Boolean =
-        prefs(context).getBoolean("$KEY_FPS_UNLOCK.$packageName", false)
+    fun fpsUnlocked(context: Context, packageName: String? = null): Boolean =
+        fpsUnlocked(prefs(context), packageName)
 
-    fun setFpsUnlocked(context: Context, packageName: String, on: Boolean) {
-        prefs(context).edit().putBoolean("$KEY_FPS_UNLOCK.$packageName", on).commit()
+    internal fun fpsUnlocked(prefs: SharedPreferences, packageName: String? = null): Boolean {
+        if (packageName != null) {
+            fpsUnlockedOverride(prefs, packageName)?.let { return it }
+        }
+        return prefs.getBoolean(KEY_FPS_UNLOCK, false)
+    }
+
+    fun fpsUnlockedOverride(context: Context, packageName: String): Boolean? =
+        fpsUnlockedOverride(prefs(context), packageName)
+
+    internal fun fpsUnlockedOverride(prefs: SharedPreferences, packageName: String): Boolean? {
+        val key = "$KEY_FPS_UNLOCK.$packageName"
+        return if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+
+    fun setFpsUnlocked(context: Context, packageName: String?, on: Boolean?) {
+        setFpsUnlocked(prefs(context), packageName, on)
+    }
+
+    internal fun setFpsUnlocked(prefs: SharedPreferences, packageName: String?, on: Boolean?) {
+        val key = if (packageName == null) KEY_FPS_UNLOCK else "$KEY_FPS_UNLOCK.$packageName"
+        prefs.edit().apply {
+            if (on == null) {
+                if (packageName == null) putBoolean(key, false) else remove(key)
+            } else {
+                putBoolean(key, on)
+            }
+        }.commit()
     }
 
     /** Trava real de FPS do container em eglSwapBuffers (0 = sem limite). */
-    fun targetFps(context: Context, packageName: String): Int =
-        prefs(context).getInt("$KEY_TARGET_FPS.$packageName", 0).coerceAtLeast(0)
+    fun targetFps(context: Context, packageName: String? = null): Int =
+        targetFps(prefs(context), packageName)
 
-    fun setTargetFps(context: Context, packageName: String, fps: Int) {
-        prefs(context).edit().putInt("$KEY_TARGET_FPS.$packageName", fps.coerceAtLeast(0)).commit()
+    internal fun targetFps(prefs: SharedPreferences, packageName: String? = null): Int {
+        if (packageName != null) {
+            targetFpsOverride(prefs, packageName)?.let { return it }
+        }
+        return prefs.getInt(KEY_TARGET_FPS, 0).coerceAtLeast(0)
+    }
+
+    fun targetFpsOverride(context: Context, packageName: String): Int? =
+        targetFpsOverride(prefs(context), packageName)
+
+    internal fun targetFpsOverride(prefs: SharedPreferences, packageName: String): Int? {
+        val key = "$KEY_TARGET_FPS.$packageName"
+        return if (prefs.contains(key)) prefs.getInt(key, 0).coerceAtLeast(0) else null
+    }
+
+    fun setTargetFps(context: Context, packageName: String?, fps: Int?) {
+        setTargetFps(prefs(context), packageName, fps)
+    }
+
+    internal fun setTargetFps(prefs: SharedPreferences, packageName: String?, fps: Int?) {
+        val key = if (packageName == null) KEY_TARGET_FPS else "$KEY_TARGET_FPS.$packageName"
+        prefs.edit().apply {
+            if (fps == null) {
+                if (packageName == null) putInt(key, 0) else remove(key)
+            } else {
+                putInt(key, fps.coerceAtLeast(0))
+            }
+        }.commit()
     }
 
     /** MSAA forced on the guest's EGL config: 0 (the game's), 2 or 4 samples. */
-    fun msaa(context: Context, packageName: String): Int =
-        prefs(context).getInt("$KEY_MSAA.$packageName", 0)
+    fun msaa(context: Context, packageName: String? = null): Int =
+        msaa(prefs(context), packageName)
 
-    fun setMsaa(context: Context, packageName: String, samples: Int) {
-        prefs(context).edit().putInt("$KEY_MSAA.$packageName", samples).apply()
+    internal fun msaa(prefs: SharedPreferences, packageName: String? = null): Int {
+        if (packageName != null) {
+            msaaOverride(prefs, packageName)?.let { return it }
+        }
+        return prefs.getInt(KEY_MSAA, 0)
+    }
+
+    fun msaaOverride(context: Context, packageName: String): Int? =
+        msaaOverride(prefs(context), packageName)
+
+    internal fun msaaOverride(prefs: SharedPreferences, packageName: String): Int? {
+        val key = "$KEY_MSAA.$packageName"
+        return if (prefs.contains(key)) prefs.getInt(key, 0) else null
+    }
+
+    fun setMsaa(context: Context, packageName: String?, samples: Int?) {
+        setMsaa(prefs(context), packageName, samples)
+    }
+
+    internal fun setMsaa(prefs: SharedPreferences, packageName: String?, samples: Int?) {
+        val key = if (packageName == null) KEY_MSAA else "$KEY_MSAA.$packageName"
+        prefs.edit().apply {
+            if (samples == null) {
+                if (packageName == null) putInt(key, 0) else remove(key)
+            } else {
+                putInt(key, samples)
+            }
+        }.commit()
     }
 
     /** Anisotropic filtering forced on mipmapped textures: 0 (the game's), 4, 8 or 16. */
-    fun anisotropy(context: Context, packageName: String): Int =
-        prefs(context).getInt("$KEY_ANISO.$packageName", 0)
+    fun anisotropy(context: Context, packageName: String? = null): Int =
+        anisotropy(prefs(context), packageName)
 
-    fun setAnisotropy(context: Context, packageName: String, level: Int) {
-        prefs(context).edit().putInt("$KEY_ANISO.$packageName", level).apply()
+    internal fun anisotropy(prefs: SharedPreferences, packageName: String? = null): Int {
+        if (packageName != null) {
+            anisotropyOverride(prefs, packageName)?.let { return it }
+        }
+        return prefs.getInt(KEY_ANISO, 0)
     }
 
-    val TARGET_FPS_CHOICES = listOf(0, 30, 60, 90, 120)
+    fun anisotropyOverride(context: Context, packageName: String): Int? =
+        anisotropyOverride(prefs(context), packageName)
+
+    internal fun anisotropyOverride(prefs: SharedPreferences, packageName: String): Int? {
+        val key = "$KEY_ANISO.$packageName"
+        return if (prefs.contains(key)) prefs.getInt(key, 0) else null
+    }
+
+    fun setAnisotropy(context: Context, packageName: String?, level: Int?) {
+        setAnisotropy(prefs(context), packageName, level)
+    }
+
+    internal fun setAnisotropy(prefs: SharedPreferences, packageName: String?, level: Int?) {
+        val key = if (packageName == null) KEY_ANISO else "$KEY_ANISO.$packageName"
+        prefs.edit().apply {
+            if (level == null) {
+                if (packageName == null) putInt(key, 0) else remove(key)
+            } else {
+                putInt(key, level)
+            }
+        }.commit()
+    }
+
+    val TARGET_FPS_CHOICES = listOf(0, 30, 45, 60, 90, 120)
     val MSAA_CHOICES = listOf(0, 2, 4)
     val ANISOTROPY_CHOICES = listOf(0, 4, 8, 16)
 
     fun setWidescreen(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean(KEY_WIDESCREEN, on).apply()
+        setWidescreen(prefs(context), on)
+    }
+
+    internal fun setWidescreen(prefs: SharedPreferences, on: Boolean) {
+        prefs.edit().putBoolean(KEY_WIDESCREEN, on).commit()
     }
 
     /**
@@ -157,49 +278,68 @@ object GuestScreen {
      * global one. A package without an entry follows the global setting as it
      * changes; it never freezes the value that was current when it was added.
      */
-    fun resolution(context: Context, packageName: String? = null): Resolution {
+    fun resolution(context: Context, packageName: String? = null): Resolution =
+        resolution(prefs(context), packageName)
+
+    internal fun resolution(prefs: SharedPreferences, packageName: String? = null): Resolution {
         if (packageName != null) {
-            resolutionOverride(context, packageName)?.let { return it }
+            resolutionOverride(prefs, packageName)?.let { return it }
         }
-        return Resolution.of(prefs(context).getString(KEY_RESOLUTION, null)) ?: Resolution.AUTO
+        return Resolution.of(prefs.getString(KEY_RESOLUTION, null)) ?: Resolution.AUTO
     }
 
     /** The size chosen for this package alone, or null when it follows the global one. */
     fun resolutionOverride(context: Context, packageName: String): Resolution? =
-        Resolution.of(prefs(context).getString("$KEY_RESOLUTION.$packageName", null))
+        resolutionOverride(prefs(context), packageName)
+
+    internal fun resolutionOverride(prefs: SharedPreferences, packageName: String): Resolution? =
+        Resolution.of(prefs.getString("$KEY_RESOLUTION.$packageName", null))
 
     /** Writes a choice for a package, or null to put it back on the global one. */
     fun setResolution(context: Context, packageName: String?, value: Resolution?) {
+        setResolution(prefs(context), packageName, value)
+    }
+
+    internal fun setResolution(prefs: SharedPreferences, packageName: String?, value: Resolution?) {
         val key = if (packageName == null) KEY_RESOLUTION else "$KEY_RESOLUTION.$packageName"
-        val editor = prefs(context).edit()
-        if (value == null) editor.remove(key) else editor.putString(key, value.stored)
-        editor.apply()
+        prefs.edit().apply {
+            if (value == null) remove(key) else putString(key, value.stored)
+        }.commit()
     }
 
     /**
      * The rate a guest asks for, in Hz, or [AUTO_RATE] when it should keep the
      * era's rate. The package's own choice wins over the global one.
      */
-    fun refreshRate(context: Context, packageName: String? = null): Int {
+    fun refreshRate(context: Context, packageName: String? = null): Int =
+        refreshRate(prefs(context), packageName)
+
+    internal fun refreshRate(prefs: SharedPreferences, packageName: String? = null): Int {
         if (packageName != null) {
-            refreshOverride(context, packageName)?.let { return it }
+            refreshOverride(prefs, packageName)?.let { return it }
         }
-        return prefs(context).getInt(KEY_REFRESH, AUTO_RATE)
+        return prefs.getInt(KEY_REFRESH, AUTO_RATE)
     }
 
     /** The rate chosen for this package alone, or null when it follows the global one. */
-    fun refreshOverride(context: Context, packageName: String): Int? {
-        val prefs = prefs(context)
+    fun refreshOverride(context: Context, packageName: String): Int? =
+        refreshOverride(prefs(context), packageName)
+
+    internal fun refreshOverride(prefs: SharedPreferences, packageName: String): Int? {
         val key = "$KEY_REFRESH.$packageName"
         return if (prefs.contains(key)) prefs.getInt(key, AUTO_RATE) else null
     }
 
     /** Writes a rate for a package, or null to put it back on the global one. */
     fun setRefreshRate(context: Context, packageName: String?, hz: Int?) {
+        setRefreshRate(prefs(context), packageName, hz)
+    }
+
+    internal fun setRefreshRate(prefs: SharedPreferences, packageName: String?, hz: Int?) {
         val key = if (packageName == null) KEY_REFRESH else "$KEY_REFRESH.$packageName"
-        val editor = prefs(context).edit()
-        if (hz == null) editor.remove(key) else editor.putInt(key, hz)
-        editor.apply()
+        prefs.edit().apply {
+            if (hz == null) remove(key) else putInt(key, hz)
+        }.commit()
     }
 
     /**
@@ -253,5 +393,5 @@ object GuestScreen {
     }.getOrNull()
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        (context.applicationContext ?: context).getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

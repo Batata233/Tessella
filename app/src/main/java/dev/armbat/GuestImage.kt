@@ -1,6 +1,7 @@
 package dev.armbat
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import java.io.File
 import java.util.zip.ZipFile
@@ -70,8 +71,13 @@ object GuestImage {
     /** An answer and where it came from. */
     data class Detection(val api: Api, val fromArchive: Boolean)
 
-    fun mode(context: Context): Int {
-        val prefs = prefs(context)
+    fun mode(context: Context, packageName: String? = null): Int =
+        mode(prefs(context), packageName)
+
+    internal fun mode(prefs: SharedPreferences, packageName: String? = null): Int {
+        if (packageName != null) {
+            modeOverride(prefs, packageName)?.let { return it }
+        }
         val stored = prefs.getInt(KEY_MODE, -1)
         if (stored in MODE_OFF..MODE_SMAA) return stored
         // A choice made while the setting was a single switch: it was either
@@ -79,8 +85,33 @@ object GuestImage {
         return if (prefs.getBoolean(KEY_SHARPEN, false)) MODE_SHARPEN else MODE_OFF
     }
 
+    fun modeOverride(context: Context, packageName: String): Int? =
+        modeOverride(prefs(context), packageName)
+
+    internal fun modeOverride(prefs: SharedPreferences, packageName: String): Int? {
+        val key = "$KEY_MODE.$packageName"
+        if (!prefs.contains(key)) return null
+        val stored = prefs.getInt(key, -1)
+        return stored.takeIf { it in MODE_OFF..MODE_SMAA }
+    }
+
     fun setMode(context: Context, mode: Int) {
-        prefs(context).edit().putInt(KEY_MODE, mode).apply()
+        setMode(context, null, mode)
+    }
+
+    fun setMode(context: Context, packageName: String?, mode: Int?) {
+        setMode(prefs(context), packageName, mode)
+    }
+
+    internal fun setMode(prefs: SharedPreferences, packageName: String?, mode: Int?) {
+        val key = if (packageName == null) KEY_MODE else "$KEY_MODE.$packageName"
+        prefs.edit().apply {
+            if (mode == null) {
+                if (packageName == null) putInt(key, MODE_OFF) else remove(key)
+            } else {
+                putInt(key, mode.coerceIn(MODE_OFF, MODE_SMAA))
+            }
+        }.commit()
     }
 
     /**
@@ -208,7 +239,7 @@ object GuestImage {
     }
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        (context.applicationContext ?: context).getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private val GL_ES_1_SO = "libGLESv1_CM.so".toByteArray()
     private val GL_ES_2_SO = "libGLESv2.so".toByteArray()

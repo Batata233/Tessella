@@ -38,23 +38,39 @@ object EngineSettings {
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun globalMode(context: Context): ExecutionMode =
-        ExecutionMode.fromKey(prefs(context).getString(KEY_GLOBAL, null)) ?: ExecutionMode.DYNAMIC_JIT
+    fun globalMode(context: Context): ExecutionMode = globalMode(prefs(context))
+
+    internal fun globalMode(prefs: SharedPreferences): ExecutionMode =
+        ExecutionMode.fromKey(prefs.getString(KEY_GLOBAL, null)) ?: ExecutionMode.DYNAMIC_JIT
 
     fun setGlobalMode(context: Context, mode: ExecutionMode) {
-        prefs(context).edit().putString(KEY_GLOBAL, mode.key).apply()
+        setGlobalMode(prefs(context), mode)
+    }
+
+    internal fun setGlobalMode(prefs: SharedPreferences, mode: ExecutionMode) {
+        prefs.edit().putString(KEY_GLOBAL, mode.key).commit()
     }
 
     /** null = segue o global. */
     fun gameOverride(context: Context, packageName: String): ExecutionMode? =
-        ExecutionMode.fromKey(prefs(context).getString(PREFIX_GAME + packageName, null))
+        gameOverride(prefs(context), packageName)
+
+    internal fun gameOverride(prefs: SharedPreferences, packageName: String): ExecutionMode? =
+        ExecutionMode.fromKey(prefs.getString(PREFIX_GAME + packageName, null))
 
     fun setGameOverride(context: Context, packageName: String, mode: ExecutionMode?) {
-        prefs(context).edit().apply {
+        setGameOverride(prefs(context), packageName, mode)
+    }
+
+    internal fun setGameOverride(prefs: SharedPreferences, packageName: String, mode: ExecutionMode?) {
+        prefs.edit().apply {
             if (mode == null) remove(PREFIX_GAME + packageName) else putString(PREFIX_GAME + packageName, mode.key)
-        }.apply()
+        }.commit()
     }
 
     fun modeFor(context: Context, packageName: String): ExecutionMode =
-        gameOverride(context, packageName) ?: globalMode(context)
+        modeFor(prefs(context), packageName)
+
+    internal fun modeFor(prefs: SharedPreferences, packageName: String): ExecutionMode =
+        gameOverride(prefs, packageName) ?: globalMode(prefs)
 }

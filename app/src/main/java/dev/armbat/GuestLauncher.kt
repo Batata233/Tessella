@@ -1947,7 +1947,7 @@ class GuestLauncher(private val host: Activity) {
         // and the native side takes it before that happens. The path is where
         // the run writes down the GL API it found, for the archive's page.
         GuestNatives.imageEnhance(
-            GuestImage.mode(host),
+            GuestImage.mode(host, prepared.packageName),
             GuestImage.record(host, prepared.packageName),
         )
         // Guest code reads /proc/self/cmdline to learn which of its own

@@ -1,6 +1,7 @@
 package dev.armbat
 
 import android.content.Context
+import android.content.SharedPreferences
 
 /**
  * Whether one archive may reach the network.
@@ -28,9 +29,33 @@ object GuestNetwork {
     var blocked: Boolean = false
         private set
 
-    /** True unless this package was told to stay offline. */
+    fun globalEnabled(context: Context): Boolean = globalEnabled(prefs(context))
+
+    internal fun globalEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(KEY, true)
+
+    fun setGlobalEnabled(context: Context, enabled: Boolean) {
+        setGlobalEnabled(prefs(context), enabled)
+    }
+
+    internal fun setGlobalEnabled(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(KEY, enabled).commit()
+    }
+
+    fun enabledOverride(context: Context, packageName: String): Boolean? =
+        enabledOverride(prefs(context), packageName)
+
+    internal fun enabledOverride(prefs: SharedPreferences, packageName: String): Boolean? {
+        val key = "$KEY.$packageName"
+        return if (prefs.contains(key)) prefs.getBoolean(key, true) else null
+    }
+
+    /** True unless this package (or the global default) was told to stay offline. */
     fun enabled(context: Context, packageName: String): Boolean =
-        prefs(context).getBoolean("$KEY.$packageName", true)
+        enabled(prefs(context), packageName)
+
+    internal fun enabled(prefs: SharedPreferences, packageName: String): Boolean =
+        enabledOverride(prefs, packageName) ?: globalEnabled(prefs)
 
     /** Reads the switch for [packageName] and makes it this process's answer. */
     fun bind(context: Context, packageName: String): Boolean {
@@ -39,10 +64,21 @@ object GuestNetwork {
         return enabled
     }
 
-    fun setEnabled(context: Context, packageName: String, enabled: Boolean) {
-        prefs(context).edit().putBoolean("$KEY.$packageName", enabled).apply()
+    fun setEnabled(context: Context, packageName: String?, enabled: Boolean?) {
+        setEnabled(prefs(context), packageName, enabled)
+    }
+
+    internal fun setEnabled(prefs: SharedPreferences, packageName: String?, enabled: Boolean?) {
+        if (packageName == null) {
+            setGlobalEnabled(prefs, enabled ?: true)
+            return
+        }
+        val key = "$KEY.$packageName"
+        prefs.edit().apply {
+            if (enabled == null) remove(key) else putBoolean(key, enabled)
+        }.commit()
     }
 
     private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        (context.applicationContext ?: context).getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
