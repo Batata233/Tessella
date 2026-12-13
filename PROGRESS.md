@@ -1,5 +1,12 @@
 # PROGRESS
 
+## 2026-12-13 — Fase 2: Gameplay 3D MC3/Sandstorm, FPS Limiter, EGL14 MSAA e AOT limpo (relatório §9.14)
+
+- **Commit 1 (`launchMode`)**: `GuestLauncher` implementa `singleTop`/`singleTask`/`singleInstance` (`onNewIntent` sem duplicar Activity); MC3 passa da cutscene para Missão 1 em 3D no Thor (`build/lab/mc3/ingame-post-cutscene.png`, **0 faults**).
+- **Commit 2 (Touch + GLES 1.1)**: `GuestMotionEvent` + `TouchComposer` compacto (`0..31`) eliminam `IllegalArgumentException` em Sandstorm Missão 1 (`build/lab/sandstorm/ingame-fixed.png`); core ES1/ES2 via `GlForVersion` e `ForceAnisotropy` por contexto (`gles_compressed_test` `PASS (0 failures)`). Listras horizontais em palmeiras distantes do Sandstorm registradas como artefato aberto.
+- **Commit 3 (FPS/MSAA/AOT)**: `TargetFps`/`PaceFrame()` limita swaps em HLE/Java-EGL, `EGL14` MSAA + bypass do sharpening 1x, e `tessella_aot.cpp` exclui blocos pré-compilados de `.hot` e dispensa threads de áudio (`FMODAudioDevice`) com orçamento `1500 ms`/`25k` em `StaticFull` (`dynamic_jit` padrão).
+- **Validação**: `201` testes JVM verdes (`0` falhas), `guest_probe_test` + `gles_compressed_test` verdes no Thor; Neon Shadow `--ei targetFps 30` mediu exatamente **30.0 fps** e `hybrid_auto` gerou `.hot` limpo sem travar FMOD.
+
 ## 2026-12-13 — Dead Space (1.2.0): `cacheDir` POSIX em `native-host` e cena 3D no Thor (relatório §9.13)
 
 - **Causa raiz**: `Arm32Bridge` cria `$TMPDIR/arm32-cpuinfo-XXXXXX`, chama `unlink` com

@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace Dynarmic::A32 {
@@ -76,9 +77,12 @@ struct MachineState {
     bool counted = false;
     bool group_resolved = false;
     bool contributed = false;
+    bool aux_logged = false;
+    bool owns_static = false;
     std::string group;               // papel da thread (nome normalizado)
     std::vector<bool> applied_hot;   // por biblioteca
     std::vector<bool> applied_static;
+    std::unordered_set<std::uint32_t> precompiled_addrs;  // blocos pré-compilados (nunca entram no .hot)
 };
 struct SliceHooks {
     void* callbacks = nullptr;
@@ -89,6 +93,13 @@ struct SliceHooks {
     bool (*is_mapped)(void* arena, std::uint32_t address) = nullptr;
 };
 void OnSlice(Dynarmic::A32::Jit& jit, MachineState& state, const SliceHooks& hooks);
+
+/** True se o papel da thread é auxiliar/áudio e não deve sofrer stall de pré-compilação. */
+bool IsAuxiliaryThreadName(const std::string& normalized_name);
+
+/** True somente para blocos traduzidos sob demanda pelo JIT (fora de `precompiled`). */
+bool ShouldRecordHotBlock(std::uint32_t encoded_block,
+                          const std::unordered_set<std::uint32_t>& precompiled);
 
 // Grava perfil quente e estatísticas (recomp_stats.json) no cache do jogo.
 void Flush();

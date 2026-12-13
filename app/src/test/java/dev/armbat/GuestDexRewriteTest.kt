@@ -670,6 +670,102 @@ class GuestDexRewriteTest {
         assertEquals(0, GuestMotionEvent.resolvePointerIndex(2, -3) { -1 })
     }
 
+    @Test
+    fun egl14ChooseConfigAndSwapIntervalRewriteToGuestPresent() {
+        val chooseConfig = ImmutableMethodReference(
+            "Landroid/opengl/EGL14;",
+            "eglChooseConfig",
+            listOf(
+                "Landroid/opengl/EGLDisplay;",
+                "[I",
+                "I",
+                "[Landroid/opengl/EGLConfig;",
+                "I",
+                "I",
+                "[I",
+                "I",
+            ),
+            "Z",
+        )
+        val swapInterval = ImmutableMethodReference(
+            "Landroid/opengl/EGL14;",
+            "eglSwapInterval",
+            listOf("Landroid/opengl/EGLDisplay;", "I"),
+            "Z",
+        )
+        val dex = writeDex(
+            "egl14_tweaks.dex",
+            listOf(
+                ImmutableClassDef(
+                    "Lcom/example/Egl14User;",
+                    PUBLIC,
+                    "Ljava/lang/Object;",
+                    null,
+                    null,
+                    null,
+                    null,
+                    listOf(
+                        method(
+                            definingClass = "Lcom/example/Egl14User;",
+                            name = "initEgl",
+                            params = emptyList(),
+                            returnType = "V",
+                            registerCount = 10,
+                            instructions = listOf(
+                                ImmutableInstruction3rc(Opcode.INVOKE_STATIC_RANGE, 0, 8, chooseConfig),
+                                ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 1, 0, 0, 0, swapInterval),
+                                ImmutableInstruction10x(Opcode.RETURN_VOID),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertTrue(GuestDexScan.containsAny(dex, GuestDex.scanPrefixes(
+            "com.example.game",
+            temp.newFolder("egl14-data"),
+            temp.newFolder("egl14-obb"),
+            "/tmp/cpuinfo",
+            offlineLicense = false,
+            externalRoot = temp.newFolder("egl14-ext").absolutePath,
+        )))
+        rewriteDex(dex, offlineLicense = false, dataExists = true)
+        val rewritten = DexFileFactory.loadDexFile(dex, Opcodes.getDefault())
+        val calls = instructionsOf(rewritten, "Lcom/example/Egl14User;", "initEgl")
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertEquals(2, calls.size)
+        assertTrue(calls.all { it.definingClass == "Ldev/armbat/GuestPresent;" })
+        assertEquals(listOf("eglChooseConfig", "eglSwapInterval"), calls.map { it.name })
+    }
+
+    @Test
+    fun guestPresentWithSamplesRespectsNonZeroOffsetAndReplacesExistingSamples() {
+        val oldMsaa = GuestPresent.msaaSamples
+        try {
+            GuestPresent.msaaSamples = 4
+            val raw = intArrayOf(
+                999, 999, // ignored prefix before offset=2
+                javax.microedition.khronos.egl.EGL10.EGL_RED_SIZE, 8,
+                javax.microedition.khronos.egl.EGL10.EGL_SAMPLES, 0,
+                javax.microedition.khronos.egl.EGL10.EGL_SAMPLE_BUFFERS, 0,
+                javax.microedition.khronos.egl.EGL10.EGL_NONE,
+            )
+            val updated = GuestPresent.withSamples(raw, offset = 2)!!
+            assertEquals(
+                listOf(
+                    javax.microedition.khronos.egl.EGL10.EGL_RED_SIZE, 8,
+                    javax.microedition.khronos.egl.EGL10.EGL_SAMPLE_BUFFERS, 1,
+                    javax.microedition.khronos.egl.EGL10.EGL_SAMPLES, 4,
+                    javax.microedition.khronos.egl.EGL10.EGL_NONE,
+                ),
+                updated.toList(),
+            )
+            assertEquals(null, GuestPresent.withSamples(raw, offset = raw.size))
+        } finally {
+            GuestPresent.msaaSamples = oldMsaa
+        }
+    }
+
     private fun rewriteDex(file: File, offlineLicense: Boolean, dataExists: Boolean) {
         val data = if (dataExists) temp.newFolder("data-${file.name}") else File(temp.root, "missing-${file.name}")
         val obb = File(temp.root, "obb-${file.name}")

@@ -112,12 +112,78 @@ object GuestPresent {
     }
 
     /**
-     * Tessella: amostras de MSAA pedidas para o jogo (0 = como o jogo pediu).
-     * O caminho nativo aplica o mesmo em eglChooseConfig (guest_android.cpp);
-     * aqui fica a metade dos jogos que escolhem a configuração pelo Java.
+     * Tessella: amostras de MSAA e destravamento de FPS pedidas para o jogo.
+     * O caminho nativo aplica o mesmo no HLE (guest_android.cpp); aqui fica
+     * a metade dos jogos que configuram EGL10/EGL14 pelo Java.
      */
     @Volatile
     var msaaSamples: Int = 0
+
+    @Volatile
+    var fpsUnlocked: Boolean = false
+
+    @JvmStatic
+    fun eglSwapInterval(display: android.opengl.EGLDisplay, interval: Int): Boolean {
+        if (fpsUnlocked && interval > 0) {
+            if (EGL14.eglSwapInterval(display, 0)) {
+                logSwapInterval("java-egl14", interval, 0)
+                return true
+            }
+            if (EGL14.eglSwapInterval(display, 1)) {
+                logSwapInterval("java-egl14", interval, 1)
+                return true
+            }
+        }
+        return EGL14.eglSwapInterval(display, interval)
+    }
+
+    @JvmStatic
+    fun eglChooseConfig(
+        display: android.opengl.EGLDisplay,
+        attribList: IntArray?,
+        attribListOffset: Int,
+        configs: Array<android.opengl.EGLConfig?>?,
+        configsOffset: Int,
+        configSize: Int,
+        numConfig: IntArray?,
+        numConfigOffset: Int,
+    ): Boolean {
+        val wanted = withSamples(attribList, attribListOffset)
+        if (wanted != null) {
+            val found = IntArray(1)
+            if (EGL14.eglChooseConfig(
+                    display,
+                    wanted,
+                    0,
+                    configs,
+                    configsOffset,
+                    configSize,
+                    found,
+                    0,
+                ) && found[0] > 0
+            ) {
+                if (numConfig != null && numConfigOffset >= 0 && numConfigOffset < numConfig.size) {
+                    numConfig[numConfigOffset] = found[0]
+                }
+                logMultisample("java-egl14")
+                return true
+            }
+            if (!fallbackLogged) {
+                fallbackLogged = true
+                ArmbatLog.i("Tessella", "msaa: EGL14 sem configuração com $msaaSamples amostras; usando a do jogo")
+            }
+        }
+        return EGL14.eglChooseConfig(
+            display,
+            attribList,
+            attribListOffset,
+            configs,
+            configsOffset,
+            configSize,
+            numConfig,
+            numConfigOffset,
+        )
+    }
 
     /**
      * `EGL10.eglChooseConfig` com MSAA: os atributos do jogo ganham
@@ -152,13 +218,13 @@ object GuestPresent {
     }
 
     /** The attribute list with samples added, or null when nothing should change. */
-    private fun withSamples(attribs: IntArray?): IntArray? {
+    internal fun withSamples(attribs: IntArray?, offset: Int = 0): IntArray? {
         val samples = msaaSamples
-        if (samples <= 1 || attribs == null) return null
+        if (samples <= 1 || attribs == null || offset < 0 || offset >= attribs.size) return null
         // As in the native path: the game's own sample request (Unity passes
         // EGL_SAMPLES 0) is replaced by the player's choice.
-        val out = ArrayList<Int>(attribs.size + 4)
-        var i = 0
+        val out = ArrayList<Int>(attribs.size - offset + 4)
+        var i = offset
         while (i + 1 < attribs.size && attribs[i] != EGL10.EGL_NONE) {
             if (attribs[i] != EGL10.EGL_SAMPLES && attribs[i] != EGL10.EGL_SAMPLE_BUFFERS) {
                 out += attribs[i]
@@ -172,11 +238,18 @@ object GuestPresent {
 
     private var multisampleLogged = false
     private var fallbackLogged = false
+    private var swapIntervalLogged = false
 
     private fun logMultisample(path: String) {
         if (multisampleLogged) return
         multisampleLogged = true
         ArmbatLog.i("Tessella", "msaa: $msaaSamples amostras forçadas ($path)")
+    }
+
+    private fun logSwapInterval(path: String, requested: Int, applied: Int) {
+        if (swapIntervalLogged) return
+        swapIntervalLogged = true
+        ArmbatLog.i("Tessella", "fps: $path eglSwapInterval($requested) -> $applied (destravado)")
     }
 
     /**

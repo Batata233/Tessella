@@ -320,6 +320,12 @@ internal object GuestNatives {
      */
     external fun graphicsTweaks(fpsUnlock: Boolean, msaa: Int, anisotropy: Int)
 
+    /** Trava de FPS do container em eglSwapBuffers (0 = sem limite). Alterável ao vivo. */
+    external fun setTargetFps(fps: Int)
+
+    /** Alterna ao vivo a liberação de eglSwapInterval. */
+    external fun setFpsUnlocked(enabled: Boolean)
+
     /**
      * System properties that take precedence over the container's device
      * profile, as flattened key/value pairs (see GuestDevice). Empty restores

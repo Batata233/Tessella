@@ -2,17 +2,21 @@
 // faults on PROT_NONE host pages: sigsetjmp(..., 1) must keep SIGSEGV unblocked
 // across consecutive faults, and StageClientIndices must drop the draw while
 // returning false and staging valid client indices into a safe host buffer.
+#include <chrono>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <unordered_set>
 #include <vector>
 
 #include "armbat/crash_handler.h"
 #include "armbat/guest_arena.h"
 #include "armbat/hle.h"
+#include "armbat/tessella_aot.h"
+#include "armbat/tessella_tweaks.h"
 
 namespace {
 
@@ -152,6 +156,48 @@ int main() {
                   "unmap both sub-pages cleanly");
         }
     }
+
+    // FPS limiter & AOT sanitization contracts:
+    // 1. PaceFrame(0) returns immediately and increments SwapCount.
+    // 2. PaceFrame(30) paces 6 frames across >= 140 ms (~30 fps cadence).
+    armbat::tessella::ResetSwapCount();
+    armbat::tessella::SetTargetFps(0);
+    const auto t0_zero = std::chrono::steady_clock::now();
+    for (int i = 0; i < 6; ++i) {
+        armbat::tessella::PaceFrame();
+    }
+    const auto zero_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::steady_clock::now() - t0_zero)
+                             .count();
+    Check(armbat::tessella::SwapCount() == 6 && zero_ms < 50,
+          "PaceFrame(0) increments SwapCount without stalling");
+
+    armbat::tessella::ResetSwapCount();
+    armbat::tessella::SetTargetFps(30);
+    const auto t0_paced = std::chrono::steady_clock::now();
+    for (int i = 0; i < 6; ++i) {
+        armbat::tessella::PaceFrame();
+    }
+    const auto paced_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now() - t0_paced)
+                              .count();
+    armbat::tessella::SetTargetFps(0);
+    Check(armbat::tessella::SwapCount() == 6 && paced_ms >= 140,
+          "PaceFrame(30) paces 6 frames in >= 140 ms");
+
+    // Auxiliary/audio thread filtering & .hot non-poisoning:
+    Check(armbat::tessella::IsAuxiliaryThreadName("FMODAudioDevice") &&
+              armbat::tessella::IsAuxiliaryThreadName("AudioTrack") &&
+              armbat::tessella::IsAuxiliaryThreadName("SoundMixer-#") &&
+              !armbat::tessella::IsAuxiliaryThreadName("UnityMain") &&
+              !armbat::tessella::IsAuxiliaryThreadName("GLThread #"),
+          "IsAuxiliaryThreadName skips audio/auxiliary threads and keeps render/main threads");
+
+    const std::unordered_set<std::uint32_t> precompiled{0x00010000u, 0x00010021u};
+    Check(!armbat::tessella::ShouldRecordHotBlock(0x00010000u, precompiled) &&
+              !armbat::tessella::ShouldRecordHotBlock(0x00010021u, precompiled) &&
+              armbat::tessella::ShouldRecordHotBlock(0x00010040u, precompiled),
+          "ShouldRecordHotBlock excludes precompiled blocks so .hot records only JIT-executed blocks");
 
     printf("\n%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;

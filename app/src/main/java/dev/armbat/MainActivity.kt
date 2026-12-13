@@ -193,6 +193,7 @@ class MainActivity : ComponentActivity() {
         applyLicenseExtra(intent)
         applyControllerExtra(intent)
         applyGraphicsExtras(intent)
+        applyGraphicsExtras(intent)
         applyShowUpdateExtra(intent)
         launchRequest = intent?.getStringExtra(EXTRA_LAUNCH)
         // Only on a fresh start: after a recreation the view intent is still
@@ -312,6 +313,10 @@ class MainActivity : ComponentActivity() {
             GuestScreen.setAnisotropy(this, target, request.getIntExtra(EXTRA_ANISO, 0))
             request.removeExtra(EXTRA_ANISO)
         }
+        if (request.hasExtra(EXTRA_TARGET_FPS)) {
+            GuestScreen.setTargetFps(this, target, request.getIntExtra(EXTRA_TARGET_FPS, 0))
+            request.removeExtra(EXTRA_TARGET_FPS)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -330,6 +335,7 @@ class MainActivity : ComponentActivity() {
         applyNetworkExtra(intent)
         applyLicenseExtra(intent)
         applyControllerExtra(intent)
+        applyGraphicsExtras(intent)
         // Tessella (só depuração): abre o editor de controles sobre o jogo em
         // execução, o mesmo que segurar SELECT+START no gamepad.
         if (BuildConfig.BUILD_TYPE == "debug" && intent.getBooleanExtra(EXTRA_CONTROLS_EDITOR, false)) {
@@ -1609,6 +1615,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CONTROLLER = "controller"
         const val EXTRA_ASPECT = "aspect"
         const val EXTRA_FPS = "fps"
+        const val EXTRA_TARGET_FPS = "targetFps"
         const val EXTRA_MSAA = "msaa"
         const val EXTRA_ANISO = "aniso"
 

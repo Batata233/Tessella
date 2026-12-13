@@ -9,8 +9,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
-#include <cstdio>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -36,6 +36,9 @@ constexpr std::size_t kReserveHybrid = 24u * 1024 * 1024;
 constexpr std::int64_t kProfileIntervalNs = 15'000'000'000LL;
 // Teto de entradas de perfil por biblioteca (u32 cada no disco).
 constexpr std::size_t kHotLimit = 1'500'000;
+// Orçamento por passe de pré-compilação para não travar threads longamente.
+constexpr std::int64_t kMaxPrecompileTimeNs = 1'500'000'000LL;
+constexpr std::uint64_t kMaxPrecompileBlocks = 25'000;
 
 std::int64_t NowNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -91,6 +94,7 @@ struct State {
     std::atomic<std::uint64_t> warm_machines{0};
     std::atomic<std::uint64_t> static_machines{0};
     std::atomic<std::uint64_t> profile_scans{0};
+    std::atomic<bool> static_claimed{false};
 };
 
 State& Global() {
@@ -330,11 +334,36 @@ void Configure(ExecutionMode mode, const std::string& cache_dir) {
     const std::lock_guard lock(state.mutex);
     state.mode.store(static_cast<int>(mode));
     state.cache_dir = cache_dir;
+    state.static_claimed.store(false);
     if (!cache_dir.empty()) {
         MakeDirs(cache_dir + "/aot");
     }
     ARMBAT_LOG_INFO(kTag, "aot: modo de execução %s, cache %s", ExecutionModeName(mode),
                     cache_dir.c_str());
+}
+
+bool IsAuxiliaryThreadName(const std::string& normalized_name) {
+    std::string lower;
+    lower.reserve(normalized_name.size());
+    for (unsigned char ch : normalized_name) {
+        lower.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    static constexpr const char* kAuxTokens[] = {
+        "fmod",      "audio",   "sound",  "binder", "media",  "gc",
+        "finalizer", "async",   "preload", "worker", "watchdog", "mixer",
+        "openal",    "sl_",
+    };
+    for (const char* token : kAuxTokens) {
+        if (lower.find(token) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ShouldRecordHotBlock(std::uint32_t encoded_block,
+                          const std::unordered_set<std::uint32_t>& precompiled) {
+    return precompiled.find(encoded_block) == precompiled.end();
 }
 
 ExecutionMode Mode() {
@@ -474,10 +503,16 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
     }
 
     const bool heavy = lazy_now >= kHeavyThreshold;
+    const bool aux_thread = machine.group_resolved && IsAuxiliaryThreadName(machine.group);
+    if (aux_thread && !machine.aux_logged) {
+        machine.aux_logged = true;
+        ARMBAT_LOG_INFO(kTag, "aot: thread auxiliar '%s' dispensada de pré-compilação",
+                        machine.group.c_str());
+    }
     const std::uint64_t version = state.version.load(std::memory_order_acquire);
     // Reavaliar quando uma biblioteca nova carrega, quando o papel é conhecido ou
-    // quando a thread passa a ser "pesada".
-    const bool reevaluate = machine.group_resolved && !ui_thread &&
+    // quando a thread passa a ser "pesada" (exceto UI e threads auxiliares/áudio).
+    const bool reevaluate = machine.group_resolved && !ui_thread && !aux_thread &&
                             (version != machine.seen_version || (heavy && machine.slices % 8 == 0) ||
                              machine.slices == 2);
     if (ui_thread && machine.slices == 1) {
@@ -509,9 +544,14 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
                 }
                 if (mode == ExecutionMode::StaticFull && !machine.applied_static[i] &&
                     (heavy || dedicated)) {
-                    AppendAbsolute(*library, library->entries, pending);
+                    if (!machine.owns_static && !state.static_claimed.exchange(true)) {
+                        machine.owns_static = true;
+                    }
+                    if (machine.owns_static) {
+                        AppendAbsolute(*library, library->entries, pending);
+                        full = true;
+                    }
                     machine.applied_static[i] = true;
-                    full = true;
                 }
             }
         }
@@ -533,6 +573,11 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
                 hooks.set_precompiling(hooks.callbacks, true);
             }
             for (std::uint32_t entry : pending) {
+                if (done >= kMaxPrecompileBlocks ||
+                    (done > 0 && (done & 63u) == 0 && (NowNs() - started) >= kMaxPrecompileTimeNs)) {
+                    stopped = true;
+                    break;
+                }
                 const std::uint32_t address = entry & ~1u;
                 if (hooks.is_mapped != nullptr && !hooks.is_mapped(hooks.arena, address)) {
                     ++unmapped;
@@ -541,6 +586,7 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
                 const int result = jit.Precompile(address, (entry & 1u) != 0, reserve);
                 if (result > 0) {
                     ++done;
+                    machine.precompiled_addrs.insert(entry);
                 } else if (result == -2) {
                     ++rejected;  // op que o backend só emite abortando: fica para o JIT
                 } else if (result < 0) {
@@ -571,16 +617,24 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
         }
     }
 
-    // Perfil quente: o que esta thread de fato executou, sob o papel dela.
+    // Perfil quente: somente blocos traduzidos sob demanda pelo JIT (exclui pré-compilados).
     const std::int64_t now = NowNs();
-    if (!machine.group_resolved || now - machine.last_profile_ns < kProfileIntervalNs ||
-        lazy_now < 64) {
+    if (!machine.group_resolved || ui_thread || aux_thread ||
+        now - machine.last_profile_ns < kProfileIntervalNs || lazy_now < 64) {
         return;
     }
     machine.last_profile_ns = now;
     std::vector<std::uint32_t> blocks;
     blocks.reserve(jit.CachedBlockCount());
-    jit.ForEachCachedBlock([&](std::uint32_t pc, bool thumb) { blocks.push_back(pc | (thumb ? 1u : 0u)); });
+    jit.ForEachCachedBlock([&](std::uint32_t pc, bool thumb) {
+        const std::uint32_t encoded = pc | (thumb ? 1u : 0u);
+        if (ShouldRecordHotBlock(encoded, machine.precompiled_addrs)) {
+            blocks.push_back(encoded);
+        }
+    });
+    if (blocks.empty()) {
+        return;
+    }
     const std::lock_guard lock(state.mutex);
     if (state.ranges.empty()) {
         return;

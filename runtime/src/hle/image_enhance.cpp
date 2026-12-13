@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "armbat/log.h"
+#include "armbat/tessella_tweaks.h"
 #include "smaa_tables.h"
 
 // What this file is for is in the header. The mechanics worth knowing before
@@ -1328,7 +1329,7 @@ Mode Current() {
 }
 
 bool Enabled() {
-    return g_state.mode != Mode::Off;
+    return g_state.mode != Mode::Off && armbat::tessella::Msaa() <= 1;
 }
 
 namespace {
@@ -1337,12 +1338,22 @@ namespace {
 // Enabled() stays the user's setting, because a surface is recorded before any
 // context is current and that bookkeeping must not depend on the version.
 bool Processable() {
-    return g_state.mode != Mode::Off && t_version >= 2;
+    return Enabled() && t_version >= 2;
 }
 
 }  // namespace
 
 void SurfaceCreated(void* display, void* config, void* surface) {
+    if (g_state.mode != Mode::Off && armbat::tessella::Msaa() > 1) {
+        static std::atomic<bool> logged_msaa_bypass{false};
+        if (!logged_msaa_bypass.exchange(true)) {
+            ARMBAT_LOG_INFO(
+                "Tessella",
+                "image: sharpening/SMAA FBO 1x desabilitado porque MSAA %dx está ativo",
+                armbat::tessella::Msaa());
+        }
+        return;
+    }
     if (!Enabled() || surface == nullptr) {
         return;
     }

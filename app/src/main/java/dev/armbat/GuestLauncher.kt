@@ -1913,6 +1913,8 @@ class GuestLauncher(private val host: Activity) {
         // drawn into bitmaps before they reach the system (GuestNotifications).
         GuestNotifications.install(host, prepared.resources, prepared.packageName)
         GuestPresent.msaaSamples = GuestScreen.msaa(host, prepared.packageName)
+        GuestPresent.fpsUnlocked = GuestScreen.fpsUnlocked(host, prepared.packageName)
+        GuestNatives.setTargetFps(GuestScreen.targetFps(host, prepared.packageName))
         GuestNatives.graphicsTweaks(
             GuestScreen.fpsUnlocked(host, prepared.packageName),
             GuestScreen.msaa(host, prepared.packageName),
@@ -3542,6 +3544,7 @@ class GuestLauncher(private val host: Activity) {
     }
 
     fun destroy() {
+        runCatching { dev.tessella.engine.TessellaSession.flush(currentGuestPackage) }
         GuestDisplay.setVirtual(null)
         runCatching { input?.detach() }
         input = null

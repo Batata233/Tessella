@@ -728,3 +728,50 @@ manifesto para gerar os arquivos que a ingestão não trouxe.
   - Evidência visual: tela de dicas (`v2-25s.png`) → `//Select Difficulty` → cena 3D em
     tempo real completamente texturizada (`build/lab/deadspace/gameplay.png`).
 
+## 9.14 Fase 2 — Blindagem in-game (MC3 pós-cutscene, Sandstorm, FPS/MSAA/AOT)
+
+1. **Commit 1 — Contrato `launchMode` (`GuestLauncher.kt`, `GuestActivityLaunchModeTest.kt`)**:
+   - `hostedInfo()` copia `archive.launchMode` e `open()` aplica `REUSE_TOP` (`singleTop`),
+     `CLEAR_TO_EXISTING` (`singleTask`/`singleInstance`/`CLEAR_TOP|SINGLE_TOP`) e
+     `REORDER_TO_FRONT` (`onNewIntent` em vez de duplicar a Activity).
+   - **MC3 no Thor**: transição `MyVideoView` → `GloftM3HM` reutilizou a instância viva
+     (`guest activity reused (REUSE_TOP, launchMode=1)`), eliminando a tela preta; Missão 1
+     em 3D confirmada visualmente (`build/lab/mc3/ingame-post-cutscene.png`, `glDrawElements`
+     `2306738 -> 2465012`, **0 faults**).
+2. **Commit 2 — Touch legado + dispatch GLES 1.1 (`GuestMotionEvent.kt`, `GuestDex.kt` v52, `TouchComposer.kt`, `guest_gles.cpp`)**:
+   - `MotionEvent.getX(I)/getY(I)/getPointerId(I)` redirecionados para `GuestMotionEvent`;
+     `TouchComposer` unificado em IDs compactos `0..31`; core compartilhado ES1/ES2
+     (`glPixelStorei`, `glEnable/Disable/IsEnabled`, `glBlendFunc`, `glTexParameteriv/fv`,
+     `glGenTextures`, `glBindTexture`, `glDrawArrays`, `glDrawElements`, etc.) roteado via
+     `GlForVersion(CurrentContextVersion(), es1, es2)`; `ForceAnisotropy` verifica
+     `GL_EXT_texture_filter_anisotropic` e sonda `0x84FE` uma vez por contexto sob
+     `StashHostError` (evitando `GL_INVALID_ENUM` no wrapper ES1 do Adreno 740).
+   - **Thor**: `gles_compressed_test` `PASS (0 failures)` (inclui upload 3×2 RGB com
+     `UNPACK_ALIGNMENT=1`, `ForceAnisotropy` sem erro e `glEnable(GL_ALPHA_TEST)` no ES1).
+     **MC Sandstorm HD** entrou na Missão 1 com swipes multitoque sem crashes
+     (`glDrawElements` `100059 -> 110595`/`19846`, 0 exceções em `/data/local/tmp/sandstorm-commit2.log`),
+     com cercas/palmeira próxima recortadas (`GL_ALPHA_TEST`); artefato aberto em análise
+     futura: billboards de palmeiras distantes e faixas do HUD ainda exibem listras horizontais
+     apesar de todos os 40 formatos `glTexImage2D` (`0x1908`/`0x1401`, `0x8033`, `0x1906`)
+     terem `err=0x0` com `align=1`.
+3. **Commit 3 — FPS Limiter real, EGL14 MSAA/Sharpening, AOT sem auto-envenenamento (`tessella_tweaks.h`, `guest_android.cpp`, `armbat_container.cpp`, `GuestPresent.kt`, `GuestDex.kt` v53, `image_enhance.cpp`, `tessella_aot.cpp`)**:
+   - Atomics `TargetFps`/`SwapCount`/`PaceFrame()` em `eglSwapBuffers` + `GuestPresent.nativePresent`,
+     `--ei targetFps` + `GuestScreen.targetFps`, `EGL14.eglChooseConfig`/`eglSwapInterval` em
+     `GuestPresent` e bypass do FBO 1x de sharpening/SMAA quando `Msaa() > 1`.
+   - `tessella_aot.cpp` registra `precompiled_addrs` em `MachineState` para que `ForEachCachedBlock`
+     nunca grave blocos pré-compilados em `.hot`, dispensa threads auxiliares/áudio
+     (`fmod`, `audio`, `sound`, `worker`, `preload`, `watchdog`, etc.), limita `StaticFull` a 1
+     thread primária via `static_claimed` com orçamento (`1500 ms` / `25000` blocos) e mantém
+     `dynamic_jit` como padrão explícito. **Transparência sobre `static_recomp_full`**: executa
+     pré-tradução em RAM guiada pelo índice estático a cada sessão (não grava binário ARM64 em disco).
+   - **Thor**:
+     - JVM `201` testes verdes (`0` falhas), `guest_probe_test` (`0 failure(s)` incl.
+       `PaceFrame(30)` >= 140 ms e `ShouldRecordHotBlock`), `gles_compressed_test` `PASS (0 failures)`.
+     - **Neon Shadow (`targetFps=30`, `dynamic_jit`)**: `fps: measured 30.0 fps (target=30, unlock=0, swaps=172 -> 323)`
+       em janela de 5,03 s (`/data/local/tmp/neon-fps30.log`).
+     - **Neon Shadow (`hybrid_auto`, cache antigo limpo)**: `FMODAudioDevice`, `FMOD stream thr`,
+       `FMOD file threa` e `UnityWorker` dispensados (0 ms de stall); `recomp_stats.json` com
+       `precompiledBlocks=0`, `.hot` limpo apenas com `UnityMain`/`__MONO__` (`libmain=64`,
+       `libmono=50017`, `libunity=69496`).
+
+

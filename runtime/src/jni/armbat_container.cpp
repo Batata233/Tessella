@@ -1540,6 +1540,16 @@ Java_dev_armbat_GuestNatives_graphicsTweaks(JNIEnv* /*env*/, jclass /*self*/, jb
     armbat::tessella::SetAnisotropy(anisotropy);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_setTargetFps(JNIEnv* /*env*/, jclass /*self*/, jint fps) {
+    armbat::tessella::SetTargetFps(fps);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_setFpsUnlocked(JNIEnv* /*env*/, jclass /*self*/, jboolean enabled) {
+    armbat::tessella::SetFpsUnlocked(enabled == JNI_TRUE);
+}
+
 // Called from GuestPresent, which the archive's own EGL code reaches through a
 // call injected into its dex. An application that presents from Java has no
 // window this process ever saw, so the finished frame is sharpened here, on the
@@ -1547,6 +1557,16 @@ Java_dev_armbat_GuestNatives_graphicsTweaks(JNIEnv* /*env*/, jclass /*self*/, jb
 extern "C" JNIEXPORT void JNICALL
 Java_dev_armbat_GuestPresent_nativePresent(JNIEnv* /*env*/, jobject /*self*/) {
     armbat::image::PresentNow();
+    const std::uint64_t swaps = armbat::tessella::PaceFrame();
+    double measured_fps = 0.0;
+    int target_fps = 0;
+    bool unlocked = false;
+    if (armbat::tessella::SampleSwapCadence(swaps, &measured_fps, &target_fps, &unlocked)) {
+        ARMBAT_LOG_INFO("Tessella",
+                        "fps: measured %.1f fps (target=%d, unlock=%d, swaps=%llu, java)",
+                        measured_fps, target_fps, unlocked ? 1 : 0,
+                        static_cast<unsigned long long>(swaps));
+    }
 }
 
 // super.setRenderer from a GLSurfaceView subclass, rewritten to GuestPresent:

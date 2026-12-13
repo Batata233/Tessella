@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 52
+    private const val CACHE_VERSION = 53
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -1138,7 +1138,9 @@ object GuestDex {
                         reference.returnType,
                     ),
                 )
-            reference.name == "eglSwapBuffers" && reference.definingClass == EGL14_CLASS ->
+            (reference.name == "eglSwapBuffers" ||
+                reference.name == "eglChooseConfig" ||
+                reference.name == "eglSwapInterval") && reference.definingClass == EGL14_CLASS ->
                 asStatic(
                     instruction,
                     ImmutableMethodReference(

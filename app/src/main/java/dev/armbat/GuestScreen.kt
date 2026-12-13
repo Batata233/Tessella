@@ -33,6 +33,7 @@ object GuestScreen {
     private const val KEY_REFRESH = "refresh"
     private const val KEY_ASPECT = "aspect"
     private const val KEY_FPS_UNLOCK = "fpsUnlock"
+    private const val KEY_TARGET_FPS = "targetFps"
     private const val KEY_MSAA = "msaa"
     private const val KEY_ANISO = "anisotropy"
 
@@ -116,7 +117,15 @@ object GuestScreen {
         prefs(context).getBoolean("$KEY_FPS_UNLOCK.$packageName", false)
 
     fun setFpsUnlocked(context: Context, packageName: String, on: Boolean) {
-        prefs(context).edit().putBoolean("$KEY_FPS_UNLOCK.$packageName", on).apply()
+        prefs(context).edit().putBoolean("$KEY_FPS_UNLOCK.$packageName", on).commit()
+    }
+
+    /** Trava real de FPS do container em eglSwapBuffers (0 = sem limite). */
+    fun targetFps(context: Context, packageName: String): Int =
+        prefs(context).getInt("$KEY_TARGET_FPS.$packageName", 0).coerceAtLeast(0)
+
+    fun setTargetFps(context: Context, packageName: String, fps: Int) {
+        prefs(context).edit().putInt("$KEY_TARGET_FPS.$packageName", fps.coerceAtLeast(0)).commit()
     }
 
     /** MSAA forced on the guest's EGL config: 0 (the game's), 2 or 4 samples. */
@@ -135,6 +144,7 @@ object GuestScreen {
         prefs(context).edit().putInt("$KEY_ANISO.$packageName", level).apply()
     }
 
+    val TARGET_FPS_CHOICES = listOf(0, 30, 60, 90, 120)
     val MSAA_CHOICES = listOf(0, 2, 4)
     val ANISOTROPY_CHOICES = listOf(0, 4, 8, 16)
 

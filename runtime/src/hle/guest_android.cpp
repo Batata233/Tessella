@@ -2316,25 +2316,44 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         // The frame is finished: what the guest drew into the offscreen target
         // is sharpened into the real backbuffer now, before it is handed over.
         image::Present(display, surface);
+        const std::uint64_t swaps = armbat::tessella::PaceFrame();
+        double measured_fps = 0.0;
+        int target_fps = 0;
+        bool unlocked = false;
+        if (armbat::tessella::SampleSwapCadence(swaps, &measured_fps, &target_fps, &unlocked)) {
+            ARMBAT_LOG_INFO("Tessella", "fps: measured %.1f fps (target=%d, unlock=%d, swaps=%llu)",
+                            measured_fps, target_fps, unlocked ? 1 : 0,
+                            static_cast<unsigned long long>(swaps));
+        }
         const int result = function != nullptr ? function(display, surface) : 0;
         call.Return(static_cast<std::uint32_t>(result));
     });
     registry.Add("eglSwapInterval", [](HleCall& call) {
         using Function = int (*)(void*, int);
         const auto function = reinterpret_cast<Function>(EglSymbol("eglSwapInterval"));
+        void* dpy = LookupHostHandle(call.Arg(0));
         int interval = static_cast<int>(call.Arg(1));
-        // Tessella: "unlock FPS" -- an engine that caps itself with a swap
-        // interval of 2 or more presents every vsync instead.
-        if (interval > 1 && armbat::tessella::FpsUnlocked()) {
+        int result = 0;
+        // Tessella: "unlock FPS" -- tenta 0 (sem vsync) quando o jogo pediu >= 1
+        // e cai para 1 se o driver/superfície recusar intervalo 0.
+        if (function != nullptr && interval > 0 && armbat::tessella::FpsUnlocked()) {
+            int applied = 0;
+            result = function(dpy, 0);
+            if (result == 0 && interval > 1) {
+                applied = 1;
+                result = function(dpy, 1);
+            } else if (result == 0) {
+                applied = interval;
+                result = function(dpy, interval);
+            }
             static std::atomic<bool> logged{false};
             if (!logged.exchange(true)) {
-                ARMBAT_LOG_INFO("Tessella", "fps: eglSwapInterval(%d) -> 1 (destravado)", interval);
+                ARMBAT_LOG_INFO("Tessella", "fps: eglSwapInterval(%d) -> %d (destravado)", interval,
+                                applied);
             }
-            interval = 1;
+        } else if (function != nullptr) {
+            result = function(dpy, interval);
         }
-        const int result = function != nullptr
-                               ? function(LookupHostHandle(call.Arg(0)), interval)
-                               : 0;
         call.Return(static_cast<std::uint32_t>(result));
     });
     registry.Add("eglDestroyContext", [](HleCall& call) {
