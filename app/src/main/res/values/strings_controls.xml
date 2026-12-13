@@ -115,4 +115,10 @@
     <string name="controls_source_keyboard">Keyboard</string>
     <string name="controls_source_touch">Touchscreen</string>
     <string name="controls_source_mouse">Mouse</string>
+    <string name="controls_sensitivity_x">Sensitivity X</string>
+    <string name="controls_sensitivity_y">Sensitivity Y</string>
+    <string name="controls_camera_recenter">Auto-recenter on limit</string>
+    <string name="controls_axis_tuning">Stick &amp; trigger tuning</string>
+    <string name="controls_preset_fps">FPS Preset</string>
+    <string name="controls_preset_fps_desc">Dual-stick FPS layout: movement, camera drag, triggers and action buttons</string>
 </resources>

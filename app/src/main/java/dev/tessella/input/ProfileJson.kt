@@ -111,6 +111,8 @@ object ProfileJson {
                     field("invertX", a.invertX)
                     field("invertY", a.invertY)
                     field("sensitivity", a.sensitivity)
+                    field("sensitivityX", a.sensitivityX)
+                    field("sensitivityY", a.sensitivityY)
                 }
             }
         }
@@ -169,7 +171,9 @@ object ProfileJson {
                     field("x2", t.x2); field("y2", t.y2); field("durationMs", t.durationMs)
                 }
                 TargetType.VIRTUAL_STICK -> field("radius", t.radius)
-                TargetType.CAMERA_DRAG -> { field("radius", t.radius); field("speed", t.speed) }
+                TargetType.CAMERA_DRAG -> {
+                    field("radius", t.radius); field("speed", t.speed); field("recenter", t.recenter)
+                }
                 TargetType.HOLD -> field("holdMs", t.holdMs)
                 TargetType.TAP, TargetType.TOGGLE -> Unit
             }
@@ -197,6 +201,8 @@ object ProfileJson {
                 invertX = a["invertX"] as? Boolean ?: false,
                 invertY = a["invertY"] as? Boolean ?: false,
                 sensitivity = float(a["sensitivity"]) ?: d.sensitivity,
+                sensitivityX = float(a["sensitivityX"]) ?: d.sensitivityX,
+                sensitivityY = float(a["sensitivityY"]) ?: d.sensitivityY,
             ).sanitized()
         }
         val bindings = (m["bindings"] as? List<*>).orEmpty().mapNotNull { readBinding(it as? Map<*, *>) }
@@ -235,6 +241,7 @@ object ProfileJson {
             radius = float(m["radius"]) ?: d.radius,
             speed = float(m["speed"]) ?: d.speed,
             holdMs = int(m["holdMs"]) ?: d.holdMs,
+            recenter = m["recenter"] as? Boolean ?: d.recenter,
         ).sanitized()
     }
 

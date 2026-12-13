@@ -66,4 +66,69 @@ object ProfileEdits {
 
     /** Volta a configuração ativa ao padrão; os presets ficam. */
     fun ControlProfile.resetSetup(): ControlProfile = copy(setup = ControlSetup())
+
+    /** Preset rápido FPS Dual-Stick (analógico esquerdo = mover, direito = câmera, gatilhos e ações). */
+    fun fpsDualStickSetup(): ControlSetup = ControlSetup(
+        mode = ControlMode.TOUCH_MAPPING,
+        axes = mapOf(
+            AxisSource.LEFT_STICK to AxisSettings(
+                deadzone = 0.12f,
+                curve = CurveType.LINEAR,
+                sensitivityX = 1f,
+                sensitivityY = 1f,
+            ),
+            AxisSource.RIGHT_STICK to AxisSettings(
+                deadzone = 0.10f,
+                curve = CurveType.CUSTOM,
+                exponent = 1.65f,
+                sensitivityX = 1.25f,
+                sensitivityY = 0.90f,
+            ),
+        ),
+        bindings = listOf(
+            TouchBinding(
+                id = "b1",
+                source = BindingSource.Axis(AxisSource.LEFT_STICK),
+                target = TouchTarget(TargetType.VIRTUAL_STICK, x = 0.16f, y = 0.72f, radius = 0.13f),
+            ),
+            TouchBinding(
+                id = "b2",
+                source = BindingSource.Axis(AxisSource.RIGHT_STICK),
+                target = TouchTarget(TargetType.CAMERA_DRAG, x = 0.68f, y = 0.48f, radius = 0.18f, speed = 1.15f, recenter = true),
+            ),
+            TouchBinding(
+                id = "b3",
+                source = BindingSource.Key(GamepadCodes.BUTTON_R2),
+                target = TouchTarget(TargetType.TAP, x = 0.88f, y = 0.72f),
+            ),
+            TouchBinding(
+                id = "b4",
+                source = BindingSource.Key(GamepadCodes.BUTTON_L2),
+                target = TouchTarget(TargetType.TAP, x = 0.88f, y = 0.44f),
+            ),
+            TouchBinding(
+                id = "b5",
+                source = BindingSource.Key(GamepadCodes.BUTTON_A),
+                target = TouchTarget(TargetType.TAP, x = 0.77f, y = 0.80f),
+            ),
+            TouchBinding(
+                id = "b6",
+                source = BindingSource.Key(GamepadCodes.BUTTON_X),
+                target = TouchTarget(TargetType.TAP, x = 0.86f, y = 0.22f),
+            ),
+            TouchBinding(
+                id = "b7",
+                source = BindingSource.Key(GamepadCodes.BUTTON_Y),
+                target = TouchTarget(TargetType.TAP, x = 0.76f, y = 0.22f),
+            ),
+            TouchBinding(
+                id = "b8",
+                source = BindingSource.Key(GamepadCodes.BUTTON_B),
+                target = TouchTarget(TargetType.TAP, x = 0.66f, y = 0.80f),
+            ),
+        ),
+        overlay = OverlayLayout(visible = false, elements = emptyList()),
+    ).sanitized()
+
+    fun ControlProfile.applyFpsDualStickPreset(): ControlProfile = copy(setup = fpsDualStickSetup())
 }

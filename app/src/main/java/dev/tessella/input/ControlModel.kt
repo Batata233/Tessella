@@ -39,6 +39,8 @@ data class AxisSettings(
     val invertX: Boolean = false,
     val invertY: Boolean = false,
     val sensitivity: Float = 1f,
+    val sensitivityX: Float = 1f,
+    val sensitivityY: Float = 1f,
 ) {
     /** Expoente efetivo da curva. */
     val effectiveExponent: Float
@@ -53,6 +55,8 @@ data class AxisSettings(
         deadzone = deadzone.finiteOr(DEFAULT_DEADZONE).coerceIn(0f, DEADZONE_MAX),
         exponent = exponent.finiteOr(1.5f).coerceIn(EXPONENT_MIN, EXPONENT_MAX),
         sensitivity = sensitivity.finiteOr(1f).coerceIn(SENSITIVITY_MIN, SENSITIVITY_MAX),
+        sensitivityX = sensitivityX.finiteOr(1f).coerceIn(SENSITIVITY_MIN, SENSITIVITY_MAX),
+        sensitivityY = sensitivityY.finiteOr(1f).coerceIn(SENSITIVITY_MIN, SENSITIVITY_MAX),
     )
 
     companion object {
@@ -98,6 +102,7 @@ data class TouchTarget(
     val radius: Float = 0.12f,
     val speed: Float = 0.6f,
     val holdMs: Int = 500,
+    val recenter: Boolean = true,
 ) {
     fun sanitized(): TouchTarget = copy(
         x = x.unit(), y = y.unit(), x2 = x2.unit(), y2 = y2.unit(),

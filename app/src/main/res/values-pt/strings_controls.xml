@@ -115,4 +115,10 @@
     <string name="controls_source_keyboard">Teclado</string>
     <string name="controls_source_touch">Tela de toque</string>
     <string name="controls_source_mouse">Mouse</string>
+    <string name="controls_sensitivity_x">Sensibilidade X</string>
+    <string name="controls_sensitivity_y">Sensibilidade Y</string>
+    <string name="controls_camera_recenter">Recentragem automática</string>
+    <string name="controls_axis_tuning">Ajuste fino do eixo</string>
+    <string name="controls_preset_fps">Preset FPS</string>
+    <string name="controls_preset_fps_desc">Layout FPS Dual-Stick: movimento, arrasto de câmera, gatilhos e ações</string>
 </resources>

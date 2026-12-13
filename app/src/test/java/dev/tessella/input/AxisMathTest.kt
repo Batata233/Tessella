@@ -126,4 +126,45 @@ class AxisMathTest {
         val (_, beyond) = AxisMath.cameraStep(Vec2(595f, 500f), anchor, Vec2(1f, 0f), t, 16, 1000, 1000)
         assertTrue(beyond) // 611 > raio de 100 px
     }
+
+    @Test
+    fun asymmetricSensitivityAndNonlinearCameraCurve() {
+        val camSettings = AxisSettings(
+            deadzone = 0.1f,
+            curve = CurveType.CUSTOM,
+            exponent = 2f,
+            sensitivity = 1f,
+            sensitivityX = 2f,
+            sensitivityY = 0.5f,
+        )
+        // Small deflection: (0.55 - 0.1)/0.9 = 0.5 -> 0.5^2 = 0.25; X gets *2, Y gets *0.5.
+        val smallX = AxisMath.processCameraStick(Vec2(0.55f, 0f), camSettings)
+        val smallY = AxisMath.processCameraStick(Vec2(0f, 0.55f), camSettings)
+        assertEquals(0.50f, smallX.x, eps)
+        assertEquals(0.125f, smallY.y, eps)
+
+        // Full deflection preserves asymmetric gain ratio in CAMERA_DRAG (>1f allowed).
+        val fullX = AxisMath.processCameraStick(Vec2(1f, 0f), camSettings)
+        val fullY = AxisMath.processCameraStick(Vec2(0f, 1f), camSettings)
+        assertEquals(2.0f, fullX.x, eps)
+        assertEquals(0.5f, fullY.y, eps)
+
+        // VIRTUAL_STICK keeps asymmetric ratio when within unit circle and clamps diagonal length to 1.
+        val stickDiag = AxisMath.processStick(Vec2(1f, 1f), camSettings)
+        assertEquals(1f, stickDiag.length, eps)
+    }
+
+    @Test
+    fun cameraStepCapsHitchDtAndClampsWithoutRecenter() {
+        val t = TouchTarget(TargetType.CAMERA_DRAG, 0.5f, 0.5f, radius = 0.2f, speed = 1f, recenter = false)
+        val anchor = Vec2(500f, 500f)
+        // 500 ms spike must be capped to MAX_CAMERA_DT_MS (64 ms): 1000 * 0.064 = 64 px max jump.
+        val (hitchNext, outside) = AxisMath.cameraStep(anchor, anchor, Vec2(1f, 0f), t, 500L, 1000, 1000)
+        assertEquals(500f + AxisMath.MAX_CAMERA_DT_MS.toFloat(), hitchNext.x, eps)
+        assertFalse(outside)
+
+        val clamped = AxisMath.clampCameraPoint(Vec2(900f, 500f), anchor, t, 1000, 1000)
+        assertEquals(700f, clamped.x, eps) // 500 + 0.2 * 1000
+        assertEquals(500f, clamped.y, eps)
+    }
 }

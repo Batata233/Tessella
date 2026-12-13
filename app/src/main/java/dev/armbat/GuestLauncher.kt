@@ -3467,7 +3467,7 @@ class GuestLauncher(private val host: Activity) {
      * own back behaviour.
      */
     fun pressBack(): Boolean {
-        if (input?.isPanelOpen() == true) {
+        if (input?.onBackPressed() == true) {
             return true
         }
         val overlay = inGameOverlay

@@ -245,6 +245,16 @@ private fun SticksSection(p: ControlProfile, live: AxisState, commit: (ControlPr
                         stringResource(R.string.controls_value_times, s.sensitivity),
                     )
                     if (selected.isStick) {
+                        GlassSlider(
+                            stringResource(R.string.controls_sensitivity_x), s.sensitivityX, { set(s.copy(sensitivityX = it)) },
+                            AxisSettings.SENSITIVITY_MIN..AxisSettings.SENSITIVITY_MAX, 0.05f,
+                            stringResource(R.string.controls_value_times, s.sensitivityX),
+                        )
+                        GlassSlider(
+                            stringResource(R.string.controls_sensitivity_y), s.sensitivityY, { set(s.copy(sensitivityY = it)) },
+                            AxisSettings.SENSITIVITY_MIN..AxisSettings.SENSITIVITY_MAX, 0.05f,
+                            stringResource(R.string.controls_value_times, s.sensitivityY),
+                        )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassToggle(stringResource(R.string.controls_invert_x), s.invertX, { set(s.copy(invertX = it)) })
                             GlassToggle(stringResource(R.string.controls_invert_y), s.invertY, { set(s.copy(invertY = it)) })

@@ -63,11 +63,32 @@ object AxisMath {
         val dz = radialDeadzone(raw, s.deadzone)
         val len = dz.length
         if (len == 0f) return Vec2.ZERO
-        var out = curve(len, s.effectiveExponent) * s.sensitivity
-        if (out > 1f) out = 1f
-        val k = out / len
-        val x = dz.x * k * if (s.invertX) -1f else 1f
-        val y = dz.y * k * if (s.invertY) -1f else 1f
+        val base = curve(len, s.effectiveExponent) * s.sensitivity
+        var x = (dz.x / len) * base * s.sensitivityX
+        var y = (dz.y / len) * base * s.sensitivityY
+        val outLen = hypot(x, y)
+        if (outLen > 1f) {
+            x /= outLen
+            y /= outLen
+        }
+        return Vec2(
+            x * if (s.invertX) -1f else 1f,
+            y * if (s.invertY) -1f else 1f,
+        )
+    }
+
+    /**
+     * Pipeline de câmera por arrasto: mantém ganhos X e Y independentes sem ceifar em 1.0,
+     * preservando mira fina no centro (curva) e velocidade horizontal/vertical assimétrica.
+     */
+    fun processCameraStick(raw: Vec2, settings: AxisSettings): Vec2 {
+        val s = settings.sanitized()
+        val dz = radialDeadzone(raw, s.deadzone)
+        val len = dz.length
+        if (len == 0f) return Vec2.ZERO
+        val base = curve(len, s.effectiveExponent) * s.sensitivity
+        val x = (dz.x / len) * base * s.sensitivityX * if (s.invertX) -1f else 1f
+        val y = (dz.y / len) * base * s.sensitivityY * if (s.invertY) -1f else 1f
         return Vec2(x, y)
     }
 
@@ -107,6 +128,9 @@ object AxisMath {
      * velocidade (fração do lado menor por segundo) durante [dtMs]. Devolve a
      * nova posição e se o dedo passou do raio e precisa ser recentrado.
      */
+    const val MAX_CAMERA_DT_MS = 64L
+    const val CAMERA_EDGE_MARGIN_PX = 2f
+
     fun cameraStep(
         position: Vec2,
         anchor: Vec2,
@@ -117,12 +141,43 @@ object AxisMath {
         height: Int,
     ): Pair<Vec2, Boolean> {
         val minDim = min(width, height).toFloat()
-        val step = target.speed * minDim * dtMs / 1000f
+        val safeDt = dtMs.coerceIn(0L, MAX_CAMERA_DT_MS)
+        val step = target.speed * minDim * safeDt / 1000f
         val next = Vec2(position.x + deflection.x * step, position.y + deflection.y * step)
         val dist = hypot(next.x - anchor.x, next.y - anchor.y)
+        val margin = if (width > 4 && height > 4) CAMERA_EDGE_MARGIN_PX else 0f
+        val maxX = if (margin > 0f) (width - margin) else (width - 1e-3f).coerceAtLeast(0f)
+        val maxY = if (margin > 0f) (height - margin) else (height - 1e-3f).coerceAtLeast(0f)
         val outside = dist > target.radius * minDim ||
-            next.x < 0f || next.y < 0f || next.x >= width || next.y >= height
+            next.x < margin || next.y < margin || next.x > maxX || next.y > maxY
         return next to outside
+    }
+
+    /** Mantém o dedo dentro do raio e das bordas quando a recentragem estiver desligada. */
+    fun clampCameraPoint(
+        point: Vec2,
+        anchor: Vec2,
+        target: TouchTarget,
+        width: Int,
+        height: Int,
+    ): Vec2 {
+        val minDim = min(width, height).toFloat()
+        val maxRadius = target.radius * minDim
+        var dx = point.x - anchor.x
+        var dy = point.y - anchor.y
+        val dist = hypot(dx, dy)
+        if (dist > maxRadius && dist > 0f) {
+            val scale = maxRadius / dist
+            dx *= scale
+            dy *= scale
+        }
+        val margin = if (width > 4 && height > 4) CAMERA_EDGE_MARGIN_PX else 0f
+        val maxX = if (margin > 0f) (width - margin) else (width - 1e-3f).coerceAtLeast(0f)
+        val maxY = if (margin > 0f) (height - margin) else (height - 1e-3f).coerceAtLeast(0f)
+        return Vec2(
+            (anchor.x + dx).coerceIn(margin, maxX),
+            (anchor.y + dy).coerceIn(margin, maxY),
+        )
     }
 
     /** Interpolação linear do swipe, t em 0..1. */

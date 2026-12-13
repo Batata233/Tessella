@@ -18,7 +18,11 @@ class ProfileJsonTest {
             mode = ControlMode.BOTH,
             remap = mapOf(GamepadCodes.BUTTON_A to GamepadCodes.BUTTON_B, GamepadCodes.BUTTON_X to GamepadCodes.BUTTON_Y),
             axes = mapOf(
-                AxisSource.LEFT_STICK to AxisSettings(0.2f, CurveType.CUSTOM, 1.75f, invertX = true, invertY = false, sensitivity = 1.5f),
+                AxisSource.LEFT_STICK to AxisSettings(
+                    0.2f, CurveType.CUSTOM, 1.75f,
+                    invertX = true, invertY = false,
+                    sensitivity = 1.5f, sensitivityX = 1.4f, sensitivityY = 0.85f,
+                ),
                 AxisSource.R2 to AxisSettings(0.05f, CurveType.CUBIC),
             ),
             bindings = listOf(
@@ -29,7 +33,7 @@ class ProfileJsonTest {
                 TouchBinding("b4", BindingSource.Axis(AxisSource.LEFT_STICK),
                     TouchTarget(TargetType.VIRTUAL_STICK, 0.15f, 0.75f, radius = 0.1f)),
                 TouchBinding("b5", BindingSource.Axis(AxisSource.RIGHT_STICK),
-                    TouchTarget(TargetType.CAMERA_DRAG, 0.7f, 0.5f, radius = 0.2f, speed = 1.2f)),
+                    TouchTarget(TargetType.CAMERA_DRAG, 0.7f, 0.5f, radius = 0.2f, speed = 1.2f, recenter = false)),
                 TouchBinding("b6", BindingSource.Axis(AxisSource.L2), TouchTarget(TargetType.TOGGLE, 0.3f, 0.3f)),
             ),
             overlay = OverlayLayout(
@@ -140,5 +144,39 @@ class ProfileJsonTest {
         dir.deleteRecursively()
         dir.mkdirs()
         return dir
+    }
+
+    @Test
+    fun legacyJsonWithoutXySensitivityOrRecenterDecodesWithDefaults() {
+        val legacyJson = """
+            {
+              "version": 1,
+              "mode": "TOUCH_MAPPING",
+              "axes": {
+                "RIGHT_STICK": {
+                  "deadzone": 0.15,
+                  "curve": "QUADRATIC",
+                  "exponent": 1.5,
+                  "invertX": false,
+                  "invertY": true,
+                  "sensitivity": 1.4
+                }
+              },
+              "bindings": [
+                {
+                  "id": "cam",
+                  "source": { "axis": "RIGHT_STICK" },
+                  "target": { "type": "CAMERA_DRAG", "x": 0.7, "y": 0.5, "radius": 0.2, "speed": 1.1 }
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = ProfileJson.decode(legacyJson)
+        val right = decoded.setup.axis(AxisSource.RIGHT_STICK)
+        assertEquals(0.15f, right.deadzone, 0.001f)
+        assertEquals(1.4f, right.sensitivity, 0.001f)
+        assertEquals(1f, right.sensitivityX, 0.001f)
+        assertEquals(1f, right.sensitivityY, 0.001f)
+        assertTrue(decoded.setup.binding("cam")!!.target.recenter)
     }
 }

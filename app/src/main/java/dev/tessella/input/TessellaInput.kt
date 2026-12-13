@@ -296,6 +296,19 @@ class TessellaInput(
 
     fun isPanelOpen(): Boolean = panelOpen
 
+    fun onBackPressed(): Boolean {
+        val state = ui.editor
+        if (state != null) {
+            if (state.grab != null) state.grab = null else editorBack(state)
+            return true
+        }
+        if (cheatsOpen) {
+            closeCheats()
+            return true
+        }
+        return false
+    }
+
     /** Abre o editor visual sobre o jogo (também pelo acorde SELECT+START, 1 s). */
     /** Abre o painel de cheats sobre o jogo (também pelo acorde SELECT+R1, 1 s). */
     fun openCheats() {

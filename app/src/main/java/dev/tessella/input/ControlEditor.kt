@@ -57,12 +57,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.armbat.R
+import dev.tessella.input.ProfileEdits.applyFpsDualStickPreset
 import dev.tessella.input.ProfileEdits.deletePreset
 import dev.tessella.input.ProfileEdits.loadPreset
 import dev.tessella.input.ProfileEdits.newBinding
 import dev.tessella.input.ProfileEdits.newElement
 import dev.tessella.input.ProfileEdits.resetSetup
 import dev.tessella.input.ProfileEdits.savePreset
+import dev.tessella.input.ProfileEdits.withAxis
 import dev.tessella.input.ProfileEdits.withBinding
 import dev.tessella.input.ProfileEdits.withElement
 import dev.tessella.input.ProfileEdits.withoutBinding
@@ -355,6 +357,13 @@ private fun EditorToolbar(
             created?.let { state.selection = EditorSelection.Element(it.id) }
         }, compact = true)
         Divider()
+        GlassButton(stringResource(R.string.controls_preset_fps), {
+            state.profile = state.profile.applyFpsDualStickPreset()
+            val cam = state.setup.bindings.firstOrNull { it.target.type == TargetType.CAMERA_DRAG }
+                ?: state.setup.bindings.firstOrNull()
+            state.selection = cam?.let { EditorSelection.Binding(it.id) }
+            state.grab = null
+        }, compact = true)
         GlassButton(stringResource(R.string.controls_presets), { state.dialog = EditorDialog.PRESETS }, compact = true)
         GlassButton(stringResource(R.string.controls_reset), { state.dialog = EditorDialog.CONFIRM_RESET }, compact = true, danger = true)
         Divider()
@@ -620,9 +629,65 @@ private fun BindingInspector(state: EditorState, b: TouchBinding) {
                     TouchTarget.SPEED_MIN..3f, 0.05f,
                     stringResource(R.string.controls_value_times, t.speed),
                 )
+                GlassToggle(
+                    stringResource(R.string.controls_camera_recenter),
+                    t.recenter,
+                    { update(t.copy(recenter = it)) },
+                )
             }
         }
         else -> Unit
+    }
+    val axisSource = (b.source as? BindingSource.Axis)?.axis
+    if (axisSource != null) {
+        val axisCfg = state.setup.axis(axisSource)
+        fun updateAxis(next: AxisSettings) = state.edit { withAxis(axisSource, next) }
+        Spacer(Modifier.height(4.dp))
+        SectionTitle(stringResource(R.string.controls_axis_tuning))
+        GlassSlider(
+            stringResource(R.string.controls_deadzone), axisCfg.deadzone,
+            { updateAxis(axisCfg.copy(deadzone = it)) },
+            0f..AxisSettings.DEADZONE_MAX, 0.01f,
+            stringResource(R.string.controls_value_percent, (axisCfg.deadzone * 100).roundToInt()),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (ct in CurveType.entries) {
+                GlassChip(stringResource(KeyLabels.curve(ct)), axisCfg.curve == ct, { updateAxis(axisCfg.copy(curve = ct)) })
+            }
+        }
+        if (axisCfg.curve == CurveType.CUSTOM) {
+            GlassSlider(
+                stringResource(R.string.controls_exponent), axisCfg.exponent,
+                { updateAxis(axisCfg.copy(exponent = it)) },
+                AxisSettings.EXPONENT_MIN..AxisSettings.EXPONENT_MAX, 0.05f,
+                stringResource(R.string.controls_value_times, axisCfg.exponent),
+            )
+        }
+        if (axisSource.isStick) {
+            GlassSlider(
+                stringResource(R.string.controls_sensitivity_x), axisCfg.sensitivityX,
+                { updateAxis(axisCfg.copy(sensitivityX = it)) },
+                AxisSettings.SENSITIVITY_MIN..AxisSettings.SENSITIVITY_MAX, 0.05f,
+                stringResource(R.string.controls_value_times, axisCfg.sensitivityX),
+            )
+            GlassSlider(
+                stringResource(R.string.controls_sensitivity_y), axisCfg.sensitivityY,
+                { updateAxis(axisCfg.copy(sensitivityY = it)) },
+                AxisSettings.SENSITIVITY_MIN..AxisSettings.SENSITIVITY_MAX, 0.05f,
+                stringResource(R.string.controls_value_times, axisCfg.sensitivityY),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                GlassToggle(stringResource(R.string.controls_invert_x), axisCfg.invertX, { updateAxis(axisCfg.copy(invertX = it)) })
+                GlassToggle(stringResource(R.string.controls_invert_y), axisCfg.invertY, { updateAxis(axisCfg.copy(invertY = it)) })
+            }
+        } else {
+            GlassSlider(
+                stringResource(R.string.controls_sensitivity), axisCfg.sensitivity,
+                { updateAxis(axisCfg.copy(sensitivity = it)) },
+                AxisSettings.SENSITIVITY_MIN..AxisSettings.SENSITIVITY_MAX, 0.05f,
+                stringResource(R.string.controls_value_times, axisCfg.sensitivity),
+            )
+        }
     }
 }
 
@@ -762,6 +827,18 @@ private fun PresetsDialog(state: EditorState) {
     var name by remember { mutableStateOf("") }
     DialogFrame {
         Text(stringResource(R.string.controls_presets), color = c.accent, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.controls_preset_fps), fontWeight = FontWeight.Medium)
+                HintText(stringResource(R.string.controls_preset_fps_desc))
+            }
+            GlassButton(stringResource(R.string.controls_preset_load), {
+                state.profile = state.profile.applyFpsDualStickPreset()
+                val cam = state.setup.bindings.firstOrNull { it.target.type == TargetType.CAMERA_DRAG }
+                state.selection = cam?.let { EditorSelection.Binding(it.id) }
+                state.dialog = null
+            }, compact = true, primary = true)
+        }
         if (state.profile.presets.isEmpty()) {
             HintText(stringResource(R.string.controls_presets_empty))
         }

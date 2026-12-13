@@ -166,6 +166,18 @@ class InputMapper(
         }
     }
 
+    /** Valor processado de câmera (sensibilidade X/Y independente para [TargetType.CAMERA_DRAG]). */
+    fun processedCamera(src: AxisSource): Vec2 {
+        val s = setup.axis(src)
+        return when (src) {
+            AxisSource.LEFT_STICK -> AxisMath.processCameraStick(Vec2(raw.leftX, raw.leftY), s)
+            AxisSource.RIGHT_STICK -> AxisMath.processCameraStick(Vec2(raw.rightX, raw.rightY), s)
+            AxisSource.DPAD -> AxisMath.processCameraStick(dpadVector(), s)
+            AxisSource.L2 -> Vec2(AxisMath.processTrigger(raw.l2, s), 0f)
+            AxisSource.R2 -> Vec2(AxisMath.processTrigger(raw.r2, s), 0f)
+        }
+    }
+
     private fun dpadVector(): Vec2 {
         val keysX = (if (GamepadCodes.DPAD_RIGHT in dpadKeysDown) 1f else 0f) -
             (if (GamepadCodes.DPAD_LEFT in dpadKeysDown) 1f else 0f)
@@ -175,9 +187,16 @@ class InputMapper(
     }
 
     private fun driveAxisSource(src: AxisSource) {
-        val v = processed(src)
+        var stickVec: Vec2? = null
+        var cameraVec: Vec2? = null
         for (b in setup.bindings) {
-            if ((b.source as? BindingSource.Axis)?.axis == src) driveAnalog(b, v)
+            if ((b.source as? BindingSource.Axis)?.axis != src) continue
+            val v = if (b.target.type == TargetType.CAMERA_DRAG) {
+                cameraVec ?: processedCamera(src).also { cameraVec = it }
+            } else {
+                stickVec ?: processed(src).also { stickVec = it }
+            }
+            driveAnalog(b, v)
         }
     }
 
@@ -251,11 +270,17 @@ class InputMapper(
                 rt.camPos, anchor, rt.deflection, b.target, dt, guestWidth, guestHeight,
             )
             if (outside) {
-                // Passou do raio: levanta e pousa de novo na âncora, como um
-                // polegar que recomeça o arrasto.
-                composer.syntheticUp(id)
-                rt.pointer = composer.syntheticDown(anchor.x, anchor.y)
-                rt.camPos = anchor
+                if (b.target.recenter) {
+                    // Passou do raio: levanta e pousa de novo na âncora, como um
+                    // polegar que recomeça o arrasto.
+                    composer.syntheticUp(id)
+                    rt.pointer = composer.syntheticDown(anchor.x, anchor.y)
+                    rt.camPos = anchor
+                } else {
+                    val clamped = AxisMath.clampCameraPoint(next, anchor, b.target, guestWidth, guestHeight)
+                    rt.camPos = clamped
+                    composer.syntheticMove(id, clamped.x, clamped.y)
+                }
             } else {
                 rt.camPos = next
                 composer.syntheticMove(id, next.x, next.y)

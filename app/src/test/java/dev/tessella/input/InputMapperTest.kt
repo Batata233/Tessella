@@ -342,4 +342,52 @@ class InputMapperTest {
         scheduler.advanceBy(1)
         assertEquals(1, fired)
     }
+
+    @Test
+    fun cameraDragWithoutRecenterClampsAtRadiusWithoutLifting() {
+        val setup = ControlSetup(
+            mode = ControlMode.TOUCH_MAPPING,
+            axes = mapOf(AxisSource.RIGHT_STICK to AxisSettings(deadzone = 0f)),
+            bindings = listOf(
+                TouchBinding(
+                    "c",
+                    BindingSource.Axis(AxisSource.RIGHT_STICK),
+                    TouchTarget(TargetType.CAMERA_DRAG, 0.5f, 0.5f, radius = 0.1f, speed = 1f, recenter = false),
+                ),
+            ),
+        )
+        val m = mapper(setup)
+        m.onAxes(AxisState(rightX = 1f))
+        assertEquals(listOf(TouchAction.DOWN), actions())
+        repeat(12) { scheduler.advanceBy(16) }
+        // Exceeded 50 px radius without lifting finger (still only initial DOWN, followed by MOVEs).
+        assertFalse(actions().contains(TouchAction.UP))
+        assertEquals(550f, touches.last().pointers.single().x, 0.05f)
+
+        m.onAxes(AxisState())
+        assertEquals(TouchAction.UP, touches.last().action)
+    }
+
+    @Test
+    fun cameraDragAppliesAsymmetricSensitivityAndFpsPresetWorksLive() {
+        val fpsSetup = ProfileEdits.fpsDualStickSetup()
+        val m = mapper(fpsSetup)
+
+        val camBinding = fpsSetup.bindings.first { it.target.type == TargetType.CAMERA_DRAG }
+        assertEquals(BindingSource.Axis(AxisSource.RIGHT_STICK), camBinding.source)
+        val rightCfg = fpsSetup.axis(AxisSource.RIGHT_STICK)
+        assertTrue(rightCfg.sensitivityX > rightCfg.sensitivityY)
+
+        // Move both sticks simultaneously -> emits left VIRTUAL_STICK and right CAMERA_DRAG
+        assertTrue(m.onAxes(AxisState(leftX = 0.8f, rightX = 1f, rightY = 1f)))
+        scheduler.advanceBy(16)
+        assertTrue(touches.any { it.action == TouchAction.MOVE })
+        val camMoves = touches.filter { it.action == TouchAction.MOVE && it.pointers.any { p -> p.x > 600f } }
+        assertTrue(camMoves.isNotEmpty())
+        val anchor = Vec2(0.68f * 1000f, 0.48f * 500f)
+        val moved = camMoves.last().pointers.last()
+        val dx = kotlin.math.abs(moved.x - anchor.x)
+        val dy = kotlin.math.abs(moved.y - anchor.y)
+        assertEquals(rightCfg.sensitivityX / rightCfg.sensitivityY, dx / dy, 0.05f)
+    }
 }
