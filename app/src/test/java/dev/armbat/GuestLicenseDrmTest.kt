@@ -257,6 +257,8 @@ class GuestLicenseDrmTest {
         GameInstaller.sbStarted = false
         installer.finished = false
         installer.startActivityCount = 0
+        installer.mResultCode = 0
+        installer.callOrder.clear()
         GuestLicense.bindLaunchContext(
             declaredActivities = listOf(
                 "com.gameloft.android.ANMP.GloftM3HM.GloftM3HM",
@@ -270,13 +272,36 @@ class GuestLicenseDrmTest {
         assertTrue(GameInstaller.sbStarted)
         assertTrue(installer.finished)
         assertEquals(0, installer.startActivityCount)
+        assertEquals(1, installer.mResultCode)
+        assertEquals(listOf("setResult(1)", "finish"), installer.callOrder)
         assertNull(GuestLicense.lastNativeStartLaunched)
+
+        // Case 2b: Preserves an explicit non-zero result already set by the installer.
+        GuestLicense.resetForLaunch()
+        GameInstaller.sbStarted = false
+        installer.finished = false
+        installer.mResultCode = 7
+        installer.callOrder.clear()
+        GuestLicense.bindLaunchContext(
+            declaredActivities = listOf(
+                "com.gameloft.android.ANMP.GloftSDHM.Game",
+                "com.gameloft.android.ANMP.GloftSDHM.installer.GameInstaller",
+            ),
+            launchActivity = "com.gameloft.android.ANMP.GloftSDHM.Game",
+            isActivityAlive = { it == "com.gameloft.android.ANMP.GloftSDHM.Game" },
+        )
+        GuestLicense.checkAccess(null, InstallerCallback(installer))
+        GuestLicense.drmNativeStart()
+        assertEquals(7, installer.mResultCode)
+        assertEquals(listOf("finish"), installer.callOrder)
 
         // Case 3: Manifest declaring GL2JNIActivity chooses GL2JNIActivity.
         GuestLicense.resetForLaunch()
         GameInstaller.sbStarted = false
         installer.packageNameValue = "com.gameloft.android.ANMP.Gloft9MHM"
         installer.finished = false
+        installer.mResultCode = 0
+        installer.callOrder.clear()
         installer.startActivityCount = 0
         GuestLicense.bindLaunchContext(
             declaredActivities = listOf(

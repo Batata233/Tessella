@@ -9,6 +9,9 @@ class GameInstaller {
     var finished = false
     var startedIntent: android.content.Intent? = null
     var startActivityCount = 0
+    @JvmField
+    var mResultCode = 0
+    val callOrder = mutableListOf<String>()
 
     @Suppress("unused")
     fun getPackageName(): String = packageNameValue
@@ -17,11 +20,19 @@ class GameInstaller {
     fun startActivity(intent: android.content.Intent?) {
         startedIntent = intent
         startActivityCount++
+        callOrder += "startActivity"
+    }
+
+    @Suppress("unused")
+    fun setResult(resultCode: Int) {
+        mResultCode = resultCode
+        callOrder += "setResult($resultCode)"
     }
 
     @Suppress("unused")
     fun finish() {
         finished = true
+        callOrder += "finish"
     }
 
     companion object {

@@ -39,3 +39,8 @@ target_compile_features(guest_probe_test PRIVATE cxx_std_20)
 add_executable(gles_compressed_test gles_compressed_test.cpp)
 target_link_libraries(gles_compressed_test PRIVATE armbat_core armbat_warnings EGL GLESv1_CM)
 target_compile_features(gles_compressed_test PRIVATE cxx_std_20)
+
+# DynamicLoader GameInstaller_nativeStart gate matching and LicenseCheck seeding.
+add_executable(native_start_gate_test native_start_gate_test.cpp)
+target_link_libraries(native_start_gate_test PRIVATE armbat_core armbat_warnings)
+target_compile_features(native_start_gate_test PRIVATE cxx_std_20)

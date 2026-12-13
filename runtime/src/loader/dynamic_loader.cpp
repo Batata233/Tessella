@@ -197,8 +197,16 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
                         soname.c_str(), gate);
         return false;
     }
+    const std::uint32_t load_got = ReadWord(arena, gate + 0x14);
+    const bool has_license_slot =
+        (load_got & 0xfffff000u) == 0xe59f3000u && (load_got & 0xfffu) >= 0x44u &&
+        ReadWord(arena, gate + 0x18) == 0xe08f4004u &&
+        ReadWord(arena, gate + 0x1c) == 0xe7943003u && epilogue >= gate + 0x68u;
+
     const std::int64_t jump =
-        (static_cast<std::int64_t>(epilogue) - static_cast<std::int64_t>(gate) - 0x60) / 4;
+        has_license_slot
+            ? (static_cast<std::int64_t>(epilogue) - static_cast<std::int64_t>(gate) - 0x6cu) / 4
+            : (static_cast<std::int64_t>(epilogue) - static_cast<std::int64_t>(gate) - 0x60) / 4;
     if (jump < -(1ll << 23) || jump >= (1ll << 23)) {
         ARMBAT_LOG_WARN("Armbat",
                         "license compat: '%s' gate 0x%08x epilogue out of branch "
@@ -210,13 +218,24 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
     // through to the success path whatever the server state holds.
     // +0x2c: the count load becomes a constant one, so the success path
     // allocates the one-element array the game's GL init dereferences.
-    // +0x58: the call into the debug log becomes the jump over the Java
-    // callback block to the epilogue; the container answers the start
-    // from Java instead (GuestLicense.drmNativeStart).
-    if (!WriteWord(arena, gate + 0x28, 0xe1a00000u) ||
-        !WriteWord(arena, gate + 0x2c, 0xe3a00001u) ||
-        !WriteWord(arena, gate + 0x58,
-                   0xea000000u | (static_cast<std::uint32_t>(jump) & 0x00ffffffu))) {
+    // +0x58: jump over the Java callback block to the epilogue; when the gate
+    // loaded its LicenseCheck GOT slot at +0x14..+0x1c, also populate that
+    // slot with the freshly allocated buffer in r3 before jumping so native
+    // GL init checks (BackStab HD / Spider-Man HD) see non-null LicenseCheck.
+    bool ok = WriteWord(arena, gate + 0x28, 0xe1a00000u) &&
+              WriteWord(arena, gate + 0x2c, 0xe3a00001u);
+    if (ok && has_license_slot) {
+        const std::uint32_t imm12 = (load_got & 0xfffu) - 0x44u;
+        ok = WriteWord(arena, gate + 0x58, 0xe59f2000u | imm12) &&
+             WriteWord(arena, gate + 0x5c, 0xe7942002u) &&
+             WriteWord(arena, gate + 0x60, 0xe5823000u) &&
+             WriteWord(arena, gate + 0x64,
+                       0xea000000u | (static_cast<std::uint32_t>(jump) & 0x00ffffffu));
+    } else if (ok) {
+        ok = WriteWord(arena, gate + 0x58,
+                       0xea000000u | (static_cast<std::uint32_t>(jump) & 0x00ffffffu));
+    }
+    if (!ok) {
         ARMBAT_LOG_WARN("Armbat",
                         "license compat: '%s' gate 0x%08x could not be written; "
                         "leaving it alone",
@@ -224,7 +243,7 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
         return false;
     }
     if (machine != nullptr) {
-        machine->InvalidateCacheRange(gate, 0x60);
+        machine->InvalidateCacheRange(gate, has_license_slot ? 0x68 : 0x60);
     }
     g_native_start_patched.store(true, std::memory_order_release);
     ARMBAT_LOG_INFO("Armbat",

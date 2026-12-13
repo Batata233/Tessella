@@ -28,6 +28,9 @@ object GuestLicense {
     /** `Policy.LICENSED` of the LVL library. */
     private const val POLICY_LICENSED = 256
 
+    /** Result code Gameloft `GameInstaller` hands back to `Game.onActivityResult`. */
+    private const val INSTALLER_RESULT_SUCCESS = android.app.Activity.RESULT_FIRST_USER
+
     /**
      * The switch of the archive this process is hosting.
      *
@@ -431,6 +434,7 @@ object GuestLicense {
                     "offlineLicenseCompat: native start could not resolve target activity for $pkg",
                 )
             } else if (activityAliveCheck?.invoke(target) == true) {
+                setInstallerSuccessResultIfUnset(installer)
                 ArmbatLog.i(
                     "Armbat",
                     "offlineLicenseCompat: native start target $target already alive on stack; finishing installer",
@@ -887,6 +891,46 @@ object GuestLicense {
         return codedVoid.firstOrNull {
             it.name == "a" && it.parameterTypes.firstOrNull() == Integer.TYPE
         }
+    }
+
+    /**
+     * Seeds `setResult(Activity.RESULT_FIRST_USER)` on [installer] before finishing
+     * when its `mResultCode` is still unset (`0` / `RESULT_CANCELED`). Gameloft titles
+     * such as BackStab HD and Spider-Man HD launch `GameInstaller` via
+     * `startActivityForResult(..., 100)` and terminate in `Game.onActivityResult` if the
+     * delivered result is not `1`.
+     */
+    internal fun setInstallerSuccessResultIfUnset(installer: Any) {
+        val currentResult = readInstallerResultCode(installer)
+        if (currentResult != null && currentResult != android.app.Activity.RESULT_CANCELED) {
+            return
+        }
+        runCatching {
+            installer.javaClass
+                .getMethod("setResult", Int::class.javaPrimitiveType)
+                .invoke(installer, INSTALLER_RESULT_SUCCESS)
+        }.onFailure {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: could not seed setResult(1) on ${installer.javaClass.name}",
+                it,
+            )
+        }
+    }
+
+    private fun readInstallerResultCode(installer: Any): Int? {
+        if (installer is android.app.Activity) {
+            return runCatching {
+                android.app.Activity::class.java.getDeclaredField("mResultCode")
+                    .apply { isAccessible = true }
+                    .getInt(installer)
+            }.getOrNull()
+        }
+        return runCatching {
+            installer.javaClass.getDeclaredField("mResultCode")
+                .apply { isAccessible = true }
+                .getInt(installer)
+        }.getOrNull()
     }
 
     private fun prefs(context: Context) =
