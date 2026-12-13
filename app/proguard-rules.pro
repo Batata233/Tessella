@@ -9,11 +9,48 @@
 # e ofuscado; tudo que um jogo ou o nativo pode alcançar fica como está.
 
 # Container (HLE, JNI, reescrita de dex, PackageManager de reflexão, Instrumentation).
+# Inclui GuestNatives (swapCount/setTargetFps/setFpsUnlocked), GuestTask,
+# GuestMotionEvent, GuestContentQuery, GuestLicense, GuestPresent, GuestController e GuestDex.
+# Nota: assets/guestplatform.dex (platform/src/android/**) é compilado via d8 fora do R8.
 -keep class dev.armbat.** { *; }
 -keep interface dev.armbat.** { *; }
 
-# Ponte JNI do motor Tessella e o que o nativo devolve como JSON.
+# Ponte NVIDIA Tegra/Shield alcançada via JNI FindClass e ClassLoader pai.
+-keep class com.nvidia.nvsi.** { *; }
+
+# Ponte JNI do motor Tessella e modelos/serializers/estados (Fases 1-4 / P1-P5).
 -keep class dev.tessella.engine.TessellaNative { *; }
+-keep class dev.tessella.engine.TessellaSession** { *; }
+-keep class dev.tessella.engine.ExecutionMode** { *; }
+-keep class dev.tessella.engine.SessionStats** { *; }
+-keep class dev.tessella.inspector.** { *; }
+-keep interface dev.tessella.inspector.** { *; }
+-keep class dev.tessella.input.ProfileJson** { *; }
+-keep class dev.tessella.input.ProfileEdits** { *; }
+-keep class dev.tessella.input.ControlProfile** { *; }
+-keep class dev.tessella.input.ControlSetup** { *; }
+-keep class dev.tessella.input.Preset** { *; }
+-keep class dev.tessella.input.TouchTarget** { *; }
+-keep class dev.tessella.input.TouchBinding** { *; }
+-keep class dev.tessella.input.OverlayElement** { *; }
+-keep class dev.tessella.input.OverlayLayout** { *; }
+-keep class dev.tessella.input.AxisSettings** { *; }
+-keep class dev.tessella.input.BindingSource** { *; }
+-keep class dev.tessella.input.OverlayEmit** { *; }
+-keep class dev.tessella.input.GamepadCodes** { *; }
+-keep class dev.tessella.monitor.HardwareMonitorConfig** { *; }
+-keep class dev.tessella.monitor.HardwareMetrics** { *; }
+-keep class dev.tessella.monitor.HardwareTelemetrySampler** { *; }
+-keep class dev.tessella.ingame.RestartOverridesDraft** { *; }
+-keep class dev.tessella.ingame.InGameMenuSnapshot** { *; }
+-keep class dev.tessella.ingame.InGameMenuStore** { *; }
+-keep class dev.tessella.mods.BinaryPatch** { *; }
+-keep class dev.tessella.mods.ModInfo** { *; }
+-keep class dev.tessella.mods.ModParser** { *; }
+-keep class dev.tessella.mods.IpsParser** { *; }
+-keep class dev.tessella.mods.MiniJson** { *; }
+-keep enum dev.tessella.** { *; }
+
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }

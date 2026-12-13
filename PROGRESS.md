@@ -195,3 +195,17 @@
 - **Gate final:** 231 testes JVM (0 falhas), `guest_probe_test`/`gles_compressed_test`/`native_start_gate_test`
   (0 falhas no Thor) e smoke test verde em N.O.V.A. 3, Neon Shadow, Avatar HD, MC3 e Dead Space.
   Catálogo: **12 `PASS (GAMEPLAY)`**, **0 `VISUAL BUG`** (vs. 8+2 antes); [catalog_triage.md](REPORTS/catalog_triage.md).
+
+## 2026-12-13 — Fontes legadas (`f93cd11`) & Gate Release (`R8`)
+
+- **Fontes FreeType legado (`f93cd11`):** criado `legacy_font_compat.cpp/.h` integrado ao
+  `GuestKernel::MapPath`/`open`/`openat` (detecção SFNT `fvar`/TTF variável em `/system/fonts/` +
+  fallback somente-leitura para fontes ausentes), com `legacy_font_compat_test` verde no Thor;
+  **MC2** sai do crash `get_units_per_em` e entra no Menu 3D (`MENU ONLY`; Missão 1 depende de
+  `HUDList.array`/`HUD*.swf` ausentes no ZIP de cache local).
+- **Gate Release (`R8`):** `app/proguard-rules.pro` blindado para `dev.armbat.**`, `com.nvidia.nvsi.**`,
+  `dev.tessella.engine/inspector/input/monitor/ingame/mods` e enums; `tessella-release.apk` caiu de
+  `27.60 MiB` (`28,937,843 B`) para `14.71 MiB` (`15,425,614 B`, **-46.69%**, 0 warnings R8).
+- **Validação Release no Thor:** 4/4 binários nativos verdes, suíte JVM verde, 0 erros R8/JSON/JNI em
+  gameplay 3D (*Neon Shadow*, *MC Sandstorm HD*, *MC3*) e Menu 3D (*MC2*), mais Mapa AOT, Menu Rápido,
+  trava `30/60 FPS`, Monitor HW arrastável e Editor de Controles; [catalog_triage.md](REPORTS/catalog_triage.md).

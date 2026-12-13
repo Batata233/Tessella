@@ -116,3 +116,44 @@ Todas as correções genéricas planejadas em P1–P5 foram implementadas em `ma
 - **Suíte JVM (`./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon`):** `BUILD SUCCESSFUL`, **231 testes**, **0 falhas**, **0 pulados**.
 - **Testes nativos no AYN Thor (`arm64-v8a`):** `guest_probe_test` (**0 falhas**), `gles_compressed_test` (**0 falhas**, Adreno 740 / GLES 1.1) e `native_start_gate_test` (**0 falhas**).
 - **Smoke test dos 5 jogos de referência no Thor (0 faults):** *N.O.V.A. 3* (`glDrawElements=808`), *Neon Shadow* (`glDrawElements=373`), *Avatar HD* (`glDrawArrays=1003` + `glDrawElements`), *Modern Combat 3* (`glDrawElements=30111`) e *Dead Space* (`DeadSpaceActivity` + `DeadSpaceGLES3`, OpenGL ES 3.2).
+
+---
+
+## 6. Compatibilidade de Fontes Legadas & Gate de Build Release (`R8`)
+
+### A. Compatibilidade genérica de `/system/fonts/` e fontes legadas (`f93cd11`)
+- **Correção genérica no VFS (`legacy_font_compat.cpp` + `GuestKernel::MapPath` / `open` / `openat`):**
+  - Detecção SFNT sem depender de nome de pacote: lê cabeçalho `fvar` / tabelas OpenType variáveis (`Roboto-Regular.ttf`, `RobotoFlex*.ttf`, aliases `DroidSans*`/`Roboto*`) em `/system/fonts/` e redireciona para a TTF estática `/system/fonts/RobotoStatic-Regular.ttf` quando compatível com FreeType legado.
+  - Fallback genérico para arquivos `.ttf`/`.otf`/`.ttc` ausentes abertos em modo somente leitura (ex.: fontes embutidas ausentes em caches/dispositivos), preservando comportamento normal fora do escopo de fontes.
+- **Resultado no *Modern Combat 2: Black Pegasus HD* (`com.gameloft.android.GAND.GloftBPHP.ML`):**
+  - **Promovido de `BOOT/DRM FAIL` → `MENU ONLY`:** redirecionamentos reais no Thor (`CODE2000.ttf` e `wqyzenhei.ttf` → `/system/fonts/RobotoStatic-Regular.ttf`), 0 falhas em `gameswf::font::get_units_per_em`, entrada limpa no **Menu Principal 3D** (`glCreateProgram=242`, `glDrawElements=44686`, `glCompressedTexImage2D=1187`, [menu_3d.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/catalog/mc2/menu_3d.png)) e seleção de Campanha/Dificuldade.
+  - **Bloqueio remanescente na Missão 1 (dado externo):** `LoadingState::LoadingProcess()` / `Hud::Hud()` interrompe por arquivos ausentes no cache local `Modern-Combat-2-HD-v1-0-5-adreno.zip` (comparado ao próprio `pack.info` do título no Thor, faltam `data/menus/HUDList.array`, `HUDList_ipad.array`, 12 `data/menus/HUDs/HUD*.array` e 8 `data/menus/flash/HUD*.swf`). Nenhuma simulação por jogo foi adicionada.
+
+### Placar Atualizado do Catálogo (23 APKs)
+
+| Classificação | Quantidade | Variação vs. P1–P5 (`fa64f25`) |
+| :--- | :---: | :--- |
+| **`PASS (GAMEPLAY)`** | **12** | Estável (*MC3*, *Neon Shadow*, *Avatar HD*, *Real Racing 2*, *N.O.V.A. 3*, *Dead Space*, *Shadowgun*, *NFS MW 32-bit*, *MC Sandstorm HD*, *Eisenhorn*, *BackStab HD*, *9mm HD*) |
+| **`MENU ONLY`** | **1** | **+1** (*MC2: Black Pegasus HD* desbloqueado até Menu 3D / Campanha; Missão 1 aguarda cache completo) |
+| **`VISUAL BUG`** | **0** | Estável |
+| **`BOOT/DRM FAIL` / externos** | **10** | **-1** (promoção do *MC2*) |
+| **Total avaliado** | **23** | **13 títulos funcionais em 3D (`12 gameplay + 1 menu 3D`)** |
+
+### B. Gate Completo de Build Release (`R8`)
+- **Blindagem em `app/proguard-rules.pro`:** regras explícitas preservando `dev.armbat.**` (`GuestNatives` incl. `swapCount`/`setTargetFps`/`setFpsUnlocked`, `GuestTask`, `GuestMotionEvent`, `GuestContentQuery`, `GuestLicense`, `GuestPresent`, `GuestController`, `GuestDex`), `com.nvidia.nvsi.**`, ponte `dev.tessella.engine.*`, `dev.tessella.inspector.**`, modelos/serializers JSON e enums (`ProfileJson`, `ProfileEdits`, `ControlProfile`, `ControlSetup`, `Preset`, `TouchTarget`, `TouchBinding`, `OverlayElement`, `OverlayLayout`, `AxisSettings`, `BindingSource`, `OverlayEmit`, `GamepadCodes`, `HardwareMonitorConfig`, `HardwareMetrics`, `HardwareTelemetrySampler`, `RestartOverridesDraft`, `InGameMenuSnapshot`, `InGameMenuStore`, `BinaryPatch`, `ModInfo`, `ModParser`, `IpsParser`, `MiniJson`, `enum dev.tessella.**`).
+- **Build & Tamanhos (`:app:assembleRelease` com R8, 0 warnings, `mapping.txt` verificado):**
+  - `APK/debug/tessella-debug.apk`: **`28,937,843 bytes` (`27.60 MiB`)**
+  - [tessella-release.apk](file:///home/dfdx047/AndroidStudioProjects/Tessella/APK/release/tessella-release.apk) *(assinatura debug local apenas para teste no Thor)*: **`15,425,614 bytes` (`14.71 MiB`)** → redução de **`-13,512,229 bytes` (`-46.69%`)**.
+- **Testes nativos no AYN Thor (`arm64-v8a`):**
+  - `guest_probe_test`: **PASS (0 falhas)**
+  - `gles_compressed_test`: **PASS (0 falhas)**
+  - `native_start_gate_test`: **PASS (0 falhas)**
+  - `legacy_font_compat_test`: **PASS (0 falhas)**
+- **Validação funcional no APK Release (`dev.dfd.tessella`) no Thor (`0` erros de ofuscação/JNI/JSON nos logcats):**
+  - **UI Host & Inspetor AOT:** Biblioteca com 17 jogos e página do jogo funcionando; **Mapa AOT** em *Eisenhorn: XENOS* (`60.370 funções · 192.865 blocos`, [aot_map_done.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/aot_map_done.png)).
+  - **Menu Lateral In-Game, Trava FPS ao vivo, Monitor HW & Editor de Controles** sobre *Neon Shadow* (`glDrawElements=319910`, `60 FPS`): abertura do `Menu Rápido` ([drawer_open.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/drawer_open.png)), troca ao vivo para `30 FPS` / `33,5 ms` confirmada no `eglSwapBuffers` (`19500` → `19560` em 2s) e retorno a `60 FPS` ([fps_cap.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/fps_cap.png)), `Monitor de hardware` arrastado topo-esquerda → baixo-esquerda ([hw_monitor.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/hw_monitor.png)) e `Editar Controles` ao vivo ([control_editor.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/control_editor.png)).
+  - **Gameplay 3D em Release (nota: compatibilidade de licença ativada na UI Global já que `--es license` é restrito a `debug`):**
+    1. *Neon Shadow*: gameplay 3D FPS estável a `60 FPS`, 0 faults ([neon_shadow_release.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/neon_shadow_release.png)).
+    2. *MC Sandstorm HD*: cena 3D Missão 1 limpa com decodificação SW PVRTC (`glDrawElements=18358`, `glCompressedTexImage2D=347`, 0 faults, [mc_sandstorm_release.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/mc_sandstorm_release.png)).
+    3. *Modern Combat 3: Fallen Nation*: combate FPS Missão 1 em 3D (`glCreateProgram=114`, `glDrawElements=340457`, `glCompressedTexImage2D=1816`, 0 faults, [mc3_release.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/mc3_release.png)).
+    4. *MC2: Black Pegasus HD*: fallback genérico de fonte aplicado (`CODE2000.ttf`/`wqyzenhei.ttf` → `RobotoStatic-Regular.ttf`), Menu Principal 3D renderizado (`glDrawElements=13427`, 0 faults, [mc2_release.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/mc2_release.png)).
