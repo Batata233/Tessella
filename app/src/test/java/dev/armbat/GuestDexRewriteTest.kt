@@ -1,0 +1,534 @@
+package dev.armbat
+
+import com.android.tools.smali.dexlib2.DexFileFactory
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
+import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
+import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction3rc
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * Contract tests for [GuestDex.rewrite], register width accounting, and
+ * [GuestDexScan.containsAny] pre-filtering using synthetic DEX bytecode built
+ * with dexlib2.
+ */
+class GuestDexRewriteTest {
+
+    @Rule
+    @JvmField
+    val temp = TemporaryFolder()
+
+    @Test
+    fun moveTaskToBackIsRewrittenGenericallyRegardlessOfOfflineLicense() {
+        val videoMethod = ImmutableMethodReference(
+            "Lcom/gameloft/android/GAND/GloftAVHP/MyVideoView;",
+            "moveTaskToBack",
+            listOf("Z"),
+            "Z",
+        )
+        val superMethod = ImmutableMethodReference(
+            "Landroid/app/Activity;",
+            "moveTaskToBack",
+            listOf("Z"),
+            "Z",
+        )
+        val sandstormMethod = ImmutableMethodReference(
+            "Lcom/gameloft/android/GAND/GloftMCHP/Sandstorm;",
+            "moveTaskToBack",
+            listOf("Z"),
+            "Z",
+        )
+
+        val videoClass = ImmutableClassDef(
+            "Lcom/gameloft/android/GAND/GloftAVHP/MyVideoView;",
+            PUBLIC,
+            "Landroid/app/Activity;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/GAND/GloftAVHP/MyVideoView;",
+                    name = "onWindowFocusChanged",
+                    params = listOf("Z"),
+                    returnType = "V",
+                    registerCount = 20,
+                    instructions = listOf(
+                        ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 0, 1, 0, 0, 0, videoMethod),
+                        ImmutableInstruction3rc(Opcode.INVOKE_SUPER_RANGE, 18, 2, superMethod),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+        val sandstormClass = ImmutableClassDef(
+            "Lcom/gameloft/android/GAND/GloftMCHP/Sandstorm;",
+            PUBLIC,
+            "Landroid/app/Activity;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/GAND/GloftMCHP/Sandstorm;",
+                    name = "SandstormPause",
+                    params = listOf("Z"),
+                    returnType = "V",
+                    registerCount = 4,
+                    instructions = listOf(
+                        ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 2, 3, 0, 0, 0, sandstormMethod),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+
+        val dexFile = writeDex("task.dex", listOf(videoClass, sandstormClass))
+        rewriteDex(dexFile, offlineLicense = false, dataExists = false)
+
+        val loaded = DexFileFactory.loadDexFile(dexFile, Opcodes.getDefault())
+        val videoInsns = instructionsOf(loaded, "Lcom/gameloft/android/GAND/GloftAVHP/MyVideoView;", "onWindowFocusChanged")
+        val first = videoInsns[0] as Instruction35c
+        val firstRef = first.reference as MethodReference
+        assertEquals(Opcode.INVOKE_STATIC, first.opcode)
+        assertEquals(0, first.registerC)
+        assertEquals(1, first.registerD)
+        assertEquals("Ldev/armbat/GuestTask;", firstRef.definingClass)
+        assertEquals("moveTaskToBack", firstRef.name)
+        assertEquals(listOf("Ljava/lang/Object;", "Z"), firstRef.parameterTypes.map { it.toString() })
+        assertEquals("Z", firstRef.returnType)
+
+        val second = videoInsns[1] as Instruction3rc
+        val secondRef = second.reference as MethodReference
+        assertEquals(Opcode.INVOKE_STATIC_RANGE, second.opcode)
+        assertEquals(18, second.startRegister)
+        assertEquals(2, second.registerCount)
+        assertEquals("Ldev/armbat/GuestTask;", secondRef.definingClass)
+        assertEquals("moveTaskToBack", secondRef.name)
+
+        val sandInsns = instructionsOf(loaded, "Lcom/gameloft/android/GAND/GloftMCHP/Sandstorm;", "SandstormPause")
+        val third = sandInsns[0] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, third.opcode)
+        assertEquals(2, third.registerC)
+        assertEquals(3, third.registerD)
+        assertEquals("Ldev/armbat/GuestTask;", (third.reference as MethodReference).definingClass)
+    }
+
+    @Test
+    fun drmGateFollowsOfflineLicenseWithoutDataDirAndPreservesWideAndHighRegisters() {
+        val policyType = "Lcom/gameloft/android/ANMP/GloftN3HM/installer/GDRMPolicy;"
+        val installerType = "Lcom/gameloft/android/ANMP/GloftN3HM/installer/GameInstaller;"
+        val billingType = "Lcom/gameloft/android/ANMP/GloftN3HM/iab/InAppBilling;"
+        val gameType = "Lcom/gameloft/android/ANMP/GloftN3HM/GLGame;"
+        val checkerType = "Lcom/google/android/vending/licensing/LicenseChecker;"
+
+        val calls = listOf(
+            ImmutableInstruction35c(
+                Opcode.INVOKE_VIRTUAL, 2, 0, 1, 0, 0, 0,
+                ImmutableMethodReference(policyType, "getConstString", listOf("I"), "Ljava/lang/String;"),
+            ),
+            ImmutableInstruction35c(
+                Opcode.INVOKE_VIRTUAL, 3, 0, 1, 2, 0, 0,
+                ImmutableMethodReference(policyType, "nativeAllow", listOf("J"), "I"),
+            ),
+            ImmutableInstruction35c(
+                Opcode.INVOKE_VIRTUAL, 4, 0, 1, 2, 3, 0,
+                ImmutableMethodReference(policyType, "setLongConst", listOf("I", "J"), "V"),
+            ),
+            ImmutableInstruction3rc(
+                Opcode.INVOKE_VIRTUAL_RANGE, 16, 3,
+                ImmutableMethodReference(policyType, "setTime", listOf("J"), "V"),
+            ),
+            ImmutableInstruction35c(
+                Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                ImmutableMethodReference(installerType, "nativeStart", emptyList(), "V"),
+            ),
+            ImmutableInstruction35c(
+                Opcode.INVOKE_STATIC, 1, 4, 0, 0, 0, 0,
+                ImmutableMethodReference(billingType, "nativeInit", listOf("Landroid/content/Context;"), "V"),
+            ),
+            ImmutableInstruction35c(
+                Opcode.INVOKE_VIRTUAL, 1, 0, 0, 0, 0, 0,
+                ImmutableMethodReference(gameType, "nativeIsActiveInAppBilling", emptyList(), "I"),
+            ),
+            ImmutableInstruction35c(
+                Opcode.INVOKE_VIRTUAL, 2, 0, 4, 0, 0, 0,
+                ImmutableMethodReference(
+                    checkerType,
+                    "checkAccess",
+                    listOf("Lcom/google/android/vending/licensing/LicenseCheckerCallback;"),
+                    "V",
+                ),
+            ),
+            ImmutableInstruction10x(Opcode.RETURN_VOID),
+        )
+
+        val holderClass = ImmutableClassDef(
+            "Lcom/gameloft/android/ANMP/GloftN3HM/Bridge;",
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/ANMP/GloftN3HM/Bridge;",
+                    name = "runAll",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 20,
+                    instructions = calls,
+                ),
+            ),
+        )
+
+        // When offlineLicense is false, none of the DRM or LVL calls may be rewritten.
+        val untouchedDex = writeDex("drm-off.dex", listOf(holderClass))
+        rewriteDex(untouchedDex, offlineLicense = false, dataExists = true)
+        val untouchedInsns = instructionsOf(
+            DexFileFactory.loadDexFile(untouchedDex, Opcodes.getDefault()),
+            "Lcom/gameloft/android/ANMP/GloftN3HM/Bridge;",
+            "runAll",
+        )
+        assertEquals(policyType, ((untouchedInsns[0] as ReferenceInstruction).reference as MethodReference).definingClass)
+        assertEquals(checkerType, ((untouchedInsns[7] as ReferenceInstruction).reference as MethodReference).definingClass)
+
+        // When offlineLicense is true, drmGate applies even when the data folder does not exist yet.
+        val rewrittenDex = writeDex("drm-on.dex", listOf(holderClass))
+        rewriteDex(rewrittenDex, offlineLicense = true, dataExists = false)
+        val rewrittenInsns = instructionsOf(
+            DexFileFactory.loadDexFile(rewrittenDex, Opcodes.getDefault()),
+            "Lcom/gameloft/android/ANMP/GloftN3HM/Bridge;",
+            "runAll",
+        )
+
+        val getConst = rewrittenInsns[0] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, getConst.opcode)
+        assertEquals("drmConstString", (getConst.reference as MethodReference).name)
+        assertEquals(listOf("Ljava/lang/Object;", "I"), (getConst.reference as MethodReference).parameterTypes.map { it.toString() })
+
+        val allow = rewrittenInsns[1] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, allow.opcode)
+        assertEquals(3, allow.registerCount)
+        assertEquals("drmNativeAllow", (allow.reference as MethodReference).name)
+        assertEquals(listOf("Ljava/lang/Object;", "J"), (allow.reference as MethodReference).parameterTypes.map { it.toString() })
+
+        val setLong = rewrittenInsns[2] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, setLong.opcode)
+        assertEquals(4, setLong.registerCount)
+        assertEquals("drmSetLongConst", (setLong.reference as MethodReference).name)
+        assertEquals(listOf("Ljava/lang/Object;", "I", "J"), (setLong.reference as MethodReference).parameterTypes.map { it.toString() })
+
+        val setTime = rewrittenInsns[3] as Instruction3rc
+        assertEquals(Opcode.INVOKE_STATIC_RANGE, setTime.opcode)
+        assertEquals(16, setTime.startRegister)
+        assertEquals(3, setTime.registerCount)
+        assertEquals("drmSetTime", (setTime.reference as MethodReference).name)
+        assertEquals(listOf("Ljava/lang/Object;", "J"), (setTime.reference as MethodReference).parameterTypes.map { it.toString() })
+
+        val nativeStart = rewrittenInsns[4] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, nativeStart.opcode)
+        assertEquals("drmNativeStart", (nativeStart.reference as MethodReference).name)
+
+        val billingInit = rewrittenInsns[5] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, billingInit.opcode)
+        assertEquals("drmBillingInit", (billingInit.reference as MethodReference).name)
+
+        val billingActive = rewrittenInsns[6] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, billingActive.opcode)
+        assertEquals("drmBillingActive", (billingActive.reference as MethodReference).name)
+
+        val checkAccess = rewrittenInsns[7] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, checkAccess.opcode)
+        assertEquals("Ldev/armbat/GuestLicense;", (checkAccess.reference as MethodReference).definingClass)
+        assertEquals("checkAccess", (checkAccess.reference as MethodReference).name)
+        assertEquals(listOf("Ljava/lang/Object;", "Ljava/lang/Object;"), (checkAccess.reference as MethodReference).parameterTypes.map { it.toString() })
+    }
+
+    @Test
+    fun methodRewriterUsesHighRegisterRangesAndWideRegisterCountingIsExact() {
+        assertEquals(0, GuestDex.parameterRegisterCount(emptyList()))
+        assertEquals(1, GuestDex.parameterRegisterCount(listOf("I")))
+        assertEquals(2, GuestDex.parameterRegisterCount(listOf("J")))
+        assertEquals(2, GuestDex.parameterRegisterCount(listOf("D")))
+        assertEquals(5, GuestDex.parameterRegisterCount(listOf("I", "J", "D")))
+        assertEquals(14, GuestDex.receiverRegister(20, listOf("I", "J", "D")))
+
+        val anmpScreen = ImmutableClassDef(
+            "Lcom/gameloft/android/ANMP/Gloft9M/installer/s;",
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/ANMP/Gloft9M/installer/s;",
+                    name = "run",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 20,
+                    instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                ),
+            ),
+        )
+        val avhpInstaller = ImmutableClassDef(
+            "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;",
+            PUBLIC,
+            "Landroid/app/Activity;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;",
+                    name = "k",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 18,
+                    instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                ),
+                method(
+                    definingClass = "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;",
+                    name = "b",
+                    params = listOf("I"),
+                    returnType = "V",
+                    registerCount = 22,
+                    instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                ),
+            ),
+        )
+
+        val dexFile = writeDex("methods.dex", listOf(anmpScreen, avhpInstaller))
+        rewriteDex(dexFile, offlineLicense = true, dataExists = false)
+        val loaded = DexFileFactory.loadDexFile(dexFile, Opcodes.getDefault())
+
+        val runInsns = instructionsOf(loaded, "Lcom/gameloft/android/ANMP/Gloft9M/installer/s;", "run")
+        assertEquals(2, runInsns.size)
+        val runInvoke = runInsns[0] as Instruction3rc
+        assertEquals(Opcode.INVOKE_STATIC_RANGE, runInvoke.opcode)
+        assertEquals(19, runInvoke.startRegister)
+        assertEquals(1, runInvoke.registerCount)
+        assertEquals("skipInstaller", (runInvoke.reference as MethodReference).name)
+        assertEquals(Opcode.RETURN_VOID, runInsns[1].opcode)
+
+        val kInsns = instructionsOf(loaded, "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;", "k")
+        val kInvoke = kInsns[0] as Instruction3rc
+        assertEquals(17, kInvoke.startRegister)
+        assertEquals(1, kInvoke.registerCount)
+        assertEquals("skipUpdateCheck", (kInvoke.reference as MethodReference).name)
+
+        val bInsns = instructionsOf(loaded, "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;", "b")
+        val bInvoke = bInsns[0] as Instruction3rc
+        assertEquals(20, bInvoke.startRegister)
+        assertEquals(2, bInvoke.registerCount)
+        assertEquals("skipInstallerDialog", (bInvoke.reference as MethodReference).name)
+        assertEquals(listOf("Ljava/lang/Object;", "I"), (bInvoke.reference as MethodReference).parameterTypes.map { it.toString() })
+    }
+
+    @Test
+    fun preFilterCatchesIsolatedMultidexTargetsAndSkipsUnrelatedDex() {
+        val data = temp.newFolder("data")
+        val obb = temp.newFolder("obb")
+        val ext = temp.newFolder("ext").absolutePath
+
+        fun prefixes(offline: Boolean) =
+            GuestDex.scanPrefixes("com.example.game", data, obb, "/tmp/cpuinfo", offline, ext)
+
+        val moveTaskDex = writeDex(
+            "m1.dex",
+            listOf(
+                singleCallClass(
+                    "Lcom/example/Video;",
+                    ImmutableMethodReference("Landroid/app/Activity;", "moveTaskToBack", listOf("Z"), "Z"),
+                ),
+            ),
+        )
+        assertTrue(GuestDexScan.containsAny(moveTaskDex, prefixes(offline = false)))
+
+        val avhpDex = writeDex(
+            "m2.dex",
+            listOf(
+                ImmutableClassDef(
+                    "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;",
+                    PUBLIC,
+                    "Landroid/app/Activity;",
+                    null,
+                    null,
+                    null,
+                    null,
+                    emptyList(),
+                ),
+            ),
+        )
+        assertTrue(GuestDexScan.containsAny(avhpDex, prefixes(offline = true)))
+
+        val anmpScreenDex = writeDex(
+            "m3.dex",
+            listOf(
+                ImmutableClassDef(
+                    "Lcom/gameloft/android/ANMP/Gloft9M/installer/s;",
+                    PUBLIC,
+                    "Ljava/lang/Object;",
+                    null,
+                    null,
+                    null,
+                    null,
+                    emptyList(),
+                ),
+            ),
+        )
+        assertTrue(GuestDexScan.containsAny(anmpScreenDex, prefixes(offline = true)))
+
+        val gandDrmDex = writeDex(
+            "m4.dex",
+            listOf(
+                singleCallClass(
+                    "Lcom/example/Caller;",
+                    ImmutableMethodReference(
+                        "Lcom/gameloft/android/GAND/GloftXX/installer/GDRMPolicy;",
+                        "getConstString",
+                        listOf("I"),
+                        "Ljava/lang/String;",
+                    ),
+                ),
+            ),
+        )
+        assertTrue(GuestDexScan.containsAny(gandDrmDex, prefixes(offline = true)))
+
+        val unrelatedDex = writeDex(
+            "clean.dex",
+            listOf(
+                ImmutableClassDef(
+                    "Lcom/example/PureMath;",
+                    PUBLIC,
+                    "Ljava/lang/Object;",
+                    null,
+                    null,
+                    null,
+                    null,
+                    listOf(
+                        method(
+                            definingClass = "Lcom/example/PureMath;",
+                            name = "noop",
+                            params = emptyList(),
+                            returnType = "V",
+                            registerCount = 1,
+                            instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertFalse(GuestDexScan.containsAny(unrelatedDex, prefixes(offline = false)))
+        assertFalse(GuestDexScan.containsAny(unrelatedDex, prefixes(offline = true)))
+    }
+
+    private fun rewriteDex(file: File, offlineLicense: Boolean, dataExists: Boolean) {
+        val data = if (dataExists) temp.newFolder("data-${file.name}") else File(temp.root, "missing-${file.name}")
+        val obb = File(temp.root, "obb-${file.name}")
+        val ext = File(temp.root, "ext-root").absolutePath
+        GuestDex.rewrite(
+            file = file,
+            packageName = "com.example.game",
+            data = data,
+            obb = obb,
+            cpuInfo = "/tmp/cpuinfo",
+            offlineLicense = offlineLicense,
+            externalRoot = ext,
+        )
+    }
+
+    private fun writeDex(name: String, classes: List<ImmutableClassDef>): File {
+        val file = File(temp.root, name)
+        val dex = ImmutableDexFile(Opcodes.getDefault(), classes)
+        DexFileFactory.writeDexFile(file.absolutePath, dex)
+        return file
+    }
+
+    private fun singleCallClass(type: String, target: ImmutableMethodReference): ImmutableClassDef =
+        ImmutableClassDef(
+            type,
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = type,
+                    name = "call",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 4,
+                    instructions = listOf(
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL,
+                            1 + target.parameterTypes.size,
+                            0, 1, 2, 3, 0,
+                            target,
+                        ),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+
+    private fun method(
+        definingClass: String,
+        name: String,
+        params: List<String>,
+        returnType: String,
+        registerCount: Int,
+        instructions: List<Instruction>,
+    ): ImmutableMethod = ImmutableMethod(
+        definingClass,
+        name,
+        params.map { ImmutableMethodParameter(it, null, null) },
+        returnType,
+        PUBLIC,
+        null,
+        null,
+        ImmutableMethodImplementation(registerCount, instructions, null, null),
+    )
+
+    private fun instructionsOf(
+        dex: com.android.tools.smali.dexlib2.iface.DexFile,
+        className: String,
+        methodName: String,
+    ): List<Instruction> = dex.classes
+        .first { it.type == className }
+        .methods
+        .first { it.name == methodName }
+        .implementation!!
+        .instructions
+        .toList()
+
+    private companion object {
+        const val PUBLIC = 0x0001
+    }
+}

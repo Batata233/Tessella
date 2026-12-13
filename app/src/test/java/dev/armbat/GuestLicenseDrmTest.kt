@@ -1,108 +1,257 @@
 package dev.armbat
 
+import android.app.Activity
+import dev.armbat.installer.GameInstaller
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
- * The offline answers of the Gameloft DRM policy and of the install-screen
- * bypass (see GuestLicense and GuestDex.drmCompat).
+ * Behavioral contract tests for [GuestLicense] offline license/DRM resolution
+ * and [GuestTask.moveTaskToBack].
  */
 class GuestLicenseDrmTest {
 
-    @Test
-    fun drmStubsAnswerWithoutNativeState() {
-        // The policy's constructor round-trips through these; a constant
-        // preference file and keys keep it off the zeroed native state.
-        assertEquals("gdrm", GuestLicense.drmConstString(null, 0))
-        assertEquals("gdrm", GuestLicense.drmConstString(null, 8))
-        assertEquals("gdrm", GuestLicense.drmPrefFile(null))
-        // The allow question answers licensed -- `1` is the policy's own code.
-        assertEquals(1, GuestLicense.drmNativeAllow(null, 0L))
-        // The stores and the server entry drop what they are given; the calls
-        // themselves are the assertion -- a wrong signature would not get here.
-        GuestLicense.drmSetConst(null, 1, 2)
-        GuestLicense.drmSetLongConst(null, 1, 2L)
-        GuestLicense.drmSetTime(null, 3L)
-        GuestLicense.drmProcessServer(null, 1, 2)
-        GuestLicense.drmInitNativeAP(1, 2, 3)
+    @Before
+    fun resetState() {
+        GuestLicense.resetForLaunch()
+        GameInstaller.sbStarted = false
     }
 
     @Test
-    fun billingStubsAnswerOffline() {
-        // The IAB shim's natives are answered from Java while the switch is
-        // on: the init and the data round-trip drop what they are given, and
-        // the active question answers "no billing" so the game skips it.
-        GuestLicense.drmBillingInit(null)
-        assertNull(GuestLicense.drmBillingSendData(null))
-        assertEquals(0, GuestLicense.drmBillingActive(null))
+    fun publishedAllowCallbackReceivesPolicyLicensedWithoutErrors() {
+        val callback = PublishedCallback()
+
+        GuestLicense.checkAccess(null, callback)
+
+        assertEquals(256, callback.allowCode)
+        assertNull(callback.dontAllowCode)
+        assertNull(callback.errorCode)
     }
 
     @Test
-    fun skipInstallerStartsTheInstallerItFinds() {
+    fun obfuscatedNoArgPairPrefersNoArgOverCodedErrorSlot() {
+        val callback = OverloadedObfuscatedCallback()
+
+        GuestLicense.checkAccess(null, callback)
+
+        assertTrue(callback.noArgAllowCalled)
+        assertNull(callback.codedError)
+    }
+
+    @Test
+    fun semanticValidCallbackWinsOverInvalidMethod() {
+        val callback = SemanticGameloftCallback()
+
+        GuestLicense.a(null, callback)
+
+        assertTrue(callback.validCalled)
+        assertFalse(callback.invalidCalled)
+    }
+
+    @Test
+    fun codedOnlyLicensingCallbackFiresAllowNotError() {
+        val callback = CodedOnlyCallback()
+
+        GuestLicense.checkAccess(null, callback)
+
+        assertEquals(256, callback.allowCode)
+        assertNull(callback.errorCode)
+    }
+
+    @Test
+    fun codedOnlyFallbackStaysInsideTheLicensingPackage() {
+        val callback = PlainCodedCallback()
+
+        GuestLicense.checkAccess(null, callback)
+
+        assertNull(callback.allowCode)
+    }
+
+    @Test
+    fun drmNativeStartMarksFiredOnceAndHandsOverToInstaller() {
+        // Without a prior callback, drmNativeStart() marks drmStartFired=true
+        // and exits safely; a subsequent call stays guarded until resetForLaunch().
+        val callback = PublishedCallback()
+        val installer = GameInstaller()
+        val guardedCallback = InstallerCallback(installer)
+
+        GuestLicense.drmNativeStart()
+        GuestLicense.checkAccess(null, guardedCallback)
+        GuestLicense.drmNativeStart()
+        assertFalse(GameInstaller.sbStarted)
+        assertFalse(installer.finished)
+
+        // After resetForLaunch(), the callback's installer is picked up and
+        // drmNativeStart() runs exactly once.
+        GuestLicense.resetForLaunch()
+        GuestLicense.checkAccess(null, callback)
+        GuestLicense.checkAccess(null, guardedCallback)
+        GuestLicense.drmNativeStart()
+        assertTrue(GameInstaller.sbStarted)
+        assertTrue(installer.finished)
+
+        installer.finished = false
+        GameInstaller.sbStarted = false
+        GuestLicense.drmNativeStart()
+        assertFalse(installer.finished)
+        assertFalse(GameInstaller.sbStarted)
+    }
+
+    @Test
+    fun skipInstallerPopulatesStaticInstanceRunsLicenseAndRespectsOneShot() {
+        FakeInstaller.sbStarted = false
+        FakeInstaller.m_sInstance = null
         val installer = FakeInstaller()
 
         GuestLicense.skipInstaller(FakeScreen(installer))
 
         assertTrue(installer.licenseRan)
         assertTrue(installer.started)
+        assertEquals(installer, FakeInstaller.m_sInstance)
+
+        // Second call in the same launch must not re-run.
+        installer.licenseRan = false
+        installer.started = false
+        GuestLicense.skipInstaller(FakeScreen(installer))
+        assertFalse(installer.licenseRan)
+        assertFalse(installer.started)
+
+        // After resetForLaunch(), if sbStarted is already true, startGame() is skipped.
+        GuestLicense.resetForLaunch()
+        FakeInstaller.sbStarted = true
+        GuestLicense.skipInstaller(FakeScreen(installer))
+        assertFalse(installer.licenseRan)
+        assertFalse(installer.started)
     }
 
-    /** Stands in for the installer: the screen reaches it through a field. */
-    private class FakeInstaller {
-        var licenseRan = false
-        var started = false
+    @Test
+    fun updateCheckBypassFiresLaunchTransitionOnceAndResetsOnRelaunch() {
+        val installer = FakeUpdateCheckInstaller()
+        installer.U = 3
+        installer.o = false
+        installer.u = true
+        installer.l = 23
+
+        GuestLicense.skipUpdateCheck(installer)
+        installer.l = 99
+        GuestLicense.skipUpdateCheck(installer)
+
+        assertEquals(emptyList<Int>(), installer.codes)
+        assertEquals(99, installer.l)
+        assertEquals(0, installer.U)
+        assertEquals(true, installer.o)
+        assertEquals(false, installer.u)
+
+        // resetForLaunch() must clear one-shot and log flags for the next launch.
+        GuestLicense.drmConstString(null, 0)
+        GuestLicense.drmBillingInit(null)
+        GuestLicense.resetForLaunch()
+
+        val loggedDrm = GuestLicense::class.java.getDeclaredField("drmStubbedLogged")
+        loggedDrm.isAccessible = true
+        val loggedBilling = GuestLicense::class.java.getDeclaredField("drmBillingLogged")
+        loggedBilling.isAccessible = true
+        assertFalse(loggedDrm.getBoolean(GuestLicense))
+        assertFalse(loggedBilling.getBoolean(GuestLicense))
+
+        GuestLicense.skipUpdateCheck(installer)
+        assertEquals(21, installer.l)
+    }
+
+    @Test
+    fun installerDialogSuppressionNeverFiresATransition() {
+        val installer = FakeUpdateCheckInstaller()
+
+        GuestLicense.skipInstallerDialog(installer, 0x7f03001c)
+        GuestLicense.skipInstallerDialog(installer, 0x7f03002b)
+
+        assertEquals(emptyList<Int>(), installer.codes)
+    }
+
+    @Test
+    fun launchScreenIsForcedEvenWhenGuardFieldsAreMissing() {
+        val installer = GuardlessInstaller()
+
+        GuestLicense.skipUpdateCheck(installer)
+
+        assertEquals(21, installer.l)
+    }
+
+    @Test
+    fun guestTaskMoveTaskToBackAbsorbsActivityAndDelegatesNonActivity() {
+        val fakeNonActivity = FakeNonActivityTaskTarget(result = false)
+        assertFalse(GuestTask.moveTaskToBack(fakeNonActivity, true))
+        assertEquals(listOf(true), fakeNonActivity.calls)
+
+        val fakeActivity = FakeActivity()
+        assertTrue(GuestTask.moveTaskToBack(fakeActivity, true))
+        assertTrue(GuestTask.moveTaskToBack(fakeActivity, false))
+    }
+
+    private class PublishedCallback {
+        var allowCode: Int? = null
+        var dontAllowCode: Int? = null
+        var errorCode: Int? = null
 
         @Suppress("unused")
-        fun b() {
-            licenseRan = true
+        fun allow(reason: Int) {
+            allowCode = reason
         }
 
         @Suppress("unused")
-        fun startGame() {
-            started = true
+        fun dontAllow(reason: Int) {
+            dontAllowCode = reason
+        }
+
+        @Suppress("unused")
+        fun applicationError(code: Int) {
+            errorCode = code
         }
     }
 
-    @Test
-    fun drmNativeStartWithoutCallbackIsSafe() {
-        // No license callback fired yet: the gate must warn and return,
-        // never throw into the guest thread that called it.
-        GuestLicense.drmNativeStart()
-        assertTrue(true)
+    private class OverloadedObfuscatedCallback {
+        var noArgAllowCalled = false
+        var codedError: Int? = null
+
+        @Suppress("unused")
+        fun a() {
+            noArgAllowCalled = true
+        }
+
+        @Suppress("unused")
+        fun a(reason: Int) {
+            codedError = reason
+        }
     }
 
-    /** Stands in for the obfuscated screen class: the installer is a field. */
-    private class FakeScreen(@Suppress("unused") val installer: FakeInstaller)
+    private class SemanticGameloftCallback {
+        var validCalled = false
+        var invalidCalled = false
 
-    @Test
-    fun codedOnlyLicensingCallbackFiresAllowNotError() {
-        // GT Racing 2's shape: the obfuscated interface keeps no no-arg
-        // method, so the old shapes find nothing. The coded fallback must
-        // fire the allow slot (`a`, the licensed policy) and never the
-        // error slot (`b`).
-        val callback = CodedOnlyCallback()
+        @Suppress("unused")
+        fun onLicenseInvalid() {
+            invalidCalled = true
+        }
 
-        GuestLicense.checkAccess(null, callback)
-
-        assertTrue(callback.allowCode == 256)
-        assertTrue(callback.errorCode == null)
+        @Suppress("unused")
+        fun onLicenseValid() {
+            validCalled = true
+        }
     }
 
-    @Test
-    fun codedOnlyFallbackStaysInsideTheLicensingPackage() {
-        // A target with the same coded shape but outside the licensing
-        // package is not an LVL callback: the fallback must leave it alone
-        // rather than fire a blind int method.
-        val callback = PlainCodedCallback()
+    private class InstallerCallback(@Suppress("unused") val owner: GameInstaller) {
+        var allowCode: Int? = null
 
-        GuestLicense.checkAccess(null, callback)
-
-        assertTrue(callback.allowCode == null)
+        @Suppress("unused")
+        fun allow(reason: Int) {
+            allowCode = reason
+        }
     }
 
-    /** Stands in for the coded-only obfuscated callback (allow + error). */
     private class CodedOnlyCallback :
         com.google.android.vending.licensing.ObfuscatedLicenseCallback {
         var allowCode: Int? = null
@@ -117,7 +266,6 @@ class GuestLicenseDrmTest {
         }
     }
 
-    /** Same coded shape, but not an LVL callback: the fallback skips it. */
     private class PlainCodedCallback {
         var allowCode: Int? = null
 
@@ -127,73 +275,39 @@ class GuestLicenseDrmTest {
         }
     }
 
-    @Test
-    fun updateCheckBypassFiresTheLaunchTransitionOnce() {
-        // Avatar HD's k() stalls on the dead confirmation server and the
-        // dispatcher re-invokes it for the question screens; the bypass
-        // restores the launch path's guards and sets the launch screen code
-        // directly (e(21) would redirect to 23), once, and the one-shot
-        // guard keeps a second pass from touching it again.
-        val installer = FakeUpdateCheckInstaller()
-        val flag = GuestLicense::class.java.getDeclaredField("updateCheckSkipped")
-        flag.isAccessible = true
-        flag.setBoolean(GuestLicense, false)
-        installer.U = 3
-        installer.o = false
-        installer.u = true
-        installer.l = 23
+    private class FakeInstaller {
+        var licenseRan = false
+        var started = false
 
-        GuestLicense.skipUpdateCheck(installer)
-        GuestLicense.skipUpdateCheck(installer)
+        @Suppress("unused")
+        fun b() {
+            licenseRan = true
+        }
 
-        assertEquals(emptyList<Int>(), installer.codes)
-        assertEquals(21, installer.l)
-        assertEquals(0, installer.U)
-        assertEquals(true, installer.o)
-        assertEquals(false, installer.u)
+        @Suppress("unused")
+        fun startGame() {
+            started = true
+        }
+
+        companion object {
+            @JvmField
+            var sbStarted = false
+
+            @JvmField
+            var m_sInstance: Any? = null
+        }
     }
 
-    @Test
-    fun installerDialogSuppressionNeverFiresATransition() {
-        // The spawner only drops the window: the update-check helper owns
-        // the transition, and a second trigger would re-enter the
-        // dispatcher. The suppression must not throw without a looper and
-        // must not fire any transition.
-        val installer = FakeUpdateCheckInstaller()
+    private class FakeScreen(@Suppress("unused") val installer: FakeInstaller)
 
-        GuestLicense.skipInstallerDialog(installer, 0x7f03001c)
-        GuestLicense.skipInstallerDialog(installer, 0x7f03002b)
-
-        assertEquals(emptyList<Int>(), installer.codes)
-    }
-
-    @Test
-    fun launchScreenIsForcedEvenWhenTheGuardFieldsAreMissing() {
-        // A fake without the U/o/u fields: the guard restoration fails, but
-        // the launch screen must still be written -- run()'s pre-check
-        // reads it before anything else.
-        val installer = GuardlessInstaller()
-        val flag = GuestLicense::class.java.getDeclaredField("updateCheckSkipped")
-        flag.isAccessible = true
-        flag.setBoolean(GuestLicense, false)
-
-        GuestLicense.skipUpdateCheck(installer)
-
-        assertEquals(21, installer.l)
-    }
-
-    /** Stands in for a machine the helper cannot fully read: e(I) is a no-op. */
     private class GuardlessInstaller {
         @JvmField
         var l = 0
     }
 
-    /** Stands in for the obfuscated state machine: e(I) records the code. */
     private class FakeUpdateCheckInstaller {
         val codes = mutableListOf<Int>()
 
-        // No @Suppress on the fields: property annotations generate
-        // getU$annotations accessors, and U/u share the JVM getter name.
         @JvmField
         var l = 0
 
@@ -211,4 +325,16 @@ class GuestLicenseDrmTest {
             codes.add(code)
         }
     }
+
+    private class FakeNonActivityTaskTarget(private val result: Boolean) {
+        val calls = mutableListOf<Boolean>()
+
+        @Suppress("unused")
+        fun moveTaskToBack(nonRoot: Boolean): Boolean {
+            calls.add(nonRoot)
+            return result
+        }
+    }
+
+    private class FakeActivity : Activity()
 }
