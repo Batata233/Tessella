@@ -177,3 +177,21 @@
 - **Regressão NOVA3 v4:** 0 faults, gameplay renderizando. Gate: `BUILD SUCCESSFUL`, 174 testes 0
   falhas. Mantidos: NOVA3 (`SeedLicenseCompatWord`), stubs webkit/billing, `InertProgressDialog`,
   TASM2 (sem OBB). Relatório §7-9.
+
+## 2026-12-13 — Ciclo P1–P5 de compatibilidade do catálogo
+
+- **P1 (`81f252f`) & P3 (`573bb0c`):** `WebSettings.getDefaultUserAgent(Context)` + paridade WebKit/AdMob no
+  stand-in e delegação parent-first `org.apache.http.` no `GuestClassLoader`; *Asphalt 8* sai do crash
+  `MobileAds` e *GT Racing 2* sai de `DefaultHttpClient Stub!` (para depois em `eve.gameloft.com`).
+- **P2 (`c0b3667`):** `setResult(1)` em `GameInstaller` + seed do slot GOT `LicenseCheck` em
+  `PatchNativeStartGateAt`. **BackStab HD** promovido a `PASS (GAMEPLAY)` (0 faults, 0 `SIG: 9`);
+  *Spider-Man HD* sem auto-kill `SIG: 9` (encerra depois por `MISSING DATA`).
+- **P4 (`bc33713`):** Decodificador PVRTC1 SW (2bpp/4bpp + mipmaps) e extensões HDR/sRGB/depth driver-gated
+  em `guest_gles.cpp`. **MC Sandstorm HD** e **Eisenhorn: XENOS** promovidos a `PASS (GAMEPLAY)` (0 faults).
+- **P5 (`fa64f25`):** Gate `nativeStart` pre-NOP'd (`libCopStory.so`) + execução em `skipInstaller()`, bypass
+  genérico `GAND/.../installer/GameInstaller` e `GuestContentQuery` (`projection=["*"]`→`null`). **9mm HD**
+  promovido a `PASS (GAMEPLAY)` (`glDrawElements=153649`); **MC2** alcança `GameRenderer_nativeInit`
+  (11 shaders) até bloqueio separado de FreeType 2010 (`gameswf::font::get_units_per_em` no Android 13).
+- **Gate final:** 231 testes JVM (0 falhas), `guest_probe_test`/`gles_compressed_test`/`native_start_gate_test`
+  (0 falhas no Thor) e smoke test verde em N.O.V.A. 3, Neon Shadow, Avatar HD, MC3 e Dead Space.
+  Catálogo: **12 `PASS (GAMEPLAY)`**, **0 `VISUAL BUG`** (vs. 8+2 antes); [catalog_triage.md](REPORTS/catalog_triage.md).
