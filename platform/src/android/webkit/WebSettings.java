@@ -1,5 +1,7 @@
 package android.webkit;
 
+import android.content.Context;
+
 /**
  * The container's android.webkit.WebSettings.
  *
@@ -21,14 +23,76 @@ public class WebSettings {
     public static final int LOAD_NO_CACHE = 2;
     public static final int LOAD_CACHE_ONLY = 3;
 
+    public static final int MIXED_CONTENT_ALWAYS_ALLOW = 0;
+    public static final int MIXED_CONTENT_NEVER_ALLOW = 1;
+    public static final int MIXED_CONTENT_COMPATIBILITY_MODE = 2;
+
+    public enum LayoutAlgorithm {
+        NORMAL,
+        @Deprecated
+        SINGLE_COLUMN,
+        @Deprecated
+        NARROW_COLUMNS,
+        TEXT_AUTOSIZING
+    }
+
+    @Deprecated
+    public enum PluginState {
+        ON,
+        ON_DEMAND,
+        OFF
+    }
+
+    @Deprecated
+    public enum RenderPriority {
+        NORMAL,
+        HIGH,
+        LOW
+    }
+
+    @Deprecated
+    public enum ZoomDensity {
+        FAR(150),
+        MEDIUM(100),
+        CLOSE(75);
+
+        final int value;
+
+        ZoomDensity(int size) {
+            this.value = size;
+        }
+    }
+
     private static final String DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; SM-F946U) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36";
+
+    /**
+     * Returns the container's default user-agent string without invoking Chromium
+     * initialization so ad and store SDKs can query it safely from any thread.
+     */
+    public static String getDefaultUserAgent(Context context) {
+        return DEFAULT_USER_AGENT;
+    }
 
     private String userAgent = DEFAULT_USER_AGENT;
     private boolean javaScriptEnabled;
     private boolean javaScriptCanOpenWindowsAutomatically;
     private boolean domStorageEnabled;
+    private boolean databaseEnabled;
+    private boolean allowContentAccess = true;
+    private boolean allowFileAccess = true;
+    private boolean allowFileAccessFromFileURLs;
+    private boolean allowUniversalAccessFromFileURLs;
+    private boolean blockNetworkImage;
+    private boolean blockNetworkLoads;
+    private boolean mediaPlaybackRequiresUserGesture = true;
+    private boolean saveFormData = true;
+    private int mixedContentMode = MIXED_CONTENT_NEVER_ALLOW;
+    private int defaultFontSize = 16;
+    private int textZoom = 100;
+    private LayoutAlgorithm layoutAlgorithm = LayoutAlgorithm.NARROW_COLUMNS;
+    private PluginState pluginState = PluginState.OFF;
     private boolean loadsImagesAutomatically = true;
     private String defaultTextEncodingName = "UTF-8";
     private int cacheMode = LOAD_DEFAULT;
@@ -138,6 +202,150 @@ public class WebSettings {
     }
 
     public void setDatabaseEnabled(boolean flag) {
+        databaseEnabled = flag;
+    }
+
+    public boolean getDatabaseEnabled() {
+        return databaseEnabled;
+    }
+
+    public void setDatabasePath(String databasePath) {
+    }
+
+    public void setAllowContentAccess(boolean allow) {
+        allowContentAccess = allow;
+    }
+
+    public boolean getAllowContentAccess() {
+        return allowContentAccess;
+    }
+
+    public void setAllowFileAccess(boolean allow) {
+        allowFileAccess = allow;
+    }
+
+    public boolean getAllowFileAccess() {
+        return allowFileAccess;
+    }
+
+    public void setAllowFileAccessFromFileURLs(boolean flag) {
+        allowFileAccessFromFileURLs = flag;
+    }
+
+    public boolean getAllowFileAccessFromFileURLs() {
+        return allowFileAccessFromFileURLs;
+    }
+
+    public void setAllowUniversalAccessFromFileURLs(boolean flag) {
+        allowUniversalAccessFromFileURLs = flag;
+    }
+
+    public boolean getAllowUniversalAccessFromFileURLs() {
+        return allowUniversalAccessFromFileURLs;
+    }
+
+    public void setBlockNetworkImage(boolean flag) {
+        blockNetworkImage = flag;
+    }
+
+    public boolean getBlockNetworkImage() {
+        return blockNetworkImage;
+    }
+
+    public void setBlockNetworkLoads(boolean flag) {
+        blockNetworkLoads = flag;
+    }
+
+    public boolean getBlockNetworkLoads() {
+        return blockNetworkLoads;
+    }
+
+    public void setDefaultFontSize(int size) {
+        defaultFontSize = size;
+    }
+
+    public int getDefaultFontSize() {
+        return defaultFontSize;
+    }
+
+    @Deprecated
+    public void setDefaultZoom(ZoomDensity zoom) {
+    }
+
+    @Deprecated
+    public void setEnableSmoothTransition(boolean enable) {
+    }
+
+    public void setGeolocationDatabasePath(String databasePath) {
+    }
+
+    public void setGeolocationEnabled(boolean flag) {
+    }
+
+    public void setLayoutAlgorithm(LayoutAlgorithm algorithm) {
+        if (algorithm != null) {
+            layoutAlgorithm = algorithm;
+        }
+    }
+
+    public LayoutAlgorithm getLayoutAlgorithm() {
+        return layoutAlgorithm;
+    }
+
+    public void setMediaPlaybackRequiresUserGesture(boolean require) {
+        mediaPlaybackRequiresUserGesture = require;
+    }
+
+    public boolean getMediaPlaybackRequiresUserGesture() {
+        return mediaPlaybackRequiresUserGesture;
+    }
+
+    public void setMixedContentMode(int mode) {
+        mixedContentMode = mode;
+    }
+
+    public int getMixedContentMode() {
+        return mixedContentMode;
+    }
+
+    public void setNeedInitialFocus(boolean flag) {
+    }
+
+    public void setOffscreenPreRaster(boolean enabled) {
+    }
+
+    @Deprecated
+    public void setPluginState(PluginState state) {
+        if (state != null) {
+            pluginState = state;
+        }
+    }
+
+    @Deprecated
+    public PluginState getPluginState() {
+        return pluginState;
+    }
+
+    @Deprecated
+    public void setRenderPriority(RenderPriority priority) {
+    }
+
+    @Deprecated
+    public void setSaveFormData(boolean save) {
+        saveFormData = save;
+    }
+
+    @Deprecated
+    public boolean getSaveFormData() {
+        return saveFormData;
+    }
+
+    public void setTextZoom(int textZoom) {
+        this.textZoom = textZoom;
+    }
+
+    public int getTextZoom() {
+        return textZoom;
     }
 
     public void setJavaScriptCanOpenWindowsAutomatically(boolean flag) {

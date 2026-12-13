@@ -1,6 +1,7 @@
 package android.webkit;
 
 import android.content.Context;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
@@ -61,6 +62,12 @@ public class WebView extends View {
     public WebView(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
         super(context, attrs, defStyleAttr, defStyleRes);
         Log.i("ArmbatWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
+    }
+
+    public static void setDataDirectorySuffix(String suffix) {
+    }
+
+    public static void setWebContentsDebuggingEnabled(boolean enabled) {
     }
 
     public WebSettings getSettings() {
@@ -197,6 +204,32 @@ public class WebView extends View {
     }
 
     public void resume() {
+    }
+
+    public void pauseTimers() {
+    }
+
+    public void resumeTimers() {
+    }
+
+    public void evaluateJavascript(String script, ValueCallback<String> resultCallback) {
+        if (resultCallback != null) {
+            resultCallback.onReceiveValue("null");
+        }
+    }
+
+    public void setNetworkAvailable(boolean networkUp) {
+    }
+
+    public void setDownloadListener(DownloadListener listener) {
+    }
+
+    public WebBackForwardList saveState(Bundle outState) {
+        return null;
+    }
+
+    public WebBackForwardList restoreState(Bundle inState) {
+        return null;
     }
 
     public void destroy() {
