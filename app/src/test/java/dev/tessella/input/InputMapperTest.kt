@@ -58,7 +58,7 @@ class InputMapperTest {
         scheduler.advanceBy(100)
         assertTrue(m.onButton(A, false))
         assertEquals(listOf(TouchAction.DOWN, TouchAction.UP), actions())
-        assertEquals(PointerSample(TouchComposer.SYNTHETIC_BASE, 500f, 100f), touches[0].pointers.single())
+        assertEquals(PointerSample(0, 500f, 100f), touches[0].pointers.single())
         assertFalse(m.syntheticPointersActive())
         // Botão sem vínculo segue para o jogo.
         assertFalse(m.onButton(B, true))
@@ -113,7 +113,7 @@ class InputMapperTest {
         m.onButton(A, false)
         m.onButton(B, false)
         assertEquals(listOf(TouchAction.DOWN, TouchAction.POINTER_DOWN, TouchAction.POINTER_UP, TouchAction.UP), actions())
-        assertEquals(listOf(10, 11), touches[1].pointers.map { it.id })
+        assertEquals(listOf(0, 1), touches[1].pointers.map { it.id })
         assertEquals(1, touches[1].actionIndex)
         assertEquals(0, touches[2].actionIndex)
     }
@@ -175,11 +175,11 @@ class InputMapperTest {
         val m = mapper(setup)
         assertTrue(m.onAxes(AxisState(leftX = 1f)))
         assertEquals(listOf(TouchAction.DOWN, TouchAction.MOVE), actions())
-        assertEquals(PointerSample(10, 200f, 300f), touches[0].pointers.single())
+        assertEquals(PointerSample(0, 200f, 300f), touches[0].pointers.single())
         // raio = 0.2 · 500 (lado menor) = 100 px.
-        assertEquals(PointerSample(10, 300f, 300f), touches[1].pointers.single())
+        assertEquals(PointerSample(0, 300f, 300f), touches[1].pointers.single())
         m.onAxes(AxisState(leftY = -0.5f))
-        assertEquals(PointerSample(10, 200f, 250f), touches.last().pointers.single())
+        assertEquals(PointerSample(0, 200f, 250f), touches.last().pointers.single())
         m.onAxes(AxisState())
         assertEquals(TouchAction.UP, touches.last().action)
     }

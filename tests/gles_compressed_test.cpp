@@ -13,6 +13,7 @@
 #include "armbat/a32_machine.h"
 #include "armbat/guest_arena.h"
 #include "armbat/hle.h"
+#include "armbat/tessella_tweaks.h"
 
 namespace {
 
@@ -233,8 +234,16 @@ void TestGles1HleUploadAndRender() {
 
     const std::uint32_t fn_compressed = registry.Resolve("glCompressedTexImage2D");
     const std::uint32_t fn_get_error = registry.Resolve("glGetError");
-    Check(fn_compressed != 0 && fn_get_error != 0,
-          "resolved glCompressedTexImage2D and glGetError HLE stubs");
+    const std::uint32_t fn_pixel_store = registry.Resolve("glPixelStorei");
+    const std::uint32_t fn_tex_image = registry.Resolve("glTexImage2D");
+    const std::uint32_t fn_tex_param_i = registry.Resolve("glTexParameteri");
+    const std::uint32_t fn_enable = registry.Resolve("glEnable");
+    const std::uint32_t fn_disable = registry.Resolve("glDisable");
+    const std::uint32_t fn_is_enabled = registry.Resolve("glIsEnabled");
+    Check(fn_compressed != 0 && fn_get_error != 0 && fn_pixel_store != 0 &&
+              fn_tex_image != 0 && fn_tex_param_i != 0 && fn_enable != 0 &&
+              fn_disable != 0 && fn_is_enabled != 0,
+          "resolved GLES1 HLE stubs (compressed, pixelStore, texImage, texParam, enable)");
 
     // Solid green 4x4 DXT1 RGB block (c0 = 0x07E0, c1 = 0x0000, all index 0).
     std::array<unsigned char, 8> solid_green_dxt1{};
@@ -317,6 +326,50 @@ void TestGles1HleUploadAndRender() {
     Check(err3 == GL_NO_ERROR && glGetError() == GL_NO_ERROR &&
               px3[0] >= 250 && px3[1] <= 4 && px3[2] >= 250,
           "GLES1 HLE DXT5 upload succeeds (glGetError==0) and samples magenta instead of white");
+
+    // Verify GLES 1.1 HLE routes glPixelStorei to libGLESv1_CM (odd-width RGB texture upload)
+    // and ForceAnisotropy triggers zero GL errors on ES1 contexts.
+    GLuint extra_tex = 0;
+    glGenTextures(1, &extra_tex);
+    glBindTexture(GL_TEXTURE_2D, extra_tex);
+    machine.CallFunction(fn_pixel_store, {GL_UNPACK_ALIGNMENT, 1u});
+    const GLenum err_ps = glGetError();
+    GLint unpack_align = 0;
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack_align);
+    // Odd width 3x2 GL_RGB (9 bytes per row * 2 rows = 18 bytes) requires alignment=1;
+    // alignment=4 expects 12*2=24 bytes and either reads past buffer or stripes rows.
+    std::array<unsigned char, 18> cyan_rgb{};
+    for (std::size_t i = 0; i < cyan_rgb.size(); i += 3) {
+        cyan_rgb[i + 0] = 0;
+        cyan_rgb[i + 1] = 255;
+        cyan_rgb[i + 2] = 255;
+    }
+    std::memcpy(arena.Ptr(kDataAddr + 256), cyan_rgb.data(), cyan_rgb.size());
+    armbat::tessella::SetAnisotropy(8);
+    machine.CallFunction(fn_tex_param_i,
+                         {GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR});
+    machine.CallFunction(fn_tex_param_i,
+                         {GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST});
+    machine.CallFunction(fn_tex_image,
+                         {GL_TEXTURE_2D, 0, GL_RGB, 3, 2, 0, GL_RGB, GL_UNSIGNED_BYTE,
+                          kDataAddr + 256});
+    unsigned char px4[4] = {};
+    draw_and_sample(extra_tex, px4);
+    const std::uint32_t err4 = machine.CallFunction(fn_get_error, {});
+    armbat::tessella::SetAnisotropy(0);
+    glDeleteTextures(1, &extra_tex);
+    Check(unpack_align == 1 && err_ps == GL_NO_ERROR && err4 == GL_NO_ERROR &&
+              glGetError() == GL_NO_ERROR && px4[0] == 0 && px4[1] == 255 && px4[2] == 255,
+          "GLES1 HLE glPixelStorei(UNPACK_ALIGNMENT, 1) + 3x2 RGB + ForceAnisotropy zero error");
+
+    // Verify GLES 1.1 fixed-function cap GL_ALPHA_TEST routes to libGLESv1_CM, not libGLESv2.
+    machine.CallFunction(fn_enable, {GL_ALPHA_TEST});
+    const std::uint32_t alpha_on = machine.CallFunction(fn_is_enabled, {GL_ALPHA_TEST});
+    machine.CallFunction(fn_disable, {GL_ALPHA_TEST});
+    const std::uint32_t alpha_off = machine.CallFunction(fn_is_enabled, {GL_ALPHA_TEST});
+    const std::uint32_t alpha_err = machine.CallFunction(fn_get_error, {});
+    Check(alpha_on == 1 && alpha_off == 0 && alpha_err == GL_NO_ERROR,
+          "GLES1 HLE glEnable/glIsEnabled/glDisable(GL_ALPHA_TEST) routes to libGLESv1_CM");
 
     glDeleteTextures(3, textures);
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

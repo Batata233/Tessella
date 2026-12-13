@@ -161,40 +161,6 @@ Function GlForVersion(int context_version, Function es1, Function es2) {
     return (context_version == 1 && es1 != nullptr) ? es1 : es2;
 }
 
-// Tessella: filtro anisotrópico forçado. Quando o jogo escolhe um filtro de
-// minificação com mipmap, a textura recebe também o nível anisotrópico pedido
-// (limitado ao do driver). Texturas sem mipmap (interface, fontes) ficam como
-// o jogo deixou.
-using AnisotropySetter = void (*)(unsigned int, unsigned int, float);
-
-// The target is a texture target (glTexParameter) or a sampler object
-// (glSamplerParameter, which a GLES3 engine such as SuperTuxKart filters with
-// instead of the texture's own state); the setter is the matching entry point.
-void ForceAnisotropy(unsigned target, unsigned pname, int param, AnisotropySetter set) {
-    constexpr unsigned kMinFilter = 0x2801;
-    constexpr unsigned kMaxAnisotropy = 0x84FE;
-    constexpr unsigned kMaxAnisotropyLimit = 0x84FF;
-    const int wanted = armbat::tessella::Anisotropy();
-    if (wanted <= 1 || pname != kMinFilter || param < 0x2700 || param > 0x2703) return;
-    static const auto get1 = Gl1<void (*)(unsigned int, float*)>("glGetFloatv");
-    static const auto get2 = Gl<void (*)(unsigned int, float*)>("glGetFloatv");
-    const auto get = GlForVersion(CurrentContextVersion(), get1, get2);
-    static float limit = -1.f;
-    if (limit < 0.f) {
-        limit = 0.f;
-        if (get != nullptr) get(kMaxAnisotropyLimit, &limit);
-        ARMBAT_LOG_INFO("Tessella", "anisotrópico: pedido %d, driver até %.0f", wanted, limit);
-    }
-    if (set == nullptr || limit < 1.f) return;
-    set(target, kMaxAnisotropy, std::min(static_cast<float>(wanted), limit));
-}
-
-void ForceAnisotropy(unsigned target, unsigned pname, int param) {
-    static const auto set1 = Gl1<AnisotropySetter>("glTexParameterf");
-    static const auto set2 = Gl<AnisotropySetter>("glTexParameterf");
-    ForceAnisotropy(target, pname, param, GlForVersion(CurrentContextVersion(), set1, set2));
-}
-
 // The EGL context current on this thread, or null when EGL cannot say. The
 // extension list belongs to a context, not to the process, so it is cached by
 // this pointer: a process can hold contexts of different versions, and the
@@ -208,6 +174,146 @@ void* CurrentEglContext() {
     static const auto get_context =
         reinterpret_cast<GetCurrentContext>(::dlsym(library, "eglGetCurrentContext"));
     return get_context != nullptr ? get_context() : nullptr;
+}
+
+bool ContainsExtensionToken(const char* list, std::string_view target) {
+    if (list == nullptr || target.empty()) {
+        return false;
+    }
+    std::string_view sv(list);
+    std::size_t pos = 0;
+    while ((pos = sv.find(target, pos)) != std::string_view::npos) {
+        const bool left_ok = (pos == 0 || sv[pos - 1] == ' ');
+        const std::size_t end = pos + target.size();
+        const bool right_ok = (end == sv.size() || sv[end] == ' ');
+        if (left_ok && right_ok) {
+            return true;
+        }
+        pos = end;
+    }
+    return false;
+}
+
+bool HasAnisotropyExtension(int context_version) {
+    constexpr std::string_view kExt = "GL_EXT_texture_filter_anisotropic";
+    if (context_version >= 3) {
+        static const auto get_iv = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+        static const auto get_stri =
+            Gl<const unsigned char* (*)(unsigned int, unsigned int)>("glGetStringi");
+        if (get_iv != nullptr && get_stri != nullptr) {
+            int count = 0;
+            get_iv(0x821D /* GL_NUM_EXTENSIONS */, &count);
+            if (count > 0) {
+                for (int i = 0; i < count; ++i) {
+                    const auto* item =
+                        reinterpret_cast<const char*>(get_stri(0x1F03, static_cast<unsigned int>(i)));
+                    if (item != nullptr && kExt == item) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+    }
+    static const auto get_str1 = Gl1<const unsigned char* (*)(unsigned int)>("glGetString");
+    static const auto get_str2 = Gl<const unsigned char* (*)(unsigned int)>("glGetString");
+    const auto get_str = GlForVersion(context_version, get_str1, get_str2);
+    if (get_str == nullptr) {
+        return false;
+    }
+    return ContainsExtensionToken(reinterpret_cast<const char*>(get_str(0x1F03)), kExt);
+}
+
+struct PendingGlError;
+void StashHostError(PendingGlError& pending);
+
+// Tessella: filtro anisotrópico forçado. Quando o jogo escolhe um filtro de
+// minificação com mipmap, a textura recebe também o nível anisotrópico pedido
+// (limitado ao do driver e verificado por contexto EGL para não gerar
+// GL_INVALID_ENUM). Texturas sem mipmap ficam como o jogo deixou.
+using AnisotropySetter = void (*)(unsigned int, unsigned int, float);
+
+// The target is a texture target (glTexParameter) or a sampler object
+// (glSamplerParameter, which a GLES3 engine such as SuperTuxKart filters with
+// instead of the texture's own state); the setter is the matching entry point.
+void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, int param,
+                     AnisotropySetter set) {
+    constexpr unsigned kMinFilter = 0x2801;
+    constexpr unsigned kMaxAnisotropy = 0x84FE;
+    constexpr unsigned kMaxAnisotropyLimit = 0x84FF;
+    const int wanted = armbat::tessella::Anisotropy();
+    if (wanted <= 1 || pname != kMinFilter || param < 0x2700 || param > 0x2703 || set == nullptr) {
+        return;
+    }
+    void* context = CurrentEglContext();
+    if (context == nullptr) {
+        return;
+    }
+    static std::mutex limits_mutex;
+    static std::unordered_map<void*, float> limits_by_context;
+    float limit = -1.f;
+    {
+        const std::lock_guard lock(limits_mutex);
+        if (const auto it = limits_by_context.find(context); it != limits_by_context.end()) {
+            limit = it->second;
+        }
+    }
+    if (limit >= 0.f) {
+        if (limit >= 1.f) {
+            set(target, kMaxAnisotropy, std::min(static_cast<float>(wanted), limit));
+        }
+        return;
+    }
+
+    // Probe once per EGL context while shielding any pre-existing guest error
+    // in `pending`: some GLES 1.x wrappers (e.g. Adreno ES-CM 1.1) advertise
+    // GL_EXT_texture_filter_anisotropic yet raise GL_INVALID_ENUM on 0x84FE.
+    StashHostError(pending);
+    const int version = CurrentContextVersion();
+    static const auto err1 = Gl1<unsigned int (*)(void)>("glGetError");
+    static const auto err2 = Gl<unsigned int (*)(void)>("glGetError");
+    const auto take_error = GlForVersion(version, err1, err2);
+    limit = 0.f;
+    if (HasAnisotropyExtension(version)) {
+        static const auto get1 = Gl1<void (*)(unsigned int, float*)>("glGetFloatv");
+        static const auto get2 = Gl<void (*)(unsigned int, float*)>("glGetFloatv");
+        const auto get = GlForVersion(version, get1, get2);
+        if (get != nullptr) {
+            get(kMaxAnisotropyLimit, &limit);
+            if (take_error != nullptr && take_error() != 0) {
+                limit = 0.f;
+            }
+        }
+    }
+    bool accepted = false;
+    if (limit >= 1.f) {
+        set(target, kMaxAnisotropy, std::min(static_cast<float>(wanted), limit));
+        const unsigned set_err = take_error != nullptr ? take_error() : 0u;
+        if (set_err == 0u) {
+            accepted = true;
+        } else {
+            limit = 0.f;
+            ARMBAT_LOG_INFO(
+                "Tessella",
+                "anisotrópico (ctx=%p, gles=%d): driver rejeitou 0x84FE (err=0x%x), desativado",
+                context, version, set_err);
+        }
+    }
+    {
+        const std::lock_guard lock(limits_mutex);
+        limits_by_context[context] = limit;
+    }
+    if (accepted) {
+        ARMBAT_LOG_INFO("Tessella", "anisotrópico (ctx=%p, gles=%d): pedido %d, driver até %.0f",
+                        context, version, wanted, limit);
+    }
+}
+
+void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, int param) {
+    static const auto set1 = Gl1<AnisotropySetter>("glTexParameterf");
+    static const auto set2 = Gl<AnisotropySetter>("glTexParameterf");
+    ForceAnisotropy(pending, target, pname, param,
+                    GlForVersion(CurrentContextVersion(), set1, set2));
 }
 
 float FloatArg(HleCall& call, std::size_t index) {
@@ -2459,10 +2565,10 @@ void RegisterGles3Completion(HleRegistry& registry, const std::shared_ptr<GlesSt
     getter3("glGetIntegeri_v", sizeof(int));
     getter3("glGetInteger64i_v", sizeof(std::int64_t));
     getter3("glGetBooleani_v", sizeof(unsigned char));
-    const auto sampler_setter = [&registry](const char* name, bool floats) {
+    const auto sampler_setter = [&registry, state](const char* name, bool floats) {
         using Function = void (*)(unsigned int, unsigned int, const void*);
         const Function function = Gl<Function>(name);
-        registry.Add(name, [name, function, floats](HleCall& call) {
+        registry.Add(name, [name, function, floats, state](HleCall& call) {
             static const auto set = Gl<AnisotropySetter>("glSamplerParameterf");
             if (function == nullptr) {
                 return;
@@ -2482,7 +2588,7 @@ void RegisterGles3Completion(HleRegistry& registry, const std::shared_ptr<GlesSt
             } else {
                 std::memcpy(&first, values.bytes, sizeof(first));
             }
-            ForceAnisotropy(call.Arg(0), pname, first, set);
+            ForceAnisotropy(state->pending_error, call.Arg(0), pname, first, set);
         });
     };
     sampler_setter("glSamplerParameteriv", false);
@@ -2699,22 +2805,24 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     // values or return buffers need marshalling -- always win.
     RegisterGlesGeneratedFunctions(registry);
     // Tessella: the generated sampler setters, with the forced anisotropy.
-    registry.Add("glSamplerParameteri", [](HleCall& call) {
+    registry.Add("glSamplerParameteri", [state](HleCall& call) {
         static const auto function = Gl<void (*)(unsigned int, unsigned int, int)>("glSamplerParameteri");
         static const auto set = Gl<AnisotropySetter>("glSamplerParameterf");
         if (function == nullptr) {
             return;
         }
         function(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)));
-        ForceAnisotropy(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)), set);
+        ForceAnisotropy(state->pending_error, call.Arg(0), call.Arg(1),
+                        static_cast<int>(call.Arg(2)), set);
     });
-    registry.Add("glSamplerParameterf", [](HleCall& call) {
+    registry.Add("glSamplerParameterf", [state](HleCall& call) {
         static const auto function = Gl<AnisotropySetter>("glSamplerParameterf");
         if (function == nullptr) {
             return;
         }
         function(call.Arg(0), call.Arg(1), FloatArg(call, 2));
-        ForceAnisotropy(call.Arg(0), call.Arg(1), static_cast<int>(FloatArg(call, 2)), function);
+        ForceAnisotropy(state->pending_error, call.Arg(0), call.Arg(1),
+                        static_cast<int>(FloatArg(call, 2)), function);
     });
     RegisterGles3Completion(registry, state);
 
@@ -2961,7 +3069,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         function(call.Arg(0), out);
     });
     registry.Add("glGetFloatv", [state](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int, float*)>("glGetFloatv");
+        static const auto es1 = Gl1<void (*)(unsigned int, float*)>("glGetFloatv");
+        static const auto es2 = Gl<void (*)(unsigned int, float*)>("glGetFloatv");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -2976,8 +3086,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         function(call.Arg(0), out);
     });
     registry.Add("glGetBooleanv", [state](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(unsigned int, unsigned char*)>("glGetBooleanv");
+        static const auto es1 = Gl1<void (*)(unsigned int, unsigned char*)>("glGetBooleanv");
+        static const auto es2 = Gl<void (*)(unsigned int, unsigned char*)>("glGetBooleanv");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -3012,23 +3123,33 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     // ---- state -------------------------------------------------------------
 
     registry.Add("glEnable", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int)>("glEnable");
+        static const auto es1 = Gl1<void (*)(unsigned int)>("glEnable");
+        static const auto es2 = Gl<void (*)(unsigned int)>("glEnable");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glDisable", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int)>("glDisable");
+        static const auto es1 = Gl1<void (*)(unsigned int)>("glDisable");
+        static const auto es2 = Gl<void (*)(unsigned int)>("glDisable");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glIsEnabled", [](HleCall& call) {
-        static const auto function = Gl<unsigned char (*)(unsigned int)>("glIsEnabled");
+        static const auto es1 = Gl1<unsigned char (*)(unsigned int)>("glIsEnabled");
+        static const auto es2 = Gl<unsigned char (*)(unsigned int)>("glIsEnabled");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         call.Return(function != nullptr ? function(call.Arg(0)) : 0);
     });
     registry.Add("glClear", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int)>("glClear");
+        static const auto es1 = Gl1<void (*)(unsigned int)>("glClear");
+        static const auto es2 = Gl<void (*)(unsigned int)>("glClear");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glClearColor", [](HleCall& call) {
-        static const auto function = Gl<void (*)(float, float, float, float)>("glClearColor");
+        static const auto es1 = Gl1<void (*)(float, float, float, float)>("glClearColor");
+        static const auto es2 = Gl<void (*)(float, float, float, float)>("glClearColor");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(FloatArg(call, 0), FloatArg(call, 1), FloatArg(call, 2), FloatArg(call, 3));
         }
@@ -3043,28 +3164,41 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
     });
     registry.Add("glClearDepthf", [](HleCall& call) {
-        static const auto function = Gl<void (*)(float)>("glClearDepthf");
+        static const auto es1 = Gl1<void (*)(float)>("glClearDepthf");
+        static const auto es2 = Gl<void (*)(float)>("glClearDepthf");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(FloatArg(call, 0));
     });
     registry.Add("glClearStencil", [](HleCall& call) {
-        static const auto function = Gl<void (*)(int)>("glClearStencil");
+        static const auto es1 = Gl1<void (*)(int)>("glClearStencil");
+        static const auto es2 = Gl<void (*)(int)>("glClearStencil");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(static_cast<int>(call.Arg(0)));
     });
     registry.Add("glDepthFunc", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int)>("glDepthFunc");
+        static const auto es1 = Gl1<void (*)(unsigned int)>("glDepthFunc");
+        static const auto es2 = Gl<void (*)(unsigned int)>("glDepthFunc");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glDepthMask", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned char)>("glDepthMask");
+        static const auto es1 = Gl1<void (*)(unsigned char)>("glDepthMask");
+        static const auto es2 = Gl<void (*)(unsigned char)>("glDepthMask");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(static_cast<unsigned char>(call.Arg(0)));
     });
     registry.Add("glDepthRangef", [](HleCall& call) {
-        static const auto function = Gl<void (*)(float, float)>("glDepthRangef");
+        static const auto es1 = Gl1<void (*)(float, float)>("glDepthRangef");
+        static const auto es2 = Gl<void (*)(float, float)>("glDepthRangef");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(FloatArg(call, 0), FloatArg(call, 1));
     });
     registry.Add("glColorMask", [](HleCall& call) {
-        static const auto function =
+        static const auto es1 =
+            Gl1<void (*)(unsigned char, unsigned char, unsigned char, unsigned char)>("glColorMask");
+        static const auto es2 =
             Gl<void (*)(unsigned char, unsigned char, unsigned char, unsigned char)>("glColorMask");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(static_cast<unsigned char>(call.Arg(0)),
                      static_cast<unsigned char>(call.Arg(1)),
@@ -3073,21 +3207,27 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
     });
     registry.Add("glViewport", [](HleCall& call) {
-        static const auto function = Gl<void (*)(int, int, int, int)>("glViewport");
+        static const auto es1 = Gl1<void (*)(int, int, int, int)>("glViewport");
+        static const auto es2 = Gl<void (*)(int, int, int, int)>("glViewport");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(static_cast<int>(call.Arg(0)), static_cast<int>(call.Arg(1)),
                      static_cast<int>(call.Arg(2)), static_cast<int>(call.Arg(3)));
         }
     });
     registry.Add("glScissor", [](HleCall& call) {
-        static const auto function = Gl<void (*)(int, int, int, int)>("glScissor");
+        static const auto es1 = Gl1<void (*)(int, int, int, int)>("glScissor");
+        static const auto es2 = Gl<void (*)(int, int, int, int)>("glScissor");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(static_cast<int>(call.Arg(0)), static_cast<int>(call.Arg(1)),
                      static_cast<int>(call.Arg(2)), static_cast<int>(call.Arg(3)));
         }
     });
     registry.Add("glBlendFunc", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int, unsigned int)>("glBlendFunc");
+        static const auto es1 = Gl1<void (*)(unsigned int, unsigned int)>("glBlendFunc");
+        static const auto es2 = Gl<void (*)(unsigned int, unsigned int)>("glBlendFunc");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0), call.Arg(1));
     });
     registry.Add("glBlendFuncSeparate", [](HleCall& call) {
@@ -3114,11 +3254,15 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
     });
     registry.Add("glCullFace", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int)>("glCullFace");
+        static const auto es1 = Gl1<void (*)(unsigned int)>("glCullFace");
+        static const auto es2 = Gl<void (*)(unsigned int)>("glCullFace");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glFrontFace", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int)>("glFrontFace");
+        static const auto es1 = Gl1<void (*)(unsigned int)>("glFrontFace");
+        static const auto es2 = Gl<void (*)(unsigned int)>("glFrontFace");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glLogicOp", [](HleCall& call) {
@@ -3126,7 +3270,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glLineWidth", [](HleCall& call) {
-        static const auto function = Gl<void (*)(float)>("glLineWidth");
+        static const auto es1 = Gl1<void (*)(float)>("glLineWidth");
+        static const auto es2 = Gl<void (*)(float)>("glLineWidth");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(FloatArg(call, 0));
     });
     registry.Add("glLineWidthx", [](HleCall& call) {
@@ -3134,7 +3280,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (function != nullptr) function(static_cast<int>(call.Arg(0)));
     });
     registry.Add("glPolygonOffset", [](HleCall& call) {
-        static const auto function = Gl<void (*)(float, float)>("glPolygonOffset");
+        static const auto es1 = Gl1<void (*)(float, float)>("glPolygonOffset");
+        static const auto es2 = Gl<void (*)(float, float)>("glPolygonOffset");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(FloatArg(call, 0), FloatArg(call, 1));
     });
     registry.Add("glPolygonOffsetx", [](HleCall& call) {
@@ -3144,11 +3292,15 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
     });
     registry.Add("glHint", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int, unsigned int)>("glHint");
+        static const auto es1 = Gl1<void (*)(unsigned int, unsigned int)>("glHint");
+        static const auto es2 = Gl<void (*)(unsigned int, unsigned int)>("glHint");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0), call.Arg(1));
     });
     registry.Add("glPixelStorei", [state](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int, int)>("glPixelStorei");
+        static const auto es1 = Gl1<void (*)(unsigned int, int)>("glPixelStorei");
+        static const auto es2 = Gl<void (*)(unsigned int, int)>("glPixelStorei");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(call.Arg(0), static_cast<int>(call.Arg(1)));
         }
@@ -3217,8 +3369,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
     });
     registry.Add("glStencilFunc", [](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(unsigned int, int, unsigned int)>("glStencilFunc");
+        static const auto es1 = Gl1<void (*)(unsigned int, int, unsigned int)>("glStencilFunc");
+        static const auto es2 = Gl<void (*)(unsigned int, int, unsigned int)>("glStencilFunc");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(call.Arg(0), static_cast<int>(call.Arg(1)), call.Arg(2));
         }
@@ -3231,7 +3384,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
     });
     registry.Add("glStencilMask", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int)>("glStencilMask");
+        static const auto es1 = Gl1<void (*)(unsigned int)>("glStencilMask");
+        static const auto es2 = Gl<void (*)(unsigned int)>("glStencilMask");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glStencilMaskSeparate", [](HleCall& call) {
@@ -3240,8 +3395,11 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (function != nullptr) function(call.Arg(0), call.Arg(1));
     });
     registry.Add("glStencilOp", [](HleCall& call) {
-        static const auto function =
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, unsigned int, unsigned int)>("glStencilOp");
+        static const auto es2 =
             Gl<void (*)(unsigned int, unsigned int, unsigned int)>("glStencilOp");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0), call.Arg(1), call.Arg(2));
     });
     registry.Add("glStencilOpSeparate", [](HleCall& call) {
@@ -3254,7 +3412,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     });
 
     registry.Add("glGenBuffers", [](HleCall& call) {
-        static const auto function = Gl<void (*)(int, unsigned int*)>("glGenBuffers");
+        static const auto es1 = Gl1<void (*)(int, unsigned int*)>("glGenBuffers");
+        static const auto es2 = Gl<void (*)(int, unsigned int*)>("glGenBuffers");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -3270,7 +3430,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         function(count, static_cast<unsigned int*>(out.bytes));
     });
     registry.Add("glDeleteBuffers", [&registry, state](HleCall& call) {
-        static const auto function = Gl<void (*)(int, const unsigned int*)>("glDeleteBuffers");
+        static const auto es1 = Gl1<void (*)(int, const unsigned int*)>("glDeleteBuffers");
+        static const auto es2 = Gl<void (*)(int, const unsigned int*)>("glDeleteBuffers");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -3318,9 +3480,13 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
     });
     registry.Add("glBindBuffer", [state](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(unsigned int, unsigned int)>("glBindBuffer");
-        static const auto get_integer = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+        static const auto es1 = Gl1<void (*)(unsigned int, unsigned int)>("glBindBuffer");
+        static const auto es2 = Gl<void (*)(unsigned int, unsigned int)>("glBindBuffer");
+        static const auto get1 = Gl1<void (*)(unsigned int, int*)>("glGetIntegerv");
+        static const auto get2 = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+        const int version = CurrentContextVersion();
+        const auto function = GlForVersion(version, es1, es2);
+        const auto get_integer = GlForVersion(version, get1, get2);
         if (function == nullptr) {
             return;
         }
@@ -3356,8 +3522,11 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                  static_cast<std::int32_t>(call.Arg(4)));
     });
     registry.Add("glBufferData", [&registry, state](HleCall& call) {
-        static const auto function =
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, std::ptrdiff_t, const void*, unsigned int)>("glBufferData");
+        static const auto es2 =
             Gl<void (*)(unsigned int, std::ptrdiff_t, const void*, unsigned int)>("glBufferData");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -3385,9 +3554,11 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         UpdateIndexMax(state, call.Arg(0), 0, static_cast<std::size_t>(size), true, nullptr);
     });
     registry.Add("glBufferSubData", [&registry, state](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(unsigned int, std::ptrdiff_t, std::ptrdiff_t, const void*)>(
-                "glBufferSubData");
+        static const auto es1 = Gl1<void (*)(unsigned int, std::ptrdiff_t, std::ptrdiff_t,
+                                             const void*)>("glBufferSubData");
+        static const auto es2 = Gl<void (*)(unsigned int, std::ptrdiff_t, std::ptrdiff_t,
+                                            const void*)>("glBufferSubData");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -4481,8 +4652,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         call.CopyOut(cell, &value, sizeof(value));
     });
     registry.Add("glDrawArrays", [state](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(unsigned int, int, int)>("glDrawArrays");
+        static const auto es1 = Gl1<void (*)(unsigned int, int, int)>("glDrawArrays");
+        static const auto es2 = Gl<void (*)(unsigned int, int, int)>("glDrawArrays");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -4583,8 +4755,11 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         return true;
     };
     registry.Add("glDrawElements", [prepare_elements](HleCall& call) {
-        static const auto function =
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, int, unsigned int, const void*)>("glDrawElements");
+        static const auto es2 =
             Gl<void (*)(unsigned int, int, unsigned int, const void*)>("glDrawElements");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -5592,7 +5767,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     // ---- textures ----------------------------------------------------------
 
     registry.Add("glGenTextures", [](HleCall& call) {
-        static const auto function = Gl<void (*)(int, unsigned int*)>("glGenTextures");
+        static const auto es1 = Gl1<void (*)(int, unsigned int*)>("glGenTextures");
+        static const auto es2 = Gl<void (*)(int, unsigned int*)>("glGenTextures");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -5608,8 +5785,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         function(count, static_cast<unsigned int*>(out.bytes));
     });
     registry.Add("glDeleteTextures", [](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(int, const unsigned int*)>("glDeleteTextures");
+        static const auto es1 = Gl1<void (*)(int, const unsigned int*)>("glDeleteTextures");
+        static const auto es2 = Gl<void (*)(int, const unsigned int*)>("glDeleteTextures");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -5625,12 +5803,15 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         function(count, static_cast<const unsigned int*>(names.bytes));
     });
     registry.Add("glBindTexture", [](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(unsigned int, unsigned int)>("glBindTexture");
+        static const auto es1 = Gl1<void (*)(unsigned int, unsigned int)>("glBindTexture");
+        static const auto es2 = Gl<void (*)(unsigned int, unsigned int)>("glBindTexture");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0), call.Arg(1));
     });
     registry.Add("glActiveTexture", [](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int)>("glActiveTexture");
+        static const auto es1 = Gl1<void (*)(unsigned int)>("glActiveTexture");
+        static const auto es2 = Gl<void (*)(unsigned int)>("glActiveTexture");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glTexImage2D", [&registry, state](HleCall& call) {
@@ -6249,28 +6430,33 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                      static_cast<int>(call.Arg(7)));
         }
     });
-    registry.Add("glTexParameteri", [](HleCall& call) {
+    registry.Add("glTexParameteri", [state](HleCall& call) {
         static const auto es1 = Gl1<void (*)(unsigned int, unsigned int, int)>("glTexParameteri");
         static const auto es2 = Gl<void (*)(unsigned int, unsigned int, int)>("glTexParameteri");
         const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)));
-            ForceAnisotropy(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)));
+            ForceAnisotropy(state->pending_error, call.Arg(0), call.Arg(1),
+                            static_cast<int>(call.Arg(2)));
         }
     });
-    registry.Add("glTexParameterf", [](HleCall& call) {
+    registry.Add("glTexParameterf", [state](HleCall& call) {
         static const auto es1 =
             Gl1<void (*)(unsigned int, unsigned int, float)>("glTexParameterf");
         static const auto es2 = Gl<void (*)(unsigned int, unsigned int, float)>("glTexParameterf");
         const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(call.Arg(0), call.Arg(1), FloatArg(call, 2));
-            ForceAnisotropy(call.Arg(0), call.Arg(1), static_cast<int>(FloatArg(call, 2)));
+            ForceAnisotropy(state->pending_error, call.Arg(0), call.Arg(1),
+                            static_cast<int>(FloatArg(call, 2)));
         }
     });
-    registry.Add("glTexParameterfv", [](HleCall& call) {
-        static const auto function =
+    registry.Add("glTexParameterfv", [state](HleCall& call) {
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, unsigned int, const float*)>("glTexParameterfv");
+        static const auto es2 =
             Gl<void (*)(unsigned int, unsigned int, const float*)>("glTexParameterfv");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -6278,11 +6464,19 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (!CheckBuffer("glTexParameterfv", call.Arg(2), values, 4 * sizeof(float))) {
             return;
         }
-        function(call.Arg(0), call.Arg(1), static_cast<const float*>(values.bytes));
+        const auto* floats = static_cast<const float*>(values.bytes);
+        function(call.Arg(0), call.Arg(1), floats);
+        if (floats != nullptr && call.Arg(1) == 0x2801) {
+            ForceAnisotropy(state->pending_error, call.Arg(0), call.Arg(1),
+                            static_cast<int>(floats[0]));
+        }
     });
-    registry.Add("glTexParameteriv", [](HleCall& call) {
-        static const auto function =
+    registry.Add("glTexParameteriv", [state](HleCall& call) {
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, unsigned int, const int*)>("glTexParameteriv");
+        static const auto es2 =
             Gl<void (*)(unsigned int, unsigned int, const int*)>("glTexParameteriv");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -6290,7 +6484,11 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (!CheckBuffer("glTexParameteriv", call.Arg(2), values, 4 * sizeof(int))) {
             return;
         }
-        function(call.Arg(0), call.Arg(1), static_cast<const int*>(values.bytes));
+        const auto* ints = static_cast<const int*>(values.bytes);
+        function(call.Arg(0), call.Arg(1), ints);
+        if (ints != nullptr && call.Arg(1) == 0x2801) {
+            ForceAnisotropy(state->pending_error, call.Arg(0), call.Arg(1), ints[0]);
+        }
     });
     // The fixed-point twin of glTexParameterf. It is not a formatting variant:
     // the driver keeps the filter and wrap modes as real texture state, and a

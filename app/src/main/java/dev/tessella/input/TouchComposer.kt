@@ -52,22 +52,23 @@ class PointerAllocator(private val first: Int, private val last: Int) {
  * saem são POINTER_UP e o último é UP. O downTime vale do primeiro DOWN até o
  * UP final.
  *
- * Ids: reais em 0..9 (remapeados a partir dos ids do host), sintéticos a partir
- * de [SYNTHETIC_BASE] até 31 (o limite do MotionEvent). Movimentos se acumulam
- * até [flush], que emite um só MOVE.
+ * Ids: reais e sintéticos compartilham o menor intervalo livre em 0..31 para não
+ * estourar o limite de índice de ponteiros em jogos legados (Android 2.x) que
+ * assumem IDs baixos e compactos. Movimentos se acumulam até [flush], que emite
+ * um só MOVE.
  */
 class TouchComposer(
     private val clock: () -> Long,
     private val sink: (SyntheticTouch) -> Unit,
 ) {
     private val pointers = java.util.TreeMap<Int, PointerSample>()
-    private val synthetic = PointerAllocator(SYNTHETIC_BASE, MAX_POINTER_ID)
-    private val real = PointerAllocator(0, SYNTHETIC_BASE - 1)
+    private val allocator = PointerAllocator(0, MAX_POINTER_ID)
+    private val syntheticIds = HashSet<Int>()
     private val realIds = HashMap<Int, Int>()
     private var downTime = 0L
     private var dirty = false
 
-    val syntheticCount: Int get() = synthetic.count
+    val syntheticCount: Int get() = syntheticIds.size
     val realCount: Int get() = realIds.size
     val activeCount: Int get() = pointers.size
 
@@ -77,26 +78,27 @@ class TouchComposer(
 
     /** Pousa um dedo sintético; null se não há id livre. */
     fun syntheticDown(x: Float, y: Float): Int? {
-        val id = synthetic.acquire() ?: return null
+        val id = allocator.acquire() ?: return null
+        syntheticIds += id
         add(id, x, y)
         return id
     }
 
     fun syntheticMove(id: Int, x: Float, y: Float) {
-        if (!synthetic.inUse(id)) return
+        if (id !in syntheticIds) return
         move(id, x, y)
     }
 
     fun syntheticUp(id: Int) {
-        if (!synthetic.inUse(id)) return
+        if (!syntheticIds.remove(id)) return
         remove(id)
-        synthetic.release(id)
+        allocator.release(id)
     }
 
     /** Levanta todos os dedos sintéticos (abrir o editor, trocar de perfil). */
     fun cancelSynthetic() {
         flush()
-        for (id in pointers.keys.filter { synthetic.inUse(it) }) syntheticUp(id)
+        for (id in syntheticIds.toList()) syntheticUp(id)
     }
 
     // --- reais (ids do host) ---
@@ -107,7 +109,7 @@ class TouchComposer(
             flush()
             return
         }
-        val id = real.acquire() ?: return
+        val id = allocator.acquire() ?: return
         realIds[hostId] = id
         add(id, x, y)
     }
@@ -120,7 +122,7 @@ class TouchComposer(
     fun realUp(hostId: Int) {
         val id = realIds.remove(hostId) ?: return
         remove(id)
-        real.release(id)
+        allocator.release(id)
     }
 
     /**
@@ -129,11 +131,11 @@ class TouchComposer(
      */
     fun realCancel() {
         if (realIds.isEmpty()) return
-        if (synthetic.count == 0) {
+        if (syntheticIds.isEmpty()) {
             emit(TouchAction.CANCEL, 0)
             pointers.clear()
             realIds.clear()
-            real.clear()
+            allocator.clear()
             dirty = false
         } else {
             flush()
@@ -174,7 +176,6 @@ class TouchComposer(
     }
 
     companion object {
-        const val SYNTHETIC_BASE = 10
         const val MAX_POINTER_ID = 31
     }
 }

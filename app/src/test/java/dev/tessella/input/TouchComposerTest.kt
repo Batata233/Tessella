@@ -39,8 +39,8 @@ class TouchComposerTest {
             listOf(TouchAction.DOWN, TouchAction.POINTER_DOWN, TouchAction.MOVE, TouchAction.POINTER_UP, TouchAction.UP),
             actions(),
         )
-        assertEquals(TouchComposer.SYNTHETIC_BASE, a)
-        assertEquals(TouchComposer.SYNTHETIC_BASE + 1, b)
+        assertEquals(0, a)
+        assertEquals(1, b)
         // POINTER_DOWN aponta o dedo novo pelo índice.
         assertEquals(1, events[1].actionIndex)
         assertEquals(b, events[1].actionPointerId)
@@ -94,12 +94,24 @@ class TouchComposerTest {
         )
         assertEquals(0, events[0].actionPointerId)
         assertEquals(s, events[1].actionPointerId)
-        // Ids reais ficam abaixo da base sintética e os dedos vêm ordenados por id.
+        // IDs reais e sintéticos ocupam os menores inteiros compactos, ordenados por id.
         assertEquals(listOf(0, s), events[2].pointers.map { it.id })
         assertEquals(0, events[4].actionPointerId)
         assertEquals(0, events[4].actionIndex)
         // O gesto nunca terminou, então o downTime é o do primeiro DOWN.
         assertEquals(100L, events[6].downTime)
+    }
+
+    @Test
+    fun realAndSyntheticReuseLowestCompactIdsInAndroid2xRange() {
+        val s0 = composer.syntheticDown(10f, 10f)!!
+        composer.realDown(100, 20f, 20f)
+        val s1 = composer.syntheticDown(30f, 30f)!!
+        composer.syntheticUp(s0)
+        composer.realDown(200, 40f, 40f)
+        assertEquals(0, s0)
+        assertEquals(2, s1)
+        assertEquals(listOf(0, 1, 2), composer.let { listOf(it.position(0)?.id, it.position(1)?.id, it.position(2)?.id) })
     }
 
     @Test
@@ -124,7 +136,7 @@ class TouchComposerTest {
 
     @Test
     fun exhaustedSyntheticIdsReturnNull() {
-        val max = TouchComposer.MAX_POINTER_ID - TouchComposer.SYNTHETIC_BASE + 1
+        val max = TouchComposer.MAX_POINTER_ID + 1
         repeat(max) { composer.syntheticDown(it.toFloat(), 0f)!! }
         assertNull(composer.syntheticDown(0f, 0f))
         assertEquals(TouchComposer.MAX_POINTER_ID, events.last().actionPointerId)

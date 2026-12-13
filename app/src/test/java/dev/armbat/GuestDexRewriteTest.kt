@@ -603,6 +603,73 @@ class GuestDexRewriteTest {
         assertFalse(GuestDexScan.containsAny(unrelatedDex, prefixes(offline = true)))
     }
 
+    @Test
+    fun motionEventMethodsAreRewrittenAndIncludedInScanPrefixes() {
+        val targetX = ImmutableMethodReference("Landroid/view/MotionEvent;", "getX", listOf("I"), "F")
+        val targetY = ImmutableMethodReference("Landroid/view/MotionEvent;", "getY", listOf("I"), "F")
+        val targetId = ImmutableMethodReference("Landroid/view/MotionEvent;", "getPointerId", listOf("I"), "I")
+        val dex = writeDex(
+            "motion_event.dex",
+            listOf(
+                ImmutableClassDef(
+                    "Lcom/example/TouchCaller;",
+                    PUBLIC,
+                    "Ljava/lang/Object;",
+                    null,
+                    null,
+                    null,
+                    null,
+                    listOf(
+                        method(
+                            definingClass = "Lcom/example/TouchCaller;",
+                            name = "readPointers",
+                            params = emptyList(),
+                            returnType = "V",
+                            registerCount = 4,
+                            instructions = listOf(
+                                ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 0, 1, 0, 0, 0, targetX),
+                                ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 0, 1, 0, 0, 0, targetY),
+                                ImmutableInstruction35c(Opcode.INVOKE_VIRTUAL, 2, 0, 1, 0, 0, 0, targetId),
+                                ImmutableInstruction10x(Opcode.RETURN_VOID),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val scan = GuestDex.scanPrefixes(
+            "com.example.game",
+            temp.newFolder("scan-data"),
+            temp.newFolder("scan-obb"),
+            "/tmp/cpuinfo",
+            offlineLicense = false,
+            externalRoot = temp.newFolder("scan-ext").absolutePath,
+        )
+        assertTrue(GuestDexScan.containsAny(dex, scan))
+        rewriteDex(dex, offlineLicense = false, dataExists = true)
+        val rewritten = DexFileFactory.loadDexFile(dex, Opcodes.getDefault())
+        val calls = instructionsOf(rewritten, "Lcom/example/TouchCaller;", "readPointers")
+            .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+        assertEquals(3, calls.size)
+        assertTrue(calls.all { it.definingClass == "Ldev/armbat/GuestMotionEvent;" })
+        assertEquals(listOf("getX", "getY", "getPointerId"), calls.map { it.name })
+        assertEquals(listOf("Landroid/view/MotionEvent;", "I"), calls[0].parameterTypes)
+        assertEquals("F", calls[0].returnType)
+        assertEquals("F", calls[1].returnType)
+        assertEquals("I", calls[2].returnType)
+    }
+
+    @Test
+    fun resolvePointerIndexMapsIdsAndClampsLegacyIndices() {
+        assertEquals(-1, GuestMotionEvent.resolvePointerIndex(0, 0) { -1 })
+        assertEquals(1, GuestMotionEvent.resolvePointerIndex(2, 1) { -1 })
+        // Stale caller passes pointer ID 5 when active pointerCount=2 and ID 5 is at index 1.
+        assertEquals(1, GuestMotionEvent.resolvePointerIndex(2, 5) { id -> if (id == 5) 1 else -1 })
+        // Unknown out-of-range index clamps into [0, count - 1].
+        assertEquals(1, GuestMotionEvent.resolvePointerIndex(2, 10) { -1 })
+        assertEquals(0, GuestMotionEvent.resolvePointerIndex(2, -3) { -1 })
+    }
+
     private fun rewriteDex(file: File, offlineLicense: Boolean, dataExists: Boolean) {
         val data = if (dataExists) temp.newFolder("data-${file.name}") else File(temp.root, "missing-${file.name}")
         val obb = File(temp.root, "obb-${file.name}")

@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 51
+    private const val CACHE_VERSION = 52
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -208,6 +208,8 @@ object GuestDex {
     private const val BYTE_BUFFER_CLASS = "Ljava/nio/ByteBuffer;"
     private const val GL_SURFACE_VIEW_CLASS = "Landroid/opengl/GLSurfaceView;"
     private const val GUEST_PRESENT = "Ldev/armbat/GuestPresent;"
+    private const val MOTION_EVENT_CLASS = "Landroid/view/MotionEvent;"
+    private const val GUEST_MOTION_EVENT = "Ldev/armbat/GuestMotionEvent;"
 
     /** The interfaces that declare the Java `eglSwapBuffers`. */
     private val EGL_SWAP_CLASSES = setOf(EGL10_CLASS, EGL11_CLASS)
@@ -452,6 +454,7 @@ object GuestDex {
             GL_SURFACE_VIEW_CLASS,
             ACTION_BAR_CLASS,
             SPLASH_SCREEN_CLASS,
+            MOTION_EVENT_CLASS,
             BUILD_CLASS,
             PROCESS_CLASS,
             SO_LOADER_CLASS,
@@ -602,6 +605,7 @@ object GuestDex {
                             }
                         }
                         presentation(instruction)?.let { return it }
+                        motionEvent(instruction)?.let { return it }
                         connectivityQuery(instruction)?.let { return it }
                         tlsProtocols(instruction)?.let { return it }
                         displayRotation(instruction)?.let { return it }
@@ -1190,6 +1194,37 @@ object GuestDex {
                 )
             else -> null
         }
+    }
+
+    /**
+     * Guards `MotionEvent.getX(I)`, `getY(I)`, and `getPointerId(I)` against
+     * legacy Android 2.x callers that pass a pointer ID or stale index.
+     */
+    private fun motionEvent(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass != MOTION_EVENT_CLASS ||
+            instruction.opcode == Opcode.INVOKE_SUPER ||
+            instruction.opcode == Opcode.INVOKE_SUPER_RANGE ||
+            reference.parameterTypes != listOf("I")
+        ) {
+            return null
+        }
+        val matches = when (reference.name) {
+            "getX", "getY" -> reference.returnType == "F"
+            "getPointerId" -> reference.returnType == "I"
+            else -> false
+        }
+        if (!matches) return null
+        return asStatic(
+            instruction,
+            ImmutableMethodReference(
+                GUEST_MOTION_EVENT,
+                reference.name,
+                listOf(MOTION_EVENT_CLASS, "I"),
+                reference.returnType,
+            ),
+        )
     }
 
     /**
