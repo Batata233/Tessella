@@ -115,6 +115,51 @@ void TestMinimalGateWithoutGotPrologueFallsBack(armbat::GuestArena& arena) {
           "+0x58 uses single-word branch to epilogue");
 }
 
+void TestPreNoppedGateWithPushR4R5R6Lr(armbat::GuestArena& arena) {
+    printf("Test 3: pre-NOP'd nativeStart gate (push {r4,r5,r6,lr}) restores str and seeds GOT\n");
+    constexpr std::uint32_t kGate = 0x00102000u;
+    constexpr std::uint32_t kEntry = 0x00102100u;
+    constexpr std::uint32_t kEpilogue = kGate + 0x98u;
+    constexpr std::uint32_t kLitPoolSlot = kGate + 0xbcu;  // 0x14 + 8 + 0xa0
+
+    for (std::uint32_t a = kGate; a < kGate + 0xd0u; a += 4) {
+        WriteWord(arena, a, 0xe1a00000u);
+    }
+
+    // Matches libCopStory.so (9mm HD) gate layout.
+    WriteWord(arena, kGate + 0x04u, 0xe92d4070u);  // push {r4, r5, r6, lr}
+    WriteWord(arena, kGate + 0x14u, 0xe59f30a0u);  // ldr r3, [pc, #0xa0] -> kLitPoolSlot
+    WriteWord(arena, kGate + 0x18u, 0xe08f4004u);  // add r4, pc, r4
+    WriteWord(arena, kGate + 0x1cu, 0xe7943003u);  // ldr r3, [r4, r3]
+    WriteWord(arena, kGate + 0x20u, 0xe5935000u);  // ldr r5, [r3]
+    WriteWord(arena, kGate + 0x24u, 0xe3550000u);  // cmp r5, #0
+    WriteWord(arena, kGate + 0x28u, 0xe320f000u);  // pre-NOP
+    WriteWord(arena, kGate + 0x2cu, 0xe320f000u);  // pre-NOP (skipped setting r0=1)
+    WriteWord(arena, kGate + 0x30u, 0xe1a00100u);  // lsl r0, r0, #2
+    WriteWord(arena, kGate + 0x34u, 0xebfffa00u);  // bl malloc
+    WriteWord(arena, kGate + 0x38u, 0xe3a02001u);  // mov r2, #1
+    WriteWord(arena, kGate + 0x3cu, 0xe320f000u);  // pre-NOP (skipped str r2, [r0])
+    WriteWord(arena, kGate + 0x58u, 0xeb00001fu);  // bl drmDebugLog
+    WriteWord(arena, kEpilogue, 0xe8bd4070u);      // pop {r4, r5, r6, lr}
+    WriteWord(arena, kLitPoolSlot, 0x000024a0u);
+    WriteWord(arena, kEntry, EncodeBranch(kEntry, kGate, false));
+
+    const bool patched = armbat::PatchNativeStartGateAt(
+        kEntry, "Java_com_gameloft_android_ANMP_Gloft9MHM_installer_GameInstaller_nativeStart",
+        "libCopStory.so", arena, nullptr);
+    Check(patched, "patches pre-NOP'd libCopStory.so gate");
+    Check(ReadWord(arena, kGate + 0x28u) == 0xe1a00000u, "+0x28 set to nop");
+    Check(ReadWord(arena, kGate + 0x2cu) == 0xe3a00001u, "+0x2c restored to mov r0, #1");
+    Check(ReadWord(arena, kGate + 0x3cu) == 0xe5802000u, "+0x3c restored to str r2, [r0]");
+    // +0x58 ldr r2, [pc, #0x5c] -> pc(0x60) + 0x5c = 0xbc == kLitPoolSlot.
+    Check(ReadWord(arena, kGate + 0x58u) == 0xe59f205cu,
+          "+0x58 loads LicenseCheck GOT offset from literal pool slot");
+    Check(ReadWord(arena, kGate + 0x5cu) == 0xe7942002u, "+0x5c resolves GOT slot [r4, r2]");
+    Check(ReadWord(arena, kGate + 0x60u) == 0xe5823000u, "+0x60 stores allocated r3 into slot");
+    Check(ReadWord(arena, kGate + 0x64u) == EncodeBranch(kGate + 0x64u, kEpilogue, false),
+          "+0x64 branches cleanly to pop {r4, r5, r6, lr} epilogue");
+}
+
 }  // namespace
 
 int main() {
@@ -127,6 +172,7 @@ int main() {
 
     TestStandardGateWithLicenseCheckSeed(arena);
     TestMinimalGateWithoutGotPrologueFallsBack(arena);
+    TestPreNoppedGateWithPushR4R5R6Lr(arena);
 
     printf("native_start_gate_test: %d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;

@@ -150,6 +150,8 @@ object GuestLicense {
         drmStubbedLogged = false
         drmBillingLogged = false
         drmStartFired = false
+        nativeStartRan = false
+        nativeStartPatchedProbe = DEFAULT_NATIVE_START_PATCHED_PROBE
         installerBypassFired = false
         updateCheckSkipped = false
         lastLicenseCallback = null
@@ -345,6 +347,44 @@ object GuestLicense {
     @Volatile
     private var drmStartFired = false
 
+    @Volatile
+    private var nativeStartRan = false
+
+    private val DEFAULT_NATIVE_START_PATCHED_PROBE: () -> Boolean = {
+        runCatching { GuestNatives.licenseNativeStartPatched() }.getOrDefault(false)
+    }
+
+    @Volatile
+    internal var nativeStartPatchedProbe: () -> Boolean = DEFAULT_NATIVE_START_PATCHED_PROBE
+
+    /**
+     * Runs the guest installer's native start gate when the loader patched it
+     * in place, so its license-state allocation executes once before the game
+     * activity starts.
+     */
+    private fun runPatchedNativeStart(type: Class<*>) {
+        if (nativeStartRan || !nativeStartPatchedProbe()) {
+            return
+        }
+        val method = runCatching {
+            type.getDeclaredMethod("nativeStart").apply { isAccessible = true }
+        }.getOrNull() ?: return
+        nativeStartRan = true
+        runCatching {
+            method.invoke(null)
+            ArmbatLog.i(
+                "Armbat",
+                "offlineLicenseCompat: patched nativeStart ran the allocation",
+            )
+        }.onFailure {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: patched nativeStart call failed",
+                it,
+            )
+        }
+    }
+
     /**
      * The offline answer to the installer's native start gate (N.O.V.A. 3).
      *
@@ -384,25 +424,7 @@ object GuestLicense {
         // below -- the native's own Java callback is skipped by the patch.
         // Without the patch the native would exit the process on the absent
         // server state, so the reflection call stays behind the query.
-        val nativeStartPatched = runCatching {
-            GuestNatives.licenseNativeStartPatched()
-        }.getOrDefault(false)
-        if (nativeStartPatched) {
-            runCatching {
-                type.getDeclaredMethod("nativeStart").apply { isAccessible = true }
-                    .invoke(null)
-                ArmbatLog.i(
-                    "Armbat",
-                    "offlineLicenseCompat: patched nativeStart ran the allocation",
-                )
-            }.onFailure {
-                ArmbatLog.w(
-                    "Armbat",
-                    "offlineLicenseCompat: patched nativeStart call failed",
-                    it,
-                )
-            }
-        }
+        runPatchedNativeStart(type)
         runCatching {
             type.getDeclaredField("sbStarted").apply { isAccessible = true }
                 .setBoolean(null, true)
@@ -580,6 +602,7 @@ object GuestLicense {
                 it,
             )
         }
+        runPatchedNativeStart(type)
         runCatching {
             type.getDeclaredMethod("startGame").apply { isAccessible = true }.invoke(installer)
             ArmbatLog.i(
@@ -638,20 +661,40 @@ object GuestLicense {
                 "offlineLicenseCompat: update check skipped, field $name=$value",
             )
         }
+        for (stepName in listOf("U", "X")) {
+            runCatching {
+                val step = type.getDeclaredField(stepName)
+                if (step.type == Integer.TYPE) {
+                    step.isAccessible = true
+                    val receiver =
+                        if (java.lang.reflect.Modifier.isStatic(step.modifiers)) null else installer
+                    step.setInt(receiver, 0)
+                }
+            }
+        }
         runCatching {
-            val step = type.getDeclaredField("U")
-            step.isAccessible = true
-            step.setInt(installer, 0)
             val online = type.getDeclaredField("o")
             online.isAccessible = true
-            online.setBoolean(installer, true)
-            val focus = type.getDeclaredField("u")
-            focus.isAccessible = true
-            focus.setBoolean(installer, false)
+            val receiver =
+                if (java.lang.reflect.Modifier.isStatic(online.modifiers)) null else installer
+            online.setBoolean(receiver, true)
         }.onFailure {
             ArmbatLog.w(
                 "Armbat",
-                "offlineLicenseCompat: update check bypass launch guards missing",
+                "offlineLicenseCompat: update check bypass guard o missing",
+                it,
+            )
+        }
+        runCatching {
+            val focus = type.getDeclaredField("u")
+            focus.isAccessible = true
+            val receiver =
+                if (java.lang.reflect.Modifier.isStatic(focus.modifiers)) null else installer
+            focus.setBoolean(receiver, false)
+        }.onFailure {
+            ArmbatLog.w(
+                "Armbat",
+                "offlineLicenseCompat: update check bypass guard u missing",
                 it,
             )
         }
@@ -692,7 +735,9 @@ object GuestLicense {
                     runCatching {
                         val focus = type.getDeclaredField("u")
                         focus.isAccessible = true
-                        focus.setBoolean(current, false)
+                        val receiver =
+                            if (java.lang.reflect.Modifier.isStatic(focus.modifiers)) null else current
+                        focus.setBoolean(receiver, false)
                     }
                 }, 500L * (tick + 1))
             }
@@ -704,14 +749,16 @@ object GuestLicense {
                     return@postDelayed
                 }
                 val parts = mutableListOf<String>()
-                for (name in listOf("l", "i", "U", "o", "u", "W", "be", "n")) {
+                for (name in listOf("l", "i", "U", "X", "o", "u", "W", "be", "n")) {
                     val value = runCatching {
                         val field = type.getDeclaredField(name)
                         field.isAccessible = true
+                        val receiver =
+                            if (java.lang.reflect.Modifier.isStatic(field.modifiers)) null else current
                         if (field.type == Integer.TYPE) {
-                            field.getInt(current).toString()
+                            field.getInt(receiver).toString()
                         } else {
-                            field.get(current)?.toString()
+                            field.get(receiver)?.toString()
                         }
                     }.getOrNull()
                     parts.add("$name=$value")
@@ -751,12 +798,40 @@ object GuestLicense {
      * logged on every suppression: which window the server would have shown
      * is then readable from the log alone.
      */
+    /**
+     * Promotes an installer that landed in a terminal download/error prompt
+     * state (such as MC2's `l = 9` after its suppressed dialog) directly to
+     * [LAUNCH_SCREEN].
+     */
+    internal fun promoteStalledPromptToLaunch(installer: Any?) {
+        if (installer == null || updateCheckSkipped) {
+            return
+        }
+        val screenState = runCatching {
+            installer.javaClass.getDeclaredField("l").apply { isAccessible = true }.getInt(installer)
+        }.getOrNull() ?: return
+        if (screenState in STALLED_PROMPT_STATES || screenState in 23..30) {
+            skipUpdateCheck(installer)
+        }
+    }
+
+    private val STALLED_PROMPT_STATES = setOf(9, 10, 11, 19, 20)
+
     @JvmStatic
     fun skipInstallerDialog(installer: Any?, screen: Int) {
         ArmbatLog.i(
             "Armbat",
             "offlineLicenseCompat: installer dialog suppressed (id=$screen)",
         )
+        if (installer != null && !updateCheckSkipped) {
+            val ref = java.lang.ref.WeakReference(installer)
+            runCatching {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    { promoteStalledPromptToLaunch(ref.get()) },
+                    400L,
+                )
+            }
+        }
     }
 
     /** The installer behind a screen: the receiver itself or one of its fields. */

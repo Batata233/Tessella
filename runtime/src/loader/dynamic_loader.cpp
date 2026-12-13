@@ -115,27 +115,41 @@ bool WriteWord(GuestArena& arena, std::uint32_t address, std::uint32_t word) {
 //   +0x3c  str r2, [r0]      e5802000
 // and the `bl` into the debug log that opens the Java callback block:
 //   +0x58  bl <log>          0b......
-bool MatchNativeStartGate(const GuestArena& arena, std::uint32_t gate) {
-    return ReadWord(arena, gate + 0x24) == 0xe3500000u &&
-           ReadWord(arena, gate + 0x28) == 0x0a00001cu &&
-           ReadWord(arena, gate + 0x2c) == 0xe5900000u &&
-           ReadWord(arena, gate + 0x38) == 0xe3a02001u &&
-           ReadWord(arena, gate + 0x3c) == 0xe5802000u &&
-           (ReadWord(arena, gate + 0x58) & 0x0f000000u) == 0x0b000000u;
+bool IsArmNop(std::uint32_t word) {
+    return word == 0xe1a00000u || word == 0xe320f000u;
 }
 
-// The `pop {r4, lr}` that ends the gate function after the callback block:
-// the patched call jumps there instead of running the callback, whose JNI
-// handles the offline server never filled.
+bool MatchNativeStartGate(const GuestArena& arena, std::uint32_t gate) {
+    const std::uint32_t w24 = ReadWord(arena, gate + 0x24);
+    const std::uint32_t w28 = ReadWord(arena, gate + 0x28);
+    const std::uint32_t w2c = ReadWord(arena, gate + 0x2c);
+    const std::uint32_t w38 = ReadWord(arena, gate + 0x38);
+    const std::uint32_t w3c = ReadWord(arena, gate + 0x3c);
+    const std::uint32_t w58 = ReadWord(arena, gate + 0x58);
+    return (w24 == 0xe3500000u || w24 == 0xe3550000u) &&
+           (w28 == 0x0a00001cu || IsArmNop(w28)) &&
+           (w2c == 0xe5900000u || IsArmNop(w2c)) &&
+           w38 == 0xe3a02001u &&
+           (w3c == 0xe5802000u || IsArmNop(w3c)) &&
+           (w58 & 0x0f000000u) == 0x0b000000u;
+}
+
+// The `pop` matching the gate's `push` at +0x04 (`{r4, lr}` on standard
+// Gameloft builds, `{r4, r5, r6, lr}` on pre-NOP'd variants like libCopStory.so).
 std::uint32_t FindNativeStartEpilogue(const GuestArena& arena, std::uint32_t gate,
                                       std::uint32_t end) {
+    const std::uint32_t prologue = ReadWord(arena, gate + 0x04);
+    const std::uint32_t expected_pop =
+        (prologue & 0xffff0000u) == 0xe92d0000u
+            ? (0xe8bd0000u | (prologue & 0x0000ffffu))
+            : 0xe8bd4010u;
     for (std::uint32_t offset = 0x5c; gate + offset + 4 <= end; offset += 4) {
         // The scan window may run past the mapped image on a short library:
         // never read a word the arena does not own.
         if (!arena.IsMapped(gate + offset, 4)) {
             break;
         }
-        if (ReadWord(arena, gate + offset) == 0xe8bd4010u) {
+        if (ReadWord(arena, gate + offset) == expected_pop) {
             return gate + offset;
         }
     }
@@ -224,6 +238,9 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
     // GL init checks (BackStab HD / Spider-Man HD) see non-null LicenseCheck.
     bool ok = WriteWord(arena, gate + 0x28, 0xe1a00000u) &&
               WriteWord(arena, gate + 0x2c, 0xe3a00001u);
+    if (ok && IsArmNop(ReadWord(arena, gate + 0x3c))) {
+        ok = WriteWord(arena, gate + 0x3c, 0xe5802000u);
+    }
     if (ok && has_license_slot) {
         const std::uint32_t imm12 = (load_got & 0xfffu) - 0x44u;
         ok = WriteWord(arena, gate + 0x58, 0xe59f2000u | imm12) &&

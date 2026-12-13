@@ -19,6 +19,7 @@ import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstructio
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -336,7 +337,62 @@ class GuestDexRewriteTest {
             ),
         )
 
-        val dexFile = writeDex("methods.dex", listOf(anmpScreen, avhpInstaller))
+        val bbhpInstaller = ImmutableClassDef(
+            "Lcom/gameloft/android/GAND/GloftBPHP/ML/installer/GameInstaller;",
+            PUBLIC,
+            "Landroid/app/Activity;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/GAND/GloftBPHP/ML/installer/GameInstaller;",
+                    name = "k",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 4,
+                    instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                ),
+                method(
+                    definingClass = "Lcom/gameloft/android/GAND/GloftBPHP/ML/installer/GameInstaller;",
+                    name = "b",
+                    params = listOf("I"),
+                    returnType = "V",
+                    registerCount = 4,
+                    instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                ),
+            ),
+        )
+        val nonGandInstaller = ImmutableClassDef(
+            "Lcom/gameloft/android/ANMP/Gloft9M/installer/GameInstaller;",
+            PUBLIC,
+            "Landroid/app/Activity;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/gameloft/android/ANMP/Gloft9M/installer/GameInstaller;",
+                    name = "k",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 2,
+                    instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                ),
+                method(
+                    definingClass = "Lcom/gameloft/android/ANMP/Gloft9M/installer/GameInstaller;",
+                    name = "b",
+                    params = listOf("I"),
+                    returnType = "V",
+                    registerCount = 2,
+                    instructions = listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+                ),
+            ),
+        )
+
+        val dexFile = writeDex("methods.dex", listOf(anmpScreen, avhpInstaller, bbhpInstaller, nonGandInstaller))
         rewriteDex(dexFile, offlineLicense = true, dataExists = false)
         val loaded = DexFileFactory.loadDexFile(dexFile, Opcodes.getDefault())
 
@@ -361,6 +417,16 @@ class GuestDexRewriteTest {
         assertEquals(2, bInvoke.registerCount)
         assertEquals("skipInstallerDialog", (bInvoke.reference as MethodReference).name)
         assertEquals(listOf("Ljava/lang/Object;", "I"), (bInvoke.reference as MethodReference).parameterTypes.map { it.toString() })
+
+        val bbhpKInsns = instructionsOf(loaded, "Lcom/gameloft/android/GAND/GloftBPHP/ML/installer/GameInstaller;", "k")
+        assertEquals("skipUpdateCheck", ((bbhpKInsns[0] as Instruction3rc).reference as MethodReference).name)
+        val bbhpBInsns = instructionsOf(loaded, "Lcom/gameloft/android/GAND/GloftBPHP/ML/installer/GameInstaller;", "b")
+        assertEquals("skipInstallerDialog", ((bbhpBInsns[0] as Instruction3rc).reference as MethodReference).name)
+
+        val nonGandKInsns = instructionsOf(loaded, "Lcom/gameloft/android/ANMP/Gloft9M/installer/GameInstaller;", "k")
+        assertEquals(listOf(Opcode.RETURN_VOID), nonGandKInsns.map { it.opcode })
+        val nonGandBInsns = instructionsOf(loaded, "Lcom/gameloft/android/ANMP/Gloft9M/installer/GameInstaller;", "b")
+        assertEquals(listOf(Opcode.RETURN_VOID), nonGandBInsns.map { it.opcode })
     }
 
     @Test
@@ -541,6 +607,23 @@ class GuestDexRewriteTest {
             ),
         )
         assertTrue(GuestDexScan.containsAny(avhpDex, prefixes(offline = true)))
+
+        val bphpDex = writeDex(
+            "m2_bphp.dex",
+            listOf(
+                ImmutableClassDef(
+                    "Lcom/gameloft/android/GAND/GloftBPHP/ML/installer/GameInstaller;",
+                    PUBLIC,
+                    "Landroid/app/Activity;",
+                    null,
+                    null,
+                    null,
+                    null,
+                    emptyList(),
+                ),
+            ),
+        )
+        assertTrue(GuestDexScan.containsAny(bphpDex, prefixes(offline = true)))
 
         val anmpScreenDex = writeDex(
             "m3.dex",
@@ -764,6 +847,89 @@ class GuestDexRewriteTest {
         } finally {
             GuestPresent.msaaSamples = oldMsaa
         }
+    }
+
+    @Test
+    fun contentQueriesAreRewrittenGenericallyAndWildcardProjectionIsSanitized() {
+        val queryParams = listOf(
+            "Landroid/net/Uri;",
+            "[Ljava/lang/String;",
+            "Ljava/lang/String;",
+            "[Ljava/lang/String;",
+            "Ljava/lang/String;",
+        )
+        val managedRef = ImmutableMethodReference(
+            "Lcom/gameloft/android/GAND/GloftBPHP/ML/Game;",
+            "managedQuery",
+            queryParams,
+            "Landroid/database/Cursor;",
+        )
+        val resolverRef = ImmutableMethodReference(
+            "Landroid/content/ContentResolver;",
+            "query",
+            queryParams,
+            "Landroid/database/Cursor;",
+        )
+        val callerClass = ImmutableClassDef(
+            "Lcom/example/PlaylistReader;",
+            PUBLIC,
+            "Landroid/app/Activity;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/example/PlaylistReader;",
+                    name = "readPlaylists",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 8,
+                    instructions = listOf(
+                        ImmutableInstruction3rc(Opcode.INVOKE_VIRTUAL_RANGE, 0, 6, managedRef),
+                        ImmutableInstruction3rc(Opcode.INVOKE_VIRTUAL_RANGE, 0, 6, resolverRef),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+        val dexFile = writeDex("content-query.dex", listOf(callerClass))
+        val data = temp.newFolder("cq-data")
+        val obb = temp.newFolder("cq-obb")
+        val prefixes = GuestDex.scanPrefixes(
+            "com.example.game",
+            data,
+            obb,
+            "/tmp/cpuinfo",
+            offlineLicense = false,
+            externalRoot = temp.newFolder("cq-ext").absolutePath,
+        )
+        assertTrue(GuestDexScan.containsAny(dexFile, prefixes))
+
+        rewriteDex(dexFile, offlineLicense = false, dataExists = true)
+        val rewritten = DexFileFactory.loadDexFile(dexFile, Opcodes.getDefault())
+        val insns = instructionsOf(rewritten, "Lcom/example/PlaylistReader;", "readPlaylists")
+        val first = insns[0] as Instruction3rc
+        val second = insns[1] as Instruction3rc
+        assertEquals(Opcode.INVOKE_STATIC_RANGE, first.opcode)
+        val firstRef = first.reference as MethodReference
+        assertEquals("Ldev/armbat/GuestContentQuery;", firstRef.definingClass)
+        assertEquals("managedQuery", firstRef.name)
+        assertEquals(listOf("Ljava/lang/Object;") + queryParams, firstRef.parameterTypes.map { it.toString() })
+
+        assertEquals(Opcode.INVOKE_STATIC_RANGE, second.opcode)
+        val secondRef = second.reference as MethodReference
+        assertEquals("Ldev/armbat/GuestContentQuery;", secondRef.definingClass)
+        assertEquals("query", secondRef.name)
+        assertEquals(
+            listOf("Landroid/content/ContentResolver;") + queryParams,
+            secondRef.parameterTypes.map { it.toString() },
+        )
+
+        assertNull(GuestContentQuery.sanitizeProjection(arrayOf("*")))
+        assertNull(GuestContentQuery.sanitizeProjection(null))
+        val columns = arrayOf("_id", "name")
+        assertEquals(columns.toList(), GuestContentQuery.sanitizeProjection(columns)?.toList())
     }
 
     private fun rewriteDex(file: File, offlineLicense: Boolean, dataExists: Boolean) {

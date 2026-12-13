@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 53
+    private const val CACHE_VERSION = 55
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -142,6 +142,9 @@ object GuestDex {
     private const val GUEST_ACTION_BAR = "Ldev/armbat/GuestActionBar;"
     private const val GUEST_TASK = "Ldev/armbat/GuestTask;"
     private const val MOVE_TASK_TO_BACK = "moveTaskToBack"
+    private const val GUEST_CONTENT_QUERY = "Ldev/armbat/GuestContentQuery;"
+    private const val CONTENT_RESOLVER_CLASS = "Landroid/content/ContentResolver;"
+    private const val MANAGED_QUERY = "managedQuery"
     private const val GUEST_SPLASH = "Ldev/armbat/GuestSplash;"
     private const val GUEST_BUILD = "Ldev/armbat/GuestBuild;"
     private const val GUEST_SO_LOADER = "Ldev/armbat/GuestSoLoader;"
@@ -277,8 +280,12 @@ object GuestDex {
     /** Gameloft's own shim: `licensing.d.a(listener)`, no Play library at all. */
     private const val GAMELOFT_LICENSE_CLASS = "Llicensing/d;"
     private const val GAMELOFT_ANMP_PREFIX = "Lcom/gameloft/android/ANMP/"
-    private const val GAND_AVHP_INSTALLER =
-        "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;"
+    private const val GAMELOFT_GAND_PREFIX = "Lcom/gameloft/android/GAND/"
+    private const val GAMELOFT_GAME_INSTALLER_SUFFIX = "/installer/GameInstaller;"
+
+    private fun isGandGameInstaller(definingClass: String): Boolean =
+        definingClass.startsWith(GAMELOFT_GAND_PREFIX) &&
+            definingClass.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX)
 
     /**
      * Exact method-name prefixes matched by [drmCompat] even when the class sits
@@ -464,6 +471,8 @@ object GuestDex {
             PLAY_SERVICES_UTIL_CLASS,
             PLAY_SERVICES_AVAILABILITY_CLASS,
             MOVE_TASK_TO_BACK,
+            MANAGED_QUERY,
+            CONTENT_RESOLVER_CLASS,
             // Networking and TLS. `adNetwork()` and `tlsProtocols()`
             // rewrite these, so an archive that talks to the network
             // through plain Java has to be scanned even when it holds
@@ -480,7 +489,7 @@ object GuestDex {
                     OLD_VENDING_LICENSE_CHECKER,
                     GAMELOFT_LICENSE_CLASS,
                     GAMELOFT_ANMP_PREFIX,
-                    GAND_AVHP_INSTALLER,
+                    GAMELOFT_GAND_PREFIX,
                 ) + DRM_METHOD_NAMES
             } else {
                 emptyList()
@@ -612,6 +621,7 @@ object GuestDex {
                         defaultDisplay(instruction)?.let { return it }
                         actionBar(instruction)?.let { return it }
                         taskToBack(instruction)?.let { return it }
+                        contentQuery(instruction)?.let { return it }
                         splashTheme(instruction)?.let { return it }
                         buildAbi(instruction)?.let { return it }
                         guestExec(instruction)?.let { return it }
@@ -687,7 +697,7 @@ object GuestDex {
                              // GuestLicense.skipUpdateCheck.
                             drmGate && isInstance && method.returnType == "V" &&
                                 method.name == "k" && method.parameterTypes.isEmpty() &&
-                                method.definingClass == GAND_AVHP_INSTALLER ->
+                                isGandGameInstaller(method.definingClass) ->
                                 "skipUpdateCheck"
                             // The spawner of the installer's windows: every
                             // answer the dead server would drive -- the
@@ -699,7 +709,7 @@ object GuestDex {
                             // GuestLicense.skipInstallerDialog.
                             drmGate && isInstance && method.returnType == "V" &&
                                 method.name == "b" && method.parameterTypes == listOf("I") &&
-                                method.definingClass == GAND_AVHP_INSTALLER ->
+                                isGandGameInstaller(method.definingClass) ->
                                 "skipInstallerDialog"
                             else -> null
                         }
@@ -1941,6 +1951,53 @@ object GuestDex {
         )
         return asStatic(instruction, target)
     }
+
+    /**
+     * Redirects legacy 5-arg `Activity.managedQuery(...)` and `ContentResolver.query(...)`
+     * calls to [GuestContentQuery] so wildcard `["*"]` projections are normalized to
+     * `null` for Android 11+ content providers.
+     */
+    private fun contentQuery(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.returnType != "Landroid/database/Cursor;" ||
+            reference.parameterTypes != CONTENT_QUERY_PARAMS
+        ) {
+            return null
+        }
+        if (instruction.opcode != Opcode.INVOKE_VIRTUAL &&
+            instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE &&
+            instruction.opcode != Opcode.INVOKE_SUPER &&
+            instruction.opcode != Opcode.INVOKE_SUPER_RANGE
+        ) {
+            return null
+        }
+        val target = when {
+            reference.name == MANAGED_QUERY -> ImmutableMethodReference(
+                GUEST_CONTENT_QUERY,
+                MANAGED_QUERY,
+                listOf(OBJECT_TYPE) + CONTENT_QUERY_PARAMS,
+                "Landroid/database/Cursor;",
+            )
+            reference.definingClass == CONTENT_RESOLVER_CLASS && reference.name == "query" ->
+                ImmutableMethodReference(
+                    GUEST_CONTENT_QUERY,
+                    "query",
+                    listOf(CONTENT_RESOLVER_CLASS) + CONTENT_QUERY_PARAMS,
+                    "Landroid/database/Cursor;",
+                )
+            else -> return null
+        }
+        return asStatic(instruction, target)
+    }
+
+    private val CONTENT_QUERY_PARAMS = listOf(
+        "Landroid/net/Uri;",
+        "[Ljava/lang/String;",
+        "Ljava/lang/String;",
+        "[Ljava/lang/String;",
+        "Ljava/lang/String;",
+    )
 
     /**
      * Activity.getActionBar() answers null for a child activity, and every

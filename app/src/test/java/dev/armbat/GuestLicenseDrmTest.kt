@@ -183,6 +183,71 @@ class GuestLicenseDrmTest {
     }
 
     @Test
+    fun skipUpdateCheckClearsStaticFocusFlagAndXCounterWhenUIsAbsent() {
+        StaticFocusUpdateCheckInstaller.u = true
+        val installer = StaticFocusUpdateCheckInstaller().apply {
+            X = 5
+            o = false
+            l = 9
+        }
+
+        GuestLicense.skipUpdateCheck(installer)
+
+        assertEquals(21, installer.l)
+        assertEquals(0, installer.X)
+        assertEquals(true, installer.o)
+        assertEquals(false, StaticFocusUpdateCheckInstaller.u)
+    }
+
+    @Test
+    fun skipInstallerRunsPatchedNativeStartOnceBeforeStartGame() {
+        FakeNativeStartInstaller.reset()
+        GuestLicense.nativeStartPatchedProbe = { false }
+        val unpatched = FakeNativeStartInstaller()
+        GuestLicense.skipInstaller(FakeNativeStartScreen(unpatched))
+        assertEquals(listOf("b", "startGame"), unpatched.events)
+        assertEquals(0, FakeNativeStartInstaller.nativeStartCalls)
+
+        GuestLicense.resetForLaunch()
+        FakeNativeStartInstaller.reset()
+        GuestLicense.nativeStartPatchedProbe = { true }
+        val patched = FakeNativeStartInstaller()
+        GuestLicense.skipInstaller(FakeNativeStartScreen(patched))
+        assertEquals(listOf("b", "nativeStart", "startGame"), patched.events)
+        assertEquals(1, FakeNativeStartInstaller.nativeStartCalls)
+
+        // drmNativeStart() in the same launch must not re-run nativeStart().
+        GuestLicense.drmNativeStart()
+        assertEquals(1, FakeNativeStartInstaller.nativeStartCalls)
+    }
+
+    @Test
+    fun promoteStalledPromptToLaunchTransitionsTerminalPromptStatesOnly() {
+        StaticFocusUpdateCheckInstaller.u = true
+        val activeStep = StaticFocusUpdateCheckInstaller().apply {
+            X = 2
+            o = false
+            l = 3
+        }
+        GuestLicense.promoteStalledPromptToLaunch(activeStep)
+        assertEquals(3, activeStep.l)
+        assertEquals(2, activeStep.X)
+        assertEquals(false, activeStep.o)
+        assertEquals(true, StaticFocusUpdateCheckInstaller.u)
+
+        val stalledPrompt = StaticFocusUpdateCheckInstaller().apply {
+            X = 4
+            o = false
+            l = 9
+        }
+        GuestLicense.promoteStalledPromptToLaunch(stalledPrompt)
+        assertEquals(21, stalledPrompt.l)
+        assertEquals(0, stalledPrompt.X)
+        assertEquals(true, stalledPrompt.o)
+        assertEquals(false, StaticFocusUpdateCheckInstaller.u)
+    }
+
+    @Test
     fun guestTaskMoveTaskToBackAbsorbsActivityAndDelegatesNonActivity() {
         val fakeNonActivity = FakeNonActivityTaskTarget(result = false)
         assertFalse(GuestTask.moveTaskToBack(fakeNonActivity, true))
@@ -451,6 +516,68 @@ class GuestLicenseDrmTest {
             codes.add(code)
         }
     }
+
+    private class StaticFocusUpdateCheckInstaller {
+        @JvmField
+        var l = 0
+
+        @JvmField
+        var X = 0
+
+        @JvmField
+        var o = false
+
+        companion object {
+            @JvmField
+            var u = true
+        }
+    }
+
+    private class FakeNativeStartInstaller {
+        val events = mutableListOf<String>()
+
+        init {
+            current = this
+        }
+
+        @Suppress("unused")
+        fun b() {
+            events.add("b")
+            throw IllegalStateException("Key invalid")
+        }
+
+        @Suppress("unused")
+        fun startGame() {
+            events.add("startGame")
+        }
+
+        companion object {
+            @JvmField
+            var sbStarted = false
+
+            @JvmField
+            var m_sInstance: Any? = null
+
+            var nativeStartCalls = 0
+            private var current: FakeNativeStartInstaller? = null
+
+            @JvmStatic
+            @Suppress("unused")
+            fun nativeStart() {
+                nativeStartCalls++
+                current?.events?.add("nativeStart")
+            }
+
+            fun reset() {
+                sbStarted = false
+                m_sInstance = null
+                nativeStartCalls = 0
+                current = null
+            }
+        }
+    }
+
+    private class FakeNativeStartScreen(@Suppress("unused") val installer: FakeNativeStartInstaller)
 
     private class FakeNonActivityTaskTarget(private val result: Boolean) {
         val calls = mutableListOf<Boolean>()
