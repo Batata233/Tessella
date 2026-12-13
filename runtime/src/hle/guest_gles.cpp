@@ -115,37 +115,6 @@ void* Gl1Symbol(const char* name) {
     return nullptr;
 }
 
-// Tessella: filtro anisotrópico forçado. Quando o jogo escolhe um filtro de
-// minificação com mipmap, a textura recebe também o nível anisotrópico pedido
-// (limitado ao do driver). Texturas sem mipmap (interface, fontes) ficam como
-// o jogo deixou.
-using AnisotropySetter = void (*)(unsigned int, unsigned int, float);
-
-// The target is a texture target (glTexParameter) or a sampler object
-// (glSamplerParameter, which a GLES3 engine such as SuperTuxKart filters with
-// instead of the texture's own state); the setter is the matching entry point.
-void ForceAnisotropy(unsigned target, unsigned pname, int param, AnisotropySetter set) {
-    constexpr unsigned kMinFilter = 0x2801;
-    constexpr unsigned kMaxAnisotropy = 0x84FE;
-    constexpr unsigned kMaxAnisotropyLimit = 0x84FF;
-    const int wanted = armbat::tessella::Anisotropy();
-    if (wanted <= 1 || pname != kMinFilter || param < 0x2700 || param > 0x2703) return;
-    static const auto get = Gl<void (*)(unsigned int, float*)>("glGetFloatv");
-    static float limit = -1.f;
-    if (limit < 0.f) {
-        limit = 0.f;
-        if (get != nullptr) get(kMaxAnisotropyLimit, &limit);
-        ARMBAT_LOG_INFO("Tessella", "anisotrópico: pedido %d, driver até %.0f", wanted, limit);
-    }
-    if (set == nullptr || limit < 1.f) return;
-    set(target, kMaxAnisotropy, std::min(static_cast<float>(wanted), limit));
-}
-
-void ForceAnisotropy(unsigned target, unsigned pname, int param) {
-    static const auto set = Gl<AnisotropySetter>("glTexParameterf");
-    ForceAnisotropy(target, pname, param, set);
-}
-
 template <typename Function>
 Function Gl1(const char* name) {
     return reinterpret_cast<Function>(Gl1Symbol(name));
@@ -182,6 +151,48 @@ int CurrentContextVersion() {
         return 0;
     }
     return version;
+}
+
+// Dispatches an entry point present in both libGLESv1_CM and libGLESv2/v3
+// according to the active EGL context's client version, falling back to ES2/3
+// if the ES1 symbol is absent.
+template <typename Function>
+Function GlForVersion(int context_version, Function es1, Function es2) {
+    return (context_version == 1 && es1 != nullptr) ? es1 : es2;
+}
+
+// Tessella: filtro anisotrópico forçado. Quando o jogo escolhe um filtro de
+// minificação com mipmap, a textura recebe também o nível anisotrópico pedido
+// (limitado ao do driver). Texturas sem mipmap (interface, fontes) ficam como
+// o jogo deixou.
+using AnisotropySetter = void (*)(unsigned int, unsigned int, float);
+
+// The target is a texture target (glTexParameter) or a sampler object
+// (glSamplerParameter, which a GLES3 engine such as SuperTuxKart filters with
+// instead of the texture's own state); the setter is the matching entry point.
+void ForceAnisotropy(unsigned target, unsigned pname, int param, AnisotropySetter set) {
+    constexpr unsigned kMinFilter = 0x2801;
+    constexpr unsigned kMaxAnisotropy = 0x84FE;
+    constexpr unsigned kMaxAnisotropyLimit = 0x84FF;
+    const int wanted = armbat::tessella::Anisotropy();
+    if (wanted <= 1 || pname != kMinFilter || param < 0x2700 || param > 0x2703) return;
+    static const auto get1 = Gl1<void (*)(unsigned int, float*)>("glGetFloatv");
+    static const auto get2 = Gl<void (*)(unsigned int, float*)>("glGetFloatv");
+    const auto get = GlForVersion(CurrentContextVersion(), get1, get2);
+    static float limit = -1.f;
+    if (limit < 0.f) {
+        limit = 0.f;
+        if (get != nullptr) get(kMaxAnisotropyLimit, &limit);
+        ARMBAT_LOG_INFO("Tessella", "anisotrópico: pedido %d, driver até %.0f", wanted, limit);
+    }
+    if (set == nullptr || limit < 1.f) return;
+    set(target, kMaxAnisotropy, std::min(static_cast<float>(wanted), limit));
+}
+
+void ForceAnisotropy(unsigned target, unsigned pname, int param) {
+    static const auto set1 = Gl1<AnisotropySetter>("glTexParameterf");
+    static const auto set2 = Gl<AnisotropySetter>("glTexParameterf");
+    ForceAnisotropy(target, pname, param, GlForVersion(CurrentContextVersion(), set1, set2));
 }
 
 // The EGL context current on this thread, or null when EGL cannot say. The
@@ -582,7 +593,9 @@ struct PendingGlError {
 // the guest earned keeps its place, and the container's own probe is never
 // visible to it.
 void StashHostError(PendingGlError& pending) {
-    const auto take_error = Gl<unsigned int (*)(void)>("glGetError");
+    static const auto take1 = Gl1<unsigned int (*)(void)>("glGetError");
+    static const auto take2 = Gl<unsigned int (*)(void)>("glGetError");
+    const auto take_error = GlForVersion(CurrentContextVersion(), take1, take2);
     if (take_error == nullptr) {
         return;
     }
@@ -599,7 +612,9 @@ void StashHostError(PendingGlError& pending) {
 // entries than the buffer holds. The caller compares it with kMaxDriverFormats
 // before it allocates anything.
 int DriverCompressedFormatCountRaw(PendingGlError& pending) {
-    const auto get_integer = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+    static const auto get1 = Gl1<void (*)(unsigned int, int*)>("glGetIntegerv");
+    static const auto get2 = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+    const auto get_integer = GlForVersion(CurrentContextVersion(), get1, get2);
     if (get_integer == nullptr) {
         return 0;
     }
@@ -617,7 +632,9 @@ std::vector<int> DriverCompressedFormats(PendingGlError& pending, int raw) {
     if (raw <= 0) {
         return formats;
     }
-    const auto get_integer = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+    static const auto get1 = Gl1<void (*)(unsigned int, int*)>("glGetIntegerv");
+    static const auto get2 = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+    const auto get_integer = GlForVersion(CurrentContextVersion(), get1, get2);
     if (get_integer == nullptr) {
         formats.clear();
         return formats;
@@ -678,7 +695,9 @@ std::size_t ValueCountQuery(PendingGlError& pending, unsigned pname) {
         default:
             return ValueCount(pname);
     }
-    const auto get_integer = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+    static const auto get1 = Gl1<void (*)(unsigned int, int*)>("glGetIntegerv");
+    static const auto get2 = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+    const auto get_integer = GlForVersion(CurrentContextVersion(), get1, get2);
     if (get_integer == nullptr) {
         return 0;
     }
@@ -1575,6 +1594,23 @@ constexpr SafeExtension kSafeExtensions[] = {
 // which is what makes the advertised name true on a driver that has no ETC1 of
 // its own: old games ship ETC1 pages and a newer GPU need not accept them.
 constexpr unsigned kEtc1Rgb8Oes = 0x8d64;
+constexpr unsigned kS3tcRgbDxt1Ext = 0x83f0;   // GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+constexpr unsigned kS3tcRgbaDxt1Ext = 0x83f1;  // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+constexpr unsigned kS3tcRgbaDxt3Ext = 0x83f2;  // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+constexpr unsigned kS3tcRgbaDxt5Ext = 0x83f3;  // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+
+bool IsSoftwareDecodedCompressedFormat(unsigned format) {
+    switch (format) {
+        case kEtc1Rgb8Oes:
+        case kS3tcRgbDxt1Ext:
+        case kS3tcRgbaDxt1Ext:
+        case kS3tcRgbaDxt3Ext:
+        case kS3tcRgbaDxt5Ext:
+            return true;
+        default:
+            return false;
+    }
+}
 
 // Four modifiers per table: the two index bits are magnitude and sign, so each
 // table holds +small, +large, -small, -large. A two-value table was both short
@@ -1611,7 +1647,9 @@ int Etc1MaxDimension() {
         return cached_limit;
     }
     int max = 4096;
-    const auto get_integer = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+    static const auto get1 = Gl1<void (*)(unsigned int, int*)>("glGetIntegerv");
+    static const auto get2 = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+    const auto get_integer = GlForVersion(version, get1, get2);
     int reported = 0;
     if (get_integer != nullptr) {
         get_integer(0x0d33 /* GL_MAX_TEXTURE_SIZE */, &reported);
@@ -1732,6 +1770,159 @@ std::vector<unsigned char> DecodeEtc1(const void* data, std::size_t size, int wi
                 block = (block << 8) | bytes[at + i];
             }
             DecodeEtc1Block(block, tile);
+            const int columns = (bx * 4 + 4 <= width) ? 4 : width - bx * 4;
+            for (int y = 0; y < 4; ++y) {
+                const int row = by * 4 + y;
+                if (row >= height || columns <= 0) {
+                    break;
+                }
+                std::memcpy(out.data() + (static_cast<std::size_t>(row) * width + bx * 4) * 4,
+                            tile + y * 16, static_cast<std::size_t>(columns) * 4);
+            }
+        }
+    }
+    return out;
+}
+
+std::uint16_t ReadLe16(const unsigned char* p) {
+    return static_cast<std::uint16_t>(p[0]) | (static_cast<std::uint16_t>(p[1]) << 8);
+}
+
+std::uint32_t ReadLe32(const unsigned char* p) {
+    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
+           (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
+}
+
+void UnpackRgb565(std::uint16_t c, unsigned char* rgb) {
+    const int r5 = (c >> 11) & 0x1f;
+    const int g6 = (c >> 5) & 0x3f;
+    const int b5 = c & 0x1f;
+    rgb[0] = static_cast<unsigned char>((r5 << 3) | (r5 >> 2));
+    rgb[1] = static_cast<unsigned char>((g6 << 2) | (g6 >> 4));
+    rgb[2] = static_cast<unsigned char>((b5 << 3) | (b5 >> 2));
+}
+
+// Decodes an 8-byte BC1/DXT color block into a 4x4 RGBA8888 tile.
+// BC2 (DXT3) and BC3 (DXT5) always use the 4-color interpolation branch
+// regardless of c0 vs c1; BC1 (DXT1) switches to 3-color + c3=(0,0,0,A)
+// when c0 <= c1.
+void DecodeDxtColorBlock(const unsigned char* src, bool four_color_only, bool punchthrough_alpha,
+                         unsigned char* out) {
+    const std::uint16_t c0 = ReadLe16(src);
+    const std::uint16_t c1 = ReadLe16(src + 2);
+    const std::uint32_t bits = ReadLe32(src + 4);
+    unsigned char palette[4][4];
+    UnpackRgb565(c0, palette[0]);
+    palette[0][3] = 255;
+    UnpackRgb565(c1, palette[1]);
+    palette[1][3] = 255;
+    if (four_color_only || c0 > c1) {
+        for (int c = 0; c < 3; ++c) {
+            palette[2][c] = static_cast<unsigned char>((2 * palette[0][c] + palette[1][c] + 1) / 3);
+            palette[3][c] = static_cast<unsigned char>((palette[0][c] + 2 * palette[1][c] + 1) / 3);
+        }
+        palette[2][3] = 255;
+        palette[3][3] = 255;
+    } else {
+        for (int c = 0; c < 3; ++c) {
+            palette[2][c] = static_cast<unsigned char>((palette[0][c] + palette[1][c]) / 2);
+            palette[3][c] = 0;
+        }
+        palette[2][3] = 255;
+        palette[3][3] = punchthrough_alpha ? 0 : 255;
+    }
+    for (int i = 0; i < 16; ++i) {
+        const unsigned idx = (bits >> (2 * i)) & 3u;
+        unsigned char* pixel = out + static_cast<std::size_t>(i) * 4;
+        pixel[0] = palette[idx][0];
+        pixel[1] = palette[idx][1];
+        pixel[2] = palette[idx][2];
+        pixel[3] = palette[idx][3];
+    }
+}
+
+void DecodeDxt3Block(const unsigned char* src, unsigned char* out) {
+    DecodeDxtColorBlock(src + 8, true, false, out);
+    for (int i = 0; i < 16; ++i) {
+        const unsigned byte = src[i / 2];
+        const unsigned nibble = (i & 1) == 0 ? (byte & 0x0fu) : ((byte >> 4) & 0x0fu);
+        out[static_cast<std::size_t>(i) * 4 + 3] = static_cast<unsigned char>(nibble * 17u);
+    }
+}
+
+void DecodeDxt5Block(const unsigned char* src, unsigned char* out) {
+    DecodeDxtColorBlock(src + 8, true, false, out);
+    const unsigned a0 = src[0];
+    const unsigned a1 = src[1];
+    unsigned char alphas[8];
+    alphas[0] = static_cast<unsigned char>(a0);
+    alphas[1] = static_cast<unsigned char>(a1);
+    if (a0 > a1) {
+        for (int k = 1; k <= 6; ++k) {
+            alphas[k + 1] = static_cast<unsigned char>(((7 - k) * a0 + k * a1 + 3) / 7);
+        }
+    } else {
+        for (int k = 1; k <= 4; ++k) {
+            alphas[k + 1] = static_cast<unsigned char>(((5 - k) * a0 + k * a1 + 2) / 5);
+        }
+        alphas[6] = 0;
+        alphas[7] = 255;
+    }
+    std::uint64_t alpha_bits = 0;
+    for (int i = 0; i < 6; ++i) {
+        alpha_bits |= static_cast<std::uint64_t>(src[2 + i]) << (8 * i);
+    }
+    for (int i = 0; i < 16; ++i) {
+        const unsigned idx = static_cast<unsigned>((alpha_bits >> (3 * i)) & 7u);
+        out[static_cast<std::size_t>(i) * 4 + 3] = alphas[idx];
+    }
+}
+
+// Decodes S3TC DXT1/DXT3/DXT5 compressed blocks into tightly packed RGBA8888,
+// truncating partial boundary blocks cleanly for small/NPOT mip levels.
+std::vector<unsigned char> DecodeS3tc(unsigned format, const void* data, std::size_t size,
+                                      int width, int height) {
+    std::vector<unsigned char> out;
+    if (data == nullptr || width <= 0 || height <= 0) {
+        return out;
+    }
+    const std::size_t block_bytes =
+        (format == kS3tcRgbDxt1Ext || format == kS3tcRgbaDxt1Ext) ? 8 : 16;
+    const int limit = Etc1MaxDimension();
+    if (width > limit || height > limit) {
+        static std::atomic<bool> reported{false};
+        if (!reported.exchange(true)) {
+            ARMBAT_LOG_WARN("Armbat",
+                            "gles: S3TC %dx%d refused, this container decodes up to %d",
+                            width, height, limit);
+        }
+        return out;
+    }
+    const int blocks_x = (width + 3) / 4;
+    const int blocks_y = (height + 3) / 4;
+    const std::size_t blocks = static_cast<std::size_t>(blocks_x) * static_cast<std::size_t>(blocks_y);
+    if (blocks > SIZE_MAX / block_bytes || size < blocks * block_bytes) {
+        return out;
+    }
+    out.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 255);
+    const auto* bytes = static_cast<const unsigned char*>(data);
+    unsigned char tile[64];
+    for (int by = 0; by < blocks_y; ++by) {
+        for (int bx = 0; bx < blocks_x; ++bx) {
+            const std::size_t at = (static_cast<std::size_t>(by) * blocks_x + bx) * block_bytes;
+            const unsigned char* block = bytes + at;
+            if (format == kS3tcRgbDxt1Ext) {
+                DecodeDxtColorBlock(block, false, false, tile);
+            } else if (format == kS3tcRgbaDxt1Ext) {
+                DecodeDxtColorBlock(block, false, true, tile);
+            } else if (format == kS3tcRgbaDxt3Ext) {
+                DecodeDxt3Block(block, tile);
+            } else if (format == kS3tcRgbaDxt5Ext) {
+                DecodeDxt5Block(block, tile);
+            } else {
+                out.clear();
+                return out;
+            }
             const int columns = (bx * 4 + 4 <= width) ? 4 : width - bx * 4;
             for (int y = 0; y < 4; ++y) {
                 const int row = by * 4 + y;
@@ -2065,6 +2256,18 @@ std::string MatchPrecision(std::string source, const std::vector<UniformDecl>& d
 }
 
 }  // namespace
+
+std::vector<unsigned char> DecodeCompressedTexture(unsigned int format, const void* data,
+                                                   std::size_t size, int width, int height) {
+    if (format == kEtc1Rgb8Oes) {
+        return DecodeEtc1(data, size, width, height);
+    }
+    if (format == kS3tcRgbDxt1Ext || format == kS3tcRgbaDxt1Ext ||
+        format == kS3tcRgbaDxt3Ext || format == kS3tcRgbaDxt5Ext) {
+        return DecodeS3tc(format, data, size, width, height);
+    }
+    return {};
+}
 
 // Runs after every link and costs one status query when it succeeded. When the
 // driver refused it and the attached shaders declare one uniform at different
@@ -2619,7 +2822,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         call.Return(cell);
     });
     registry.Add("glGetError", [state](HleCall& call) {
-        static const auto function = Gl<unsigned int (*)(void)>("glGetError");
+        static const auto es1 = Gl1<unsigned int (*)(void)>("glGetError");
+        static const auto es2 = Gl<unsigned int (*)(void)>("glGetError");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             call.Return(0u);
             return;
@@ -2638,7 +2843,8 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     // glGetInteger64v so that both widths agree. False for a name the driver
     // answers itself.
     const auto guest_integer = [state](unsigned pname, int* out) -> bool {
-        static const auto function = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+        static const auto es1 = Gl1<void (*)(unsigned int, int*)>("glGetIntegerv");
+        static const auto es2 = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
         // These three answer for the surface the container serves, the way a
         // driver does, and not for the host context the driver happens to run.
         // They have to agree with GL_VERSION and GL_SHADING_LANGUAGE_VERSION
@@ -2647,23 +2853,28 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         // not support (it printed "GPU not supported" and exited on the reverse
         // mismatch).
         const int context_version = CurrentContextVersion();
+        const auto function = GlForVersion(context_version, es1, es2);
         switch (pname) {
             case 0x8ca6:  // GL_FRAMEBUFFER_BINDING
                 // The container may serve the window from an offscreen frame.
                 // The guest bound zero and has to keep hearing zero, or the
                 // next engine that asks will treat the window as a foreign
                 // target and stop drawing to it.
-                function(pname, out);
+                if (function != nullptr) {
+                    function(pname, out);
+                }
                 if (image::IsInternalFramebuffer(static_cast<unsigned>(*out))) {
                     *out = 0;
                 }
                 return true;
             case 0x0d33: {  // GL_MAX_TEXTURE_SIZE
-                // The guest sizes its pages from this answer, and every ETC1 page
+                // The guest sizes its pages from this answer, and every ETC1/S3TC page
                 // is decoded here on the CPU: a limit above the decoder's own
                 // would let an engine pick a page that is then refused. Advertise
                 // the one value both halves can honour.
-                function(pname, out);
+                if (function != nullptr) {
+                    function(pname, out);
+                }
                 const int limit = Etc1MaxDimension();
                 if (*out > limit) {
                     *out = limit;
@@ -2707,7 +2918,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
     };
     registry.Add("glGetIntegerv", [state, guest_integer](HleCall& call) {
-        static const auto function = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+        static const auto es1 = Gl1<void (*)(unsigned int, int*)>("glGetIntegerv");
+        static const auto es2 = Gl<void (*)(unsigned int, int*)>("glGetIntegerv");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -5421,9 +5634,13 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (function != nullptr) function(call.Arg(0));
     });
     registry.Add("glTexImage2D", [&registry, state](HleCall& call) {
-        static const auto function =
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int,
+                         const void*)>("glTexImage2D");
+        static const auto es2 =
             Gl<void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int,
                         const void*)>("glTexImage2D");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -5470,9 +5687,13 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                  static_cast<int>(call.Arg(5)), call.Arg(6), call.Arg(7), pixels);
     });
     registry.Add("glTexSubImage2D", [&registry, state](HleCall& call) {
-        static const auto function =
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int,
+                         const void*)>("glTexSubImage2D");
+        static const auto es2 =
             Gl<void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int,
                         const void*)>("glTexSubImage2D");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function == nullptr) {
             return;
         }
@@ -5853,17 +6074,13 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (!data.ok()) {
             return;
         }
-        // ETC1 is decoded by the container: an old engine ships ETC1 pages, and a
-        // newer GPU is not required to accept them. The advertised name is true
-        // because this path exists, not because Android promises it.
-        // With a pixel unpack buffer bound the argument is an offset inside that
-        // buffer object, not a pointer into guest memory. The bytes are read back
-        // rather than handed to the driver: a texture needs one representation
-        // for its whole life, and an uncompressed update into compressed storage
-        // (or the reverse) is not something a driver has to accept. Decoding
-        // every ETC1 page here is also what makes the advertised name true on a
-        // GPU that has no ETC1 of its own.
-        if (call.Arg(2) == kEtc1Rgb8Oes) {
+        const int context_version = CurrentContextVersion();
+        const unsigned int format = call.Arg(2);
+        // ETC1 and S3TC (DXT1/DXT3/DXT5) are decoded by the container into
+        // RGBA8888 so old engines work across drivers (and GLES 1.x contexts)
+        // regardless of hardware compressed-format support. With a pixel unpack
+        // buffer bound the argument is an offset inside that buffer object.
+        if (IsSoftwareDecodedCompressedFormat(format)) {
             std::vector<unsigned char> staged;
             const void* source = data.bytes();
             if (!data.cpu()) {
@@ -5875,19 +6092,26 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                 }
                 source = staged.data();
             }
+            const int width = static_cast<int>(call.Arg(3));
+            const int height = static_cast<int>(call.Arg(4));
+            if (format != kEtc1Rgb8Oes) {
+                static std::atomic<bool> logged_s3tc{false};
+                if (!logged_s3tc.exchange(true)) {
+                    ARMBAT_LOG_INFO("Armbat",
+                                    "gles: software-decoding S3TC format=0x%x %dx%d (es%d)",
+                                    format, width, height, context_version);
+                }
+            }
             const std::vector<unsigned char> pixels =
-                DecodeEtc1(source, static_cast<std::size_t>(size),
-                           static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)));
+                DecodeCompressedTexture(format, source, static_cast<std::size_t>(size),
+                                        width, height);
             static const auto upload =
                 Gl<void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int,
                             const void*)>("glTexImage2D");
-            // ETC1 is advertised on GLES 1.x too, and there the entry point lives
-            // in libGLESv1_CM: resolving it through the ES 2 library is a bet on
-            // how the driver exports its symbols.
             static const auto upload_legacy =
                 Gl1<void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int,
                              const void*)>("glTexImage2D");
-            const auto upload_fn = CurrentContextVersion() == 1 ? upload_legacy : upload;
+            const auto upload_fn = GlForVersion(context_version, upload_legacy, upload);
             if (pixels.empty() || upload_fn == nullptr) {
                 return;
             }
@@ -5895,19 +6119,40 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             // behind is not its layout.
             const TightUnpack tight(state);
             upload_fn(call.Arg(0), static_cast<int>(call.Arg(1)), 0x1908 /* GL_RGBA */,
-                      static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)), 0,
+                      width, height, 0,
                       0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, pixels.data());
             return;
         }
-        static const auto function =
+        static const auto es2 =
             Gl<void (*)(unsigned int, int, unsigned int, int, int, int, int, const void*)>(
                 "glCompressedTexImage2D");
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, int, unsigned int, int, int, int, int, const void*)>(
+                "glCompressedTexImage2D");
+        const auto function = GlForVersion(context_version, es1, es2);
         if (function == nullptr) {
             return;
         }
-        function(call.Arg(0), static_cast<int>(call.Arg(1)), call.Arg(2),
+        StashHostError(state->pending_error);
+        function(call.Arg(0), static_cast<int>(call.Arg(1)), format,
                  static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)),
                  static_cast<int>(call.Arg(5)), size, data.bytes());
+        static const auto get_err1 = Gl1<unsigned int (*)(void)>("glGetError");
+        static const auto get_err2 = Gl<unsigned int (*)(void)>("glGetError");
+        const auto get_err = GlForVersion(context_version, get_err1, get_err2);
+        if (get_err != nullptr) {
+            const unsigned int err = get_err();
+            if (err != 0) {
+                unsigned int expected = 0;
+                state->pending_error.value.compare_exchange_strong(expected, err);
+                if (LogAllowed("glCompressedTexImage2D", 8)) {
+                    ARMBAT_LOG_WARN("Armbat",
+                                    "gles: glCompressedTexImage2D format=0x%x %dx%d (es%d) failed with error 0x%x",
+                                    format, static_cast<int>(call.Arg(3)),
+                                    static_cast<int>(call.Arg(4)), context_version, err);
+                }
+            }
+        }
     });
     registry.Add("glCompressedTexSubImage2D", [&registry, state](HleCall& call) {
         const int size = static_cast<int>(call.Arg(7));
@@ -5919,11 +6164,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (!data.ok()) {
             return;
         }
-        // Same decode as glCompressedTexImage2D, uploaded as a rectangle: the
-        // sub-image stride is its own width because ETC1 blocks start at its
-        // origin. A call that addresses a pixel unpack buffer is read back for
-        // the same reason as the image call above.
-        if (call.Arg(6) == kEtc1Rgb8Oes) {
+        const int context_version = CurrentContextVersion();
+        const unsigned int format = call.Arg(6);
+        if (IsSoftwareDecodedCompressedFormat(format)) {
             std::vector<unsigned char> staged;
             const void* source = data.bytes();
             if (!data.cpu()) {
@@ -5935,35 +6178,57 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                 }
                 source = staged.data();
             }
+            const int width = static_cast<int>(call.Arg(4));
+            const int height = static_cast<int>(call.Arg(5));
             const std::vector<unsigned char> pixels =
-                DecodeEtc1(source, static_cast<std::size_t>(size),
-                           static_cast<int>(call.Arg(4)), static_cast<int>(call.Arg(5)));
+                DecodeCompressedTexture(format, source, static_cast<std::size_t>(size),
+                                        width, height);
             static const auto upload =
                 Gl<void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int,
                             const void*)>("glTexSubImage2D");
             static const auto upload_legacy =
                 Gl1<void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int,
                              const void*)>("glTexSubImage2D");
-            const auto upload_fn = CurrentContextVersion() == 1 ? upload_legacy : upload;
+            const auto upload_fn = GlForVersion(context_version, upload_legacy, upload);
             if (pixels.empty() || upload_fn == nullptr) {
                 return;
             }
             const TightUnpack tight(state);
             upload_fn(call.Arg(0), static_cast<int>(call.Arg(1)), static_cast<int>(call.Arg(2)),
-                      static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)),
-                      static_cast<int>(call.Arg(5)), 0x1908 /* GL_RGBA */,
-                      0x1401 /* GL_UNSIGNED_BYTE */, pixels.data());
+                      static_cast<int>(call.Arg(3)), width, height,
+                      0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, pixels.data());
             return;
         }
-        static const auto function =
+        static const auto es2 =
             Gl<void (*)(unsigned int, int, int, int, int, int, unsigned int, int, const void*)>(
                 "glCompressedTexSubImage2D");
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, int, int, int, int, int, unsigned int, int, const void*)>(
+                "glCompressedTexSubImage2D");
+        const auto function = GlForVersion(context_version, es1, es2);
         if (function == nullptr) {
             return;
         }
+        StashHostError(state->pending_error);
         function(call.Arg(0), static_cast<int>(call.Arg(1)), static_cast<int>(call.Arg(2)),
                  static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)),
-                 static_cast<int>(call.Arg(5)), call.Arg(6), size, data.bytes());
+                 static_cast<int>(call.Arg(5)), format, size, data.bytes());
+        static const auto get_err1 = Gl1<unsigned int (*)(void)>("glGetError");
+        static const auto get_err2 = Gl<unsigned int (*)(void)>("glGetError");
+        const auto get_err = GlForVersion(context_version, get_err1, get_err2);
+        if (get_err != nullptr) {
+            const unsigned int err = get_err();
+            if (err != 0) {
+                unsigned int expected = 0;
+                state->pending_error.value.compare_exchange_strong(expected, err);
+                if (LogAllowed("glCompressedTexSubImage2D", 8)) {
+                    ARMBAT_LOG_WARN("Armbat",
+                                    "gles: glCompressedTexSubImage2D format=0x%x %dx%d (es%d) failed with error 0x%x",
+                                    format, static_cast<int>(call.Arg(4)),
+                                    static_cast<int>(call.Arg(5)), context_version, err);
+                }
+            }
+        }
     });
     registry.Add("glCopyTexImage2D", [](HleCall& call) {
         static const auto function =
@@ -5985,16 +6250,19 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
     });
     registry.Add("glTexParameteri", [](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(unsigned int, unsigned int, int)>("glTexParameteri");
+        static const auto es1 = Gl1<void (*)(unsigned int, unsigned int, int)>("glTexParameteri");
+        static const auto es2 = Gl<void (*)(unsigned int, unsigned int, int)>("glTexParameteri");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)));
             ForceAnisotropy(call.Arg(0), call.Arg(1), static_cast<int>(call.Arg(2)));
         }
     });
     registry.Add("glTexParameterf", [](HleCall& call) {
-        static const auto function =
-            Gl<void (*)(unsigned int, unsigned int, float)>("glTexParameterf");
+        static const auto es1 =
+            Gl1<void (*)(unsigned int, unsigned int, float)>("glTexParameterf");
+        static const auto es2 = Gl<void (*)(unsigned int, unsigned int, float)>("glTexParameterf");
+        const auto function = GlForVersion(CurrentContextVersion(), es1, es2);
         if (function != nullptr) {
             function(call.Arg(0), call.Arg(1), FloatArg(call, 2));
             ForceAnisotropy(call.Arg(0), call.Arg(1), static_cast<int>(FloatArg(call, 2)));

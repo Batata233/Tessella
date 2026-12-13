@@ -271,6 +271,12 @@ void MatchUniformPrecision(unsigned int program, void (*link)(unsigned int));
 bool StageClientIndices(GuestArena& arena, std::uint32_t address, int count, unsigned int type,
                         std::vector<std::byte>* out, std::uint64_t* max_index);
 
+// Software-decodes a supported compressed texture (ETC1 or S3TC DXT1/DXT3/DXT5)
+// into tightly packed RGBA8888 (`width * height * 4` bytes). Returns an empty
+// vector on unsupported format, invalid dimensions, or truncated input.
+std::vector<unsigned char> DecodeCompressedTexture(unsigned int format, const void* data,
+                                                   std::size_t size, int width, int height);
+
 // The sensor API (android/sensor.h). The host's own sensors are pumped on a
 // thread of the container's and copied into the queues the guest created, so the
 // archive sees the device's accelerometer and gyroscope instead of a null

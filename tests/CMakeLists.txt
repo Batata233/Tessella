@@ -34,3 +34,8 @@ target_compile_features(gles_precision_test PRIVATE cxx_std_20)
 add_executable(guest_probe_test guest_probe_test.cpp)
 target_link_libraries(guest_probe_test PRIVATE armbat_core armbat_warnings)
 target_compile_features(guest_probe_test PRIVATE cxx_std_20)
+
+# Software S3TC/ETC1 texture decoding and live GLES 1.1 HLE dispatch.
+add_executable(gles_compressed_test gles_compressed_test.cpp)
+target_link_libraries(gles_compressed_test PRIVATE armbat_core armbat_warnings EGL GLESv1_CM)
+target_compile_features(gles_compressed_test PRIVATE cxx_std_20)

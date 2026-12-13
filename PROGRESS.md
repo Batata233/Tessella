@@ -1,5 +1,21 @@
 # PROGRESS
 
+## 2026-12-13 — Avatar HD: texturas S3TC/DXT corrigidas via decodificador SW + dispatch GLES 1.x (relatório §9.10)
+
+- **Causa raiz**: `libavatar.so` (`GLES11Texture::Load`) envia todas as
+  texturas via `glCompressedTexImage2D` em S3TC (`0x83f0` DXT1 / `0x83f2` DXT3 /
+  `0x83f3` DXT5) sob contexto GLES 1.1 e apaga qualquer textura com
+  `glGetError() != 0` (`glGenTextures=56`, `glDeleteTextures=57`).
+- **Fix genérico (`runtime/src/hle/guest_gles.cpp`, `hle.h`)**: decodificador SW
+  `DecodeCompressedTexture` (ETC1 + DXT1/DXT3/DXT5 → RGBA8888 sob `TightUnpack`)
+  e dispatch consciente de versão (`GlForVersion` → `libGLESv1_CM` quando
+  `CurrentContextVersion() == 1`) em uploads, queries e `glGetError`.
+- **Gate & Thor**: `./gradlew :app:assembleDebug :app:testDebugUnitTest` verde
+  (`187` testes, 0 falhas); `gles_compressed_test` (17 checks, 0 falhas) e
+  `guest_probe_test` (0 falhas) no Thor. Avatar HD mantém 55/56 texturas vivas
+  (`glBindTexture=9465`, `glDeleteTextures=1`) com menu 3D e UI texturizados
+  (`build/lab/avatar/gameplay-textured.png`); N.O.V.A. 3 sem regressão.
+
 ## 2026-12-12 — Avatar HD: in-game com texturas brancas; corrida nativa corrigida (relatório §9.9)
 
 - **v49**: `videoFocusChanged` absorve o `onWindowFocusChanged` do vídeo de

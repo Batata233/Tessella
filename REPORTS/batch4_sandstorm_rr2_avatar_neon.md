@@ -591,3 +591,50 @@ manifesto para gerar os arquivos que a ingestão não trouxe.
   (Sandstorm → MC3 → Dead Space).
 - Gate: `BUILD SUCCESSFUL`, 180 testes, 0 falhas; APK instalado no Thor.
   Evidência: `build/lab/avatar/gameplay.png` (menu in-game, texturas brancas).
+
+## 9.10 Avatar HD — texturas S3TC/DXT corrigidas de forma genérica (GLES 1.x dispatch + decodificador BC1/BC2/BC3)
+
+- **Diagnóstico (`libavatar.so` + assets no aparelho)**:
+  - `pig::video::GLES11Texture::Load` (`0x112328`) roda em contexto **GLES 1.1**
+    (`CurrentContextVersion() == 1`), importa apenas `glCompressedTexImage2D`
+    (sem `glTexImage2D`), lê cabeçalhos DDS (`data/textures`, `sprites`, `fonts`)
+    e envia todas as texturas como S3TC: `0x83f0` (`DXT1`), `0x83f2` (`DXT3`) e
+    `0x83f3` (`DXT5`).
+  - Logo após `glCompressedTexImage2D`, o jogo chama `glGetError()` e executa
+    `glDeleteTextures` sempre que há erro (`glGenTextures=56 glDeleteTextures=57`),
+    deixando todos os quads com textura 0 (branco sólido).
+- **Correção genérica (`runtime/include/armbat/hle.h`, `runtime/src/hle/guest_gles.cpp`)**:
+  - **Decodificador S3TC em software (`DecodeCompressedTexture`)**: além de ETC1
+    (`0x8d64`), `glCompressedTexImage2D` e `glCompressedTexSubImage2D` agora
+    decodificam `0x83f0` (`DXT1_RGB`), `0x83f1` (`DXT1_RGBA`), `0x83f2` (`DXT3`)
+    e `0x83f3` (`DXT5`) para `RGBA8888` sob `TightUnpack`, tratando níveis MIP
+    pequenos/NPOT e mantendo interpolação 4-cores obrigatória em DXT3/DXT5 e
+    alfa punchthrough em `0x83f1`.
+  - **Dispatch ES1/ES2 (`GlForVersion`)**: `StashHostError`, `glGetError`,
+    `DriverCompressedFormatCountRaw`, `DriverCompressedFormats`, `ValueCountQuery`,
+    `Etc1MaxDimension`, `guest_integer`, `glGetIntegerv`, `glTexImage2D`,
+    `glTexSubImage2D`, `glCompressedTexImage2D`, `glCompressedTexSubImage2D`,
+    `glTexParameteri`, `glTexParameterf` e `ForceAnisotropy` agora selecionam
+    `libGLESv1_CM` quando `CurrentContextVersion() == 1` (com fallback para
+    `libGLESv2`/`libGLESv3`), preservando também `state->pending_error` via
+    `StashHostError` + CAS no caminho passthrough.
+- **Testes e validação no Thor (`192.168.1.198:5555`)**:
+  - JVM + build: `./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon`
+    → `BUILD SUCCESSFUL` (`tests=187, failures=0, errors=0, skipped=0`);
+    APK salvo em `APK/debug/tessella-debug.apk` e instalado no Thor.
+  - Nativo no Thor (`Adreno (TM) 740, OpenGL ES-CM 1.1`):
+    - `tests/gles_compressed_test.cpp` (`PASS (0 failures)`, 17 checks): cobre
+      DXT1 RGB/RGBA (4 cores e 3 cores), DXT3, DXT5 (ambos ramos de alfa e
+      empacotamento 48-bit), NPOT/sub-bloco (`1x1`, `2x2`, `5x5`), ETC1, entrada
+      truncada/formato inválido e upload real via `A32Machine` + `HleRegistry` em
+      pbuffer GLES 1.1 com `glGetError() == 0` e leitura por `glReadPixels`.
+    - `guest_probe_test`: `0 failure(s)` (33 checks).
+  - **Avatar HD (`com.gameloft.android.GAND.GloftAVHP`)**:
+    `gles: software-decoding S3TC format=0x83f3 512x512 (es1)`,
+    `glGenTextures=56 glCompressedTexImage2D=56 glBindTexture=9465 glDeleteTextures=1`,
+    `glDrawElements=24090`, 0 faults. Evidência visual:
+    `build/lab/avatar/gameplay-textured.png` (`1920x1080`, cena 3D e UI
+    completamente texturizadas).
+  - **Regressão N.O.V.A. 3 (`com.gameloft.android.ANMP.GloftN3HM`)**:
+    `glDrawElements=1817`, `glCompressedTexImage2D=623`, `glDeleteTextures=3`,
+    0 faults.
