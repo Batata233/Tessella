@@ -105,13 +105,32 @@ class GuestLauncher(private val host: Activity) {
          * loader resolves the name to the very class it is defining, so the
          * parent has to be skipped here and the class defined by this loader.
          */
+        private fun loadStandInClass(
+            name: String,
+            resolve: Boolean,
+            onDefined: (() -> Unit)? = null,
+        ): Class<*>? {
+            synchronized(this) {
+                findLoadedClass(name)?.let { loaded ->
+                    if (resolve) resolveClass(loaded)
+                    return loaded
+                }
+                val loaded = runCatching { findClass(name) }.getOrNull() ?: return null
+                if (resolve) {
+                    resolveClass(loaded)
+                }
+                onDefined?.invoke()
+                return loaded
+            }
+        }
+
         override fun loadClass(name: String, resolve: Boolean): Class<*> {
             // Both names have to come from this dex rather than from the
             // platform: the platform's NativeActivity cannot host an arm32
             // library, and the platform's TelephonyManager refuses to answer a
             // process that targets a current SDK (see the class itself).
             if (name == NATIVE_ACTIVITY || name == TELEPHONY_MANAGER) {
-                return findClass(name)
+                return loadStandInClass(name, resolve) ?: findClass(name)
             }
             // The container also carries a stand-in for the NVIDIA system class
             // a native library looks up by name. An emulated archive keeps its
@@ -120,7 +139,7 @@ class GuestLauncher(private val host: Activity) {
             // and its copy is the wrong answer -- those methods wait for vendor
             // services this device does not have -- so the stand-in wins.
             if (name == NVSI_UTIL && !hostImage) {
-                runCatching { findClass(name) }.getOrNull()?.let { return it }
+                loadStandInClass(name, resolve)?.let { return it }
             }
             // The Xbox switch: while it is on for the archive, the gamepad
             // queries land on the container's stand-in, which answers with
@@ -130,7 +149,7 @@ class GuestLauncher(private val host: Activity) {
             if (GuestController.spoofing &&
                 (name == INPUT_DEVICE || name.startsWith(INPUT_DEVICE + "$"))
             ) {
-                runCatching { findClass(name) }.getOrNull()?.let { return it }
+                loadStandInClass(name, resolve)?.let { return it }
             }
             // The console-era archives build their shop, news and live screens
             // out of a WebView, and the installer reads the user agent off one
@@ -142,11 +161,9 @@ class GuestLauncher(private val host: Activity) {
             // parent-first, so the framework would always win the name; this
             // package is the exception the stand-ins need.
             if (name.startsWith(WEBKIT_PACKAGE)) {
-                findLoadedClass(name)?.let { return it }
-                runCatching { findClass(name) }.getOrNull()?.let {
-                    ArmbatLog.i(TAG, "guest class ${name}: the platform dex stand-in")
-                    return it
-                }
+                loadStandInClass(name, resolve) {
+                    ArmbatLog.i(TAG, "guest class $name: the platform dex stand-in")
+                }?.let { return it }
             }
             if (name.startsWith(CONTAINER_PACKAGE)) {
                 return super.loadClass(name, resolve)

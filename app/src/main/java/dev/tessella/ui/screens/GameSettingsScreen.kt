@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.armbat.ApkInfo
+import dev.armbat.GuestController
 import dev.armbat.GuestDevice
 import dev.armbat.GuestScreen
 import dev.armbat.R
@@ -68,8 +69,8 @@ fun GameSettingsScreen(
     onNetwork: (Boolean) -> Unit,
     offlineLicense: Boolean,
     onOfflineLicense: (Boolean) -> Unit,
-    controllerXbox: Boolean,
-    onControllerXbox: (Boolean) -> Unit,
+    controllerMode: String,
+    onControllerMode: (String) -> Unit,
     frameworkShown: Boolean,
     onFramework: (Boolean) -> Unit,
     silenceState: Silence.State,
@@ -85,6 +86,7 @@ fun GameSettingsScreen(
     var msaaOpen by remember { mutableStateOf(false) }
     var anisoOpen by remember { mutableStateOf(false) }
     var deviceOpen by remember { mutableStateOf(false) }
+    var controllerOpen by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
     InitialFocus(firstFocus, app.path)
 
@@ -153,13 +155,10 @@ fun GameSettingsScreen(
                             title = stringResource(R.string.license_compat),
                             description = stringResource(if (offlineLicense) R.string.license_compat_on else R.string.license_compat_off),
                         )
-                        TessellaSwitchRow(
-                            checked = controllerXbox,
-                            onCheckedChange = onControllerXbox,
-                            title = stringResource(R.string.controller_xbox),
-                            description = stringResource(
-                                if (controllerXbox) R.string.controller_xbox_on else R.string.controller_xbox_off,
-                            ),
+                        NavRow(
+                            title = stringResource(R.string.controller_mode_title),
+                            summary = controllerModeLabel(controllerMode),
+                            onClick = { controllerOpen = true },
                         )
                         TessellaSwitchRow(
                             checked = frameworkShown,
@@ -280,6 +279,23 @@ fun GameSettingsScreen(
             onDismiss = { refreshOpen = false },
         )
     }
+    if (controllerOpen) {
+        val options = listOf(
+            GuestController.MODE_NATIVE to stringResource(R.string.controller_mode_native),
+            GuestController.MODE_XBOX to stringResource(R.string.controller_mode_xbox),
+            GuestController.MODE_OFF to stringResource(R.string.controller_mode_off),
+        )
+        ChoiceDialog(
+            title = stringResource(R.string.controller_mode_title),
+            options = options,
+            selected = GuestController.normalizeMode(controllerMode),
+            onPick = {
+                controllerOpen = false
+                onControllerMode(it)
+            },
+            onDismiss = { controllerOpen = false },
+        )
+    }
 }
 
 /**
@@ -348,6 +364,16 @@ fun aspectLabel(aspect: GuestScreen.Aspect): String = stringResource(
 @Composable
 private fun samplesLabel(value: Int, format: Int): String =
     if (value <= 0) stringResource(R.string.graphics_game_default) else stringResource(format, value)
+
+/** Nome do modo de encaminhamento do controle físico. */
+@Composable
+private fun controllerModeLabel(mode: String): String = stringResource(
+    when (GuestController.normalizeMode(mode)) {
+        GuestController.MODE_XBOX -> R.string.controller_mode_xbox
+        GuestController.MODE_OFF -> R.string.controller_mode_off
+        else -> R.string.controller_mode_native
+    },
+)
 
 /** Nome de um perfil de aparelho. */
 @Composable

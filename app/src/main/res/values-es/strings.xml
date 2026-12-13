@@ -163,9 +163,10 @@
     <string name="license_compat">Compatibilidad de licencia</string>
     <string name="license_compat_on">Verificación respondida sin conexión</string>
     <string name="license_compat_off">Verificación oficial</string>
-    <string name="controller_xbox">Xbox Wireless Controller</string>
-    <string name="controller_xbox_on">El control físico llega al juego como un Xbox Wireless Controller estándar</string>
-    <string name="controller_xbox_off">Sin reenvío de control (solo remapeo)</string>
+    <string name="controller_mode_title">Control físico</string>
+    <string name="controller_mode_native">Nativo (reenviar sin suplantación)</string>
+    <string name="controller_mode_xbox">Xbox Wireless Controller (suplantar identidad)</string>
+    <string name="controller_mode_off">Desactivado (solo remapeo)</string>
     <string name="services_framework_hidden">Oculto</string>
     <string name="services_framework_shown">Visible</string>
 </resources>

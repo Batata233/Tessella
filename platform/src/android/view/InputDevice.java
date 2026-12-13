@@ -93,28 +93,56 @@ public class InputDevice {
 
     // ------------------------------------------------------------------ lista
 
-    private static volatile boolean loaded;
-    private static List<InputDevice> devices;
+    private static volatile long loadedGeneration = -1L;
+    private static volatile List<InputDevice> devices;
+    private static Object controllerInstance;
+    private static java.lang.reflect.Method generationMethod;
+    private static java.lang.reflect.Method snapshotMethod;
 
-    private static synchronized void ensure() {
-        if (loaded) {
+    private static long currentGeneration() {
+        try {
+            if (generationMethod == null) {
+                Class<?> type = Class.forName("dev.armbat.GuestController");
+                controllerInstance = type.getField("INSTANCE").get(null);
+                generationMethod = type.getMethod("getSnapshotGeneration");
+                snapshotMethod = type.getMethod("getSnapshotJson");
+            }
+            Object value = generationMethod.invoke(controllerInstance);
+            return value instanceof Long ? (Long) value : 0L;
+        } catch (Throwable error) {
+            return 0L;
+        }
+    }
+
+    private static void ensure() {
+        long currentGen = currentGeneration();
+        if (devices != null && currentGen == loadedGeneration) {
             return;
         }
-        loaded = true;
-        List<InputDevice> parsed;
-        try {
-            Object controller = Class.forName("dev.armbat.GuestController")
-                    .getField("INSTANCE").get(null);
-            String json = (String) controller.getClass()
-                    .getMethod("getSnapshotJson").invoke(controller);
-            parsed = parse(json);
-        } catch (Throwable error) {
-            Log.w(TAG, "controllerCompat: no InputDevice snapshot", error);
-            parsed = new ArrayList<InputDevice>();
+        synchronized (InputDevice.class) {
+            currentGen = currentGeneration();
+            if (devices != null && currentGen == loadedGeneration) {
+                return;
+            }
+            List<InputDevice> parsed;
+            try {
+                if (snapshotMethod == null) {
+                    Class<?> type = Class.forName("dev.armbat.GuestController");
+                    controllerInstance = type.getField("INSTANCE").get(null);
+                    generationMethod = type.getMethod("getSnapshotGeneration");
+                    snapshotMethod = type.getMethod("getSnapshotJson");
+                }
+                String json = (String) snapshotMethod.invoke(controllerInstance);
+                parsed = parse(json);
+            } catch (Throwable error) {
+                Log.w(TAG, "controllerCompat: no InputDevice snapshot", error);
+                parsed = new ArrayList<InputDevice>();
+            }
+            devices = parsed;
+            loadedGeneration = currentGen;
+            Log.i(TAG, "controllerCompat: InputDevice stand-in answering " + parsed.size()
+                    + " device(s) (gen=" + currentGen + ")");
         }
-        devices = parsed;
-        Log.i(TAG, "controllerCompat: InputDevice stand-in answering " + parsed.size()
-                + " device(s)");
     }
 
     private static List<InputDevice> parse(String json) {

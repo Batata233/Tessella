@@ -1,9 +1,14 @@
 package dev.armbat
 
 import android.content.Context
+import android.hardware.input.InputManager
+import android.os.Handler
+import android.os.Looper
 import android.view.InputDevice
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * How the host's physical controller reaches the archive.
@@ -18,13 +23,14 @@ import org.json.JSONObject
  *
  * Three modes, one per archive (the process hosts a single archive at a
  * time, like [GuestLicense]):
+ * - `native`: forwarded as-is, without changing the `InputDevice` identity
+ *   (default, avoids classloader split conflicts with `InputEvent.getDevice()`).
  * - `xbox`: the gamepad is forwarded to the archive's input queue -- keys as
  *   [android.view.KeyEvent], axes as motion events the AInputEvent family
  *   answers -- and the archive's `InputDevice` queries are answered by the
  *   container's stand-in (see platform/src/android/view/InputDevice.java),
  *   which presents the host's gamepad as a standard Xbox Wireless Controller
  *   ([XBOX_VENDOR_ID]/[XBOX_PRODUCT_ID], GAMEPAD | JOYSTICK | DPAD sources).
- * - `native`: forwarded as-is, without changing the identity.
  * - `off`: no forwarding; only the Tessella remapping applies (the previous
  *   behaviour).
  *
@@ -46,6 +52,9 @@ object GuestController {
     /** No forwarding: only the Tessella remapping (previous behaviour). */
     const val MODE_OFF = "off"
 
+    /** Safe default that forwards physical input without classloader-split risk. */
+    const val DEFAULT_MODE = MODE_NATIVE
+
     /** The identity a standard Xbox Wireless Controller carries. */
     const val XBOX_VENDOR_ID = 0x045E
     const val XBOX_PRODUCT_ID = 0x02FD
@@ -59,7 +68,7 @@ object GuestController {
 
     /** The mode of the archive this process is hosting. */
     @Volatile
-    var mode: String = MODE_XBOX
+    var mode: String = DEFAULT_MODE
         private set
 
     /** True while keys and axes are forwarded to the archive (xbox|native). */
@@ -72,19 +81,27 @@ object GuestController {
     var spoofing: Boolean = false
         private set
 
-    /** The device list the stand-in answers from, captured at [bind]. */
+    /** The device list the stand-in answers from, captured at [bind] and on hotplug. */
     @Volatile
     private var snapshot: String = ""
 
-    /** True unless this package was told to keep the controller out. */
+    private val snapshotGeneration = AtomicLong(0L)
+    private val listenerRegistered = AtomicBoolean(false)
+
+    fun normalizeMode(value: String?): String = when (value) {
+        MODE_OFF, MODE_NATIVE, MODE_XBOX -> value
+        else -> DEFAULT_MODE
+    }
+
+    /** True when Xbox InputDevice spoofing is selected for this package. */
     fun enabled(context: Context, packageName: String): Boolean =
         modeOf(context, packageName) == MODE_XBOX
 
     fun modeOf(context: Context, packageName: String): String =
-        prefs(context).getString("$KEY.$packageName", MODE_XBOX) ?: MODE_XBOX
+        normalizeMode(prefs(context).getString("$KEY.$packageName", DEFAULT_MODE))
 
     fun setMode(context: Context, packageName: String, mode: String) {
-        prefs(context).edit().putString("$KEY.$packageName", mode).apply()
+        prefs(context).edit().putString("$KEY.$packageName", normalizeMode(mode)).apply()
     }
 
     /** Reads the mode for [packageName] and makes it this process's answer. */
@@ -94,8 +111,14 @@ object GuestController {
         forwards = value != MODE_OFF
         spoofing = value == MODE_XBOX
         snapshot = if (forwards) capture() else ""
+        snapshotGeneration.incrementAndGet()
+        registerHotplugListener(context)
         ArmbatLog.i("Armbat", "controllerCompat: $value for $packageName")
     }
+
+    /** Monotonic counter bumped whenever [snapshot] is refreshed. */
+    @JvmStatic
+    fun getSnapshotGeneration(): Long = snapshotGeneration.get()
 
     /**
      * The captured device list, as JSON.
@@ -106,6 +129,43 @@ object GuestController {
      */
     @JvmStatic
     fun getSnapshotJson(): String = snapshot
+
+    private fun registerHotplugListener(context: Context) {
+        if (!listenerRegistered.compareAndSet(false, true)) {
+            return
+        }
+        val appContext = context.applicationContext ?: context
+        val inputManager = runCatching {
+            appContext.getSystemService(InputManager::class.java)
+        }.getOrNull()
+        if (inputManager == null) {
+            listenerRegistered.set(false)
+            return
+        }
+        val listener = object : InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) = refreshSnapshot("added", deviceId)
+            override fun onInputDeviceRemoved(deviceId: Int) = refreshSnapshot("removed", deviceId)
+            override fun onInputDeviceChanged(deviceId: Int) = refreshSnapshot("changed", deviceId)
+        }
+        runCatching {
+            inputManager.registerInputDeviceListener(listener, Handler(Looper.getMainLooper()))
+        }.onFailure {
+            listenerRegistered.set(false)
+            ArmbatLog.w("Armbat", "controllerCompat: failed to register InputDeviceListener", it)
+        }
+    }
+
+    private fun refreshSnapshot(reason: String, deviceId: Int) {
+        if (!forwards) {
+            return
+        }
+        snapshot = capture()
+        val generation = snapshotGeneration.incrementAndGet()
+        ArmbatLog.i(
+            "Armbat",
+            "controllerCompat: hotplug $reason device=$deviceId gen=$generation",
+        )
+    }
 
     /**
      * The host's devices, as the stand-in sees them: every device the host
