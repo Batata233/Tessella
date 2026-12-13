@@ -3,6 +3,8 @@ package dev.tessella.engine
 import android.content.Context
 import dev.armbat.ArmbatLog
 import dev.armbat.GuestStorage
+import dev.tessella.inspector.AotMapReader
+import dev.tessella.inspector.AotMapSummary
 import dev.tessella.inspector.GameInspector
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -47,6 +49,18 @@ object InspectorAnalyzer : TessellaSession.StaticAnalyzer {
         val warnings: Int,
         val output: File,
     )
+
+    fun loadStructuredSummary(
+        packageName: String,
+        cacheDir: File = TessellaSession.cacheDir(packageName),
+    ): AotMapSummary? = AotMapReader.loadFromCacheDir(cacheDir)
+
+    fun exportSummaryJson(packageName: String, summary: AotMapSummary): File {
+        val dir = File(GuestStorage.root(), "maps").apply { mkdirs() }
+        val out = File(dir, "$packageName-aot-summary.json")
+        AotMapReader.writeAtomically(summary, out)
+        return out
+    }
 
     /** Roda o inspector agora (também usado pelo botão "Mapear jogo"). */
     fun inspect(
@@ -109,6 +123,12 @@ object InspectorAnalyzer : TessellaSession.StaticAnalyzer {
             TessellaSession.LibraryEntries(summary.name, summary.size, entries)
         }
         writeIndex(File(cacheDir, INDEX), apk, libraries)
+        runCatching {
+            AotMapReader.writeAtomically(
+                result.structuredSummary,
+                File(cacheDir, AotMapReader.SUMMARY_FILE_NAME),
+            )
+        }.onFailure { ArmbatLog.w(TAG, "inspector: resumo AOT não gravado: $it") }
         ArmbatLog.i(
             TAG,
             "inspector: ${result.libraryCount} bibliotecas, ${result.totalCodeEntries} entradas, " +

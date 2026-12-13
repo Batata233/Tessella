@@ -85,6 +85,7 @@ fun GamePageScreen(
     onControls: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenAotMap: () -> Unit = onGameSettings,
 ) {
     val tokens = LocalTessella.current
     val playFocus = remember { FocusRequester() }
@@ -125,7 +126,7 @@ fun GamePageScreen(
                         globalMode = globalMode,
                     )
                 }
-                MapSection(mapState, mapPath, onMapGame)
+                MapSection(mapState, mapPath, onMapGame, onOpenAotMap)
                 ModsSection(mods, modsPath, onToggleMod, onMoveMod, onRefreshMods)
                 if (session != null) SessionSection(session)
                 DetailsSection(app, glApi)
@@ -258,7 +259,7 @@ fun ExecutionModeSelector(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MapSection(state: MapState, path: String, onMap: () -> Unit) {
+private fun MapSection(state: MapState, path: String, onMap: () -> Unit, onOpenAotMap: () -> Unit) {
     val tokens = LocalTessella.current
     SectionPanel(stringResource(R.string.ui_section_map), glyph = Glyph.Map) {
         Text(stringResource(R.string.ui_map_desc), style = tokens.type.bodySmall, color = tokens.textSecondary)
@@ -300,18 +301,29 @@ private fun MapSection(state: MapState, path: String, onMap: () -> Unit) {
             is MapState.Failed -> ErrorNote(stringResource(R.string.ui_map_failed, state.message))
         }
         Text(path, style = tokens.type.mono, color = tokens.textDisabled, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        GlyphButton(
-            text = stringResource(
-                when (state) {
-                    is MapState.Done -> R.string.ui_map_again
-                    is MapState.Idle -> if (state.mappedAt != null) R.string.ui_map_again else R.string.ui_map_action
-                    else -> R.string.ui_map_action
-                },
-            ),
-            glyph = Glyph.Map,
-            onClick = onMap,
-            enabled = state != MapState.Running,
-        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.s),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.s),
+        ) {
+            GlyphButton(
+                text = stringResource(
+                    when (state) {
+                        is MapState.Done -> R.string.ui_map_again
+                        is MapState.Idle -> if (state.mappedAt != null) R.string.ui_map_again else R.string.ui_map_action
+                        else -> R.string.ui_map_action
+                    },
+                ),
+                glyph = Glyph.Map,
+                onClick = onMap,
+                enabled = state != MapState.Running,
+            )
+            GlyphButton(
+                text = stringResource(R.string.aot_map_open_inspector),
+                glyph = Glyph.Sliders,
+                onClick = onOpenAotMap,
+                enabled = state != MapState.Running,
+            )
+        }
     }
 }
 

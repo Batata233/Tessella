@@ -69,6 +69,7 @@ class GameInspector(
         val unknownModeEntries: Map<String, IntArray>,
         val timingsMs: Map<String, Long>,
         val warnings: List<String>,
+        val structuredSummary: AotMapSummary,
     ) {
         val libraryCount get() = libraries.size
         val totalCodeEntries get() = codeEntries.values.sumOf { it.size }
@@ -167,6 +168,7 @@ class GameInspector(
             )
             t = System.nanoTime()
             writeAtomically(map, out)
+            val structuredSummary = AotMapSummary.fromGameMap(map)
             lap("writeJson", t)
             lap("total", tStart)
             return Result(
@@ -178,6 +180,7 @@ class GameInspector(
                 unknownModeEntries = unknown,
                 timingsMs = timings,
                 warnings = warnings,
+                structuredSummary = structuredSummary,
             )
         } finally {
             try {

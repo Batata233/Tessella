@@ -122,6 +122,7 @@ internal fun GamePageRoute(
         onGameSettings = onGameSettings,
         onControls = onControls,
         onDelete = onDelete,
+        onOpenAotMap = onGameSettings,
     )
 }
 
@@ -152,6 +153,16 @@ internal fun GameSettingsRoute(
     var controllerMode by remember(pkg) { mutableStateOf(GuestController.modeOverride(context, pkg)) }
     var frameworkShown by remember(pkg) { mutableStateOf(GuestServicesFramework.shown(context, pkg)) }
     val silenceState = remember(pkg) { Silence.state(pkg) }
+    val scope = rememberCoroutineScope()
+    val cacheDir = remember(pkg) { TessellaSession.cacheDir(pkg) }
+    var aotSummary by remember(pkg) { mutableStateOf<dev.tessella.inspector.AotMapSummary?>(null) }
+    var aotBusy by remember(pkg) { mutableStateOf(false) }
+    var aotError by remember(pkg) { mutableStateOf<String?>(null) }
+    LaunchedEffect(pkg) {
+        aotSummary = withContext(Dispatchers.IO) {
+            runCatching { InspectorAnalyzer.loadStructuredSummary(pkg, cacheDir) }.getOrNull()
+        }
+    }
 
     GameSettingsScreen(
         app = app,
@@ -251,6 +262,38 @@ internal fun GameSettingsRoute(
         onSilence = onSilence,
         onControls = onControls,
         onBack = onBack,
+        aotMapSummary = aotSummary,
+        aotMapBusy = aotBusy,
+        aotMapError = aotError,
+        onAnalyzeAotMap = {
+            if (!aotBusy) {
+                aotBusy = true
+                aotError = null
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            InspectorAnalyzer.map(context, File(app.path), pkg, EngineSettings.modeFor(context, pkg), cacheDir)
+                            InspectorAnalyzer.loadStructuredSummary(pkg, cacheDir)
+                        }
+                    }
+                    result.fold(
+                        onSuccess = { loaded ->
+                            aotSummary = loaded
+                            aotBusy = false
+                        },
+                        onFailure = { err ->
+                            aotError = err.message ?: err.javaClass.simpleName
+                            aotBusy = false
+                        },
+                    )
+                }
+            }
+        },
+        onExportAotJson = { summary ->
+            runCatching { InspectorAnalyzer.exportSummaryJson(pkg, summary).absolutePath }
+                .onFailure { aotError = it.message ?: it.javaClass.simpleName }
+                .getOrNull()
+        },
     )
 }
 

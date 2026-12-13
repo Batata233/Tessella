@@ -1,19 +1,26 @@
 package dev.tessella.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,7 +35,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.armbat.ApkInfo
 import dev.armbat.GuestController
@@ -37,6 +47,8 @@ import dev.armbat.GuestImage
 import dev.armbat.GuestScreen
 import dev.armbat.R
 import dev.armbat.Silence
+import dev.tessella.inspector.AotLibrarySummary
+import dev.tessella.inspector.AotMapSummary
 import dev.tessella.monitor.MonitorOrientation
 import dev.tessella.ui.components.TessellaSwitchRow
 import dev.tessella.ui.theme.LocalTessella
@@ -99,8 +111,14 @@ fun GameSettingsScreen(
     onControls: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    aotMapSummary: AotMapSummary? = null,
+    aotMapBusy: Boolean = false,
+    aotMapError: String? = null,
+    onAnalyzeAotMap: () -> Unit = {},
+    onExportAotJson: (AotMapSummary) -> String? = { null },
 ) {
     val tokens = LocalTessella.current
+    val context = LocalContext.current
     var resolutionOpen by remember { mutableStateOf(false) }
     var refreshOpen by remember { mutableStateOf(false) }
     var aspectOpen by remember { mutableStateOf(false) }
@@ -115,6 +133,8 @@ fun GameSettingsScreen(
     var networkOpen by remember { mutableStateOf(false) }
     var licenseOpen by remember { mutableStateOf(false) }
     var controllerOpen by remember { mutableStateOf(false) }
+    var aotJsonOpen by remember { mutableStateOf(false) }
+    var aotJsonFeedback by remember { mutableStateOf<String?>(null) }
     val firstFocus = remember { FocusRequester() }
     InitialFocus(firstFocus, app.path)
 
@@ -258,6 +278,16 @@ fun GameSettingsScreen(
                             onClick = onControls,
                         )
                     }
+                    AotMapSection(
+                        summary = aotMapSummary,
+                        busy = aotMapBusy,
+                        error = aotMapError,
+                        onAnalyze = onAnalyzeAotMap,
+                        onOpenJson = {
+                            aotJsonFeedback = null
+                            aotJsonOpen = true
+                        },
+                    )
                 }
             }
         }
@@ -481,6 +511,224 @@ fun GameSettingsScreen(
             onDismiss = { controllerOpen = false },
         )
     }
+    val jsonSummary = aotMapSummary
+    if (aotJsonOpen && jsonSummary != null) {
+        val jsonText = remember(jsonSummary) { jsonSummary.toCompactJson() }
+        val copiedMsg = stringResource(R.string.aot_map_copied)
+        val jsonSurface = tokens.textPrimary.copy(alpha = 0.06f.coerceIn(0f, 1f))
+        TessellaDialog(onDismiss = { aotJsonOpen = false }, maxWidth = 680.dp) {
+            Text(stringResource(R.string.aot_map_json_title), style = tokens.type.title, color = tokens.textPrimary)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = windowHeight() * 0.48f)
+                    .clip(RoundedCornerShape(tokens.radii.small))
+                    .background(jsonSurface)
+                    .border(1.dp, tokens.panelBorder, RoundedCornerShape(tokens.radii.small))
+                    .verticalScroll(rememberScrollState())
+                    .horizontalScroll(rememberScrollState())
+                    .padding(tokens.spacing.m),
+            ) {
+                SelectionContainer {
+                    Text(jsonText, style = tokens.type.mono, color = tokens.textPrimary)
+                }
+            }
+            aotJsonFeedback?.let { note ->
+                Text(note, style = tokens.type.bodySmall, color = tokens.accentText)
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.s, Alignment.End),
+            ) {
+                GlyphButton(
+                    text = stringResource(R.string.aot_map_copy_json),
+                    glyph = null,
+                    onClick = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("tessella_aot_map", jsonText))
+                        aotJsonFeedback = copiedMsg
+                    },
+                )
+                GlyphButton(
+                    text = stringResource(R.string.aot_map_export_json),
+                    glyph = Glyph.Map,
+                    onClick = {
+                        val path = onExportAotJson(jsonSummary)
+                        if (path != null) {
+                            aotJsonFeedback = context.getString(R.string.aot_map_exported, path)
+                        }
+                    },
+                )
+                GlyphButton(
+                    text = stringResource(R.string.ok),
+                    glyph = null,
+                    onClick = { aotJsonOpen = false },
+                    primary = true,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AotMapSection(
+    summary: AotMapSummary?,
+    busy: Boolean,
+    error: String?,
+    onAnalyze: () -> Unit,
+    onOpenJson: () -> Unit,
+) {
+    val tokens = LocalTessella.current
+    val cardBg = tokens.textPrimary.copy(alpha = 0.04f.coerceIn(0f, 1f))
+    val chipBg = tokens.accent.copy(alpha = 0.14f.coerceIn(0f, 1f))
+    SectionPanel(stringResource(R.string.aot_map_section_title), glyph = Glyph.Map) {
+        when {
+            busy -> {
+                Meter(null)
+                Text(stringResource(R.string.aot_map_analyzing), style = tokens.type.bodySmall, color = tokens.accentText)
+            }
+            summary != null -> {
+                val dateLabelText = summary.generatedAt.ifBlank { "-" }
+                Text(
+                    stringResource(R.string.aot_map_status_ready, dateLabelText),
+                    style = tokens.type.bodySmall,
+                    color = tokens.textPrimary,
+                )
+                Text(
+                    stringResource(
+                        R.string.aot_map_summary_totals,
+                        summary.engine,
+                        countLabel(summary.totalLibraries.toLong()),
+                        countLabel(summary.totalFunctions.toLong()),
+                        countLabel(summary.totalCodeBlocks.toLong()),
+                    ),
+                    style = tokens.type.bodySmall,
+                    color = tokens.textSecondary,
+                )
+                for (lib in summary.libraries.take(6)) {
+                    AotLibraryCard(lib, cardBg, chipBg)
+                }
+            }
+            else -> {
+                Text(
+                    stringResource(R.string.aot_map_status_missing),
+                    style = tokens.type.bodySmall,
+                    color = tokens.textSecondary,
+                )
+            }
+        }
+        if (!error.isNullOrBlank()) {
+            ErrorNote(stringResource(R.string.aot_map_failed, error))
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.s),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.s),
+        ) {
+            GlyphButton(
+                text = stringResource(if (summary == null) R.string.aot_map_analyze_btn else R.string.aot_map_refresh_btn),
+                glyph = Glyph.Map,
+                onClick = onAnalyze,
+                enabled = !busy,
+                primary = summary == null,
+            )
+            if (summary != null) {
+                GlyphButton(
+                    text = stringResource(R.string.aot_map_view_json),
+                    glyph = Glyph.Sliders,
+                    onClick = onOpenJson,
+                    enabled = !busy,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AotLibraryCard(
+    lib: AotLibrarySummary,
+    cardBg: androidx.compose.ui.graphics.Color,
+    chipBg: androidx.compose.ui.graphics.Color,
+) {
+    val tokens = LocalTessella.current
+    val shape = RoundedCornerShape(tokens.radii.small)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cardBg)
+            .border(1.dp, tokens.panelBorder, shape)
+            .padding(tokens.spacing.m),
+        verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                lib.name,
+                style = tokens.type.body,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                stringResource(
+                    R.string.aot_map_lib_meta,
+                    lib.abi,
+                    lib.render.glesVersion,
+                    lib.functionCount,
+                    lib.codeBlockCount,
+                ),
+                style = tokens.type.mono,
+                color = tokens.accentText,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(tokens.radii.small))
+                    .background(chipBg)
+                    .padding(horizontal = tokens.spacing.s, vertical = tokens.spacing.xxs),
+            )
+        }
+        val jniParts = buildList {
+            if (lib.jni.jniOnLoad) add(stringResource(R.string.aot_map_jni_onload))
+            if (lib.jni.likelyRegisterNatives) add(stringResource(R.string.aot_map_register_natives))
+            if (lib.jni.exportCount > 0) add("Java_* (${lib.jni.exportCount})")
+            if (lib.jni.sampleExports.isNotEmpty()) add(lib.jni.sampleExports.take(3).joinToString(", "))
+        }
+        AotCategoryLine(stringResource(R.string.aot_map_cat_jni), jniParts)
+
+        val renderParts = buildList {
+            if (lib.render.eglSwapBuffers) add(stringResource(R.string.aot_map_swap_buffers))
+            if (lib.render.resolutionOverridePoint) add(stringResource(R.string.aot_map_res_override))
+            if (lib.render.drawCalls.isNotEmpty()) add(lib.render.drawCalls.take(4).joinToString(", "))
+        }
+        AotCategoryLine(stringResource(R.string.aot_map_cat_render), renderParts)
+
+        val inputParts = buildList {
+            if (lib.inputSystem.gamepadAware) add(stringResource(R.string.aot_map_gamepad_aware))
+            if (lib.inputSystem.inputQueueCalls.isNotEmpty()) add(lib.inputSystem.inputQueueCalls.take(3).joinToString(", "))
+            if (lib.inputSystem.motionEventCalls.isNotEmpty()) add(lib.inputSystem.motionEventCalls.take(3).joinToString(", "))
+            if (lib.inputSystem.timerCalls.isNotEmpty()) {
+                add("${stringResource(R.string.aot_map_cat_timers)}: ${lib.inputSystem.timerCalls.take(3).joinToString(", ")}")
+            }
+        }
+        AotCategoryLine(stringResource(R.string.aot_map_cat_input), inputParts)
+    }
+}
+
+@Composable
+private fun AotCategoryLine(label: String, parts: List<String>) {
+    val tokens = LocalTessella.current
+    val summary = if (parts.isEmpty()) stringResource(R.string.aot_map_none) else parts.joinToString(" · ")
+    Text(
+        "$label: $summary",
+        style = tokens.type.bodySmall,
+        color = tokens.textSecondary,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /**

@@ -218,4 +218,34 @@
     <string name="ingame_ctrl_native">Nativo</string>
     <string name="ingame_ctrl_xbox">Xbox</string>
     <string name="ingame_ctrl_off">Apag.</string>
+
+    <!-- Inspector del Mapa AOT estructurado en GameSettingsScreen y GamePageScreen. -->
+    <string name="aot_map_section_title">Mapa AOT</string>
+    <string name="aot_map_status_ready">Generado (%1$s)</string>
+    <string name="aot_map_status_missing">Aún no generado</string>
+    <string name="aot_map_analyze_btn">Analizar mapa</string>
+    <string name="aot_map_refresh_btn">Actualizar mapa</string>
+    <string name="aot_map_analyzing">Analizando…</string>
+    <string name="aot_map_view_json">Ver / Exportar JSON</string>
+    <string name="aot_map_copy_json">Copiar JSON</string>
+    <string name="aot_map_copied">JSON copiado</string>
+    <string name="aot_map_export_json">Exportar JSON</string>
+    <string name="aot_map_exported">Exportado en %1$s</string>
+    <string name="aot_map_cat_libs">Bibliotecas (%1$d)</string>
+    <string name="aot_map_cat_blocks">Bloques / Funciones</string>
+    <string name="aot_map_cat_jni">JNI</string>
+    <string name="aot_map_cat_render">Render</string>
+    <string name="aot_map_cat_input">Entrada y Sistema</string>
+    <string name="aot_map_cat_timers">Temporizadores</string>
+    <string name="aot_map_none">Ninguno detectado</string>
+    <string name="aot_map_open_inspector">Inspeccionar Mapa AOT</string>
+    <string name="aot_map_json_title">Resumen JSON del Mapa AOT</string>
+    <string name="aot_map_failed">Error en el mapa: %1$s</string>
+    <string name="aot_map_gamepad_aware">Ejes de mando</string>
+    <string name="aot_map_swap_buffers">eglSwapBuffers</string>
+    <string name="aot_map_res_override">Punto de resolución</string>
+    <string name="aot_map_jni_onload">JNI_OnLoad</string>
+    <string name="aot_map_register_natives">RegisterNatives</string>
+    <string name="aot_map_summary_totals">%1$s · %2$s libs · %3$s funciones · %4$s bloques</string>
+    <string name="aot_map_lib_meta">%1$s · %2$s · %3$d fn · %4$d blq</string>
 </resources>

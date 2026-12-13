@@ -220,4 +220,34 @@
     <string name="ingame_ctrl_native">Native</string>
     <string name="ingame_ctrl_xbox">Xbox</string>
     <string name="ingame_ctrl_off">Off</string>
+
+    <!-- Structured AOT map inspector in GameSettingsScreen & GamePageScreen. -->
+    <string name="aot_map_section_title">AOT Map</string>
+    <string name="aot_map_status_ready">Generated (%1$s)</string>
+    <string name="aot_map_status_missing">Not generated yet</string>
+    <string name="aot_map_analyze_btn">Analyze map</string>
+    <string name="aot_map_refresh_btn">Update map</string>
+    <string name="aot_map_analyzing">Analyzing…</string>
+    <string name="aot_map_view_json">View / Export JSON</string>
+    <string name="aot_map_copy_json">Copy JSON</string>
+    <string name="aot_map_copied">JSON copied to clipboard</string>
+    <string name="aot_map_export_json">Export JSON</string>
+    <string name="aot_map_exported">Exported to %1$s</string>
+    <string name="aot_map_cat_libs">Libraries (%1$d)</string>
+    <string name="aot_map_cat_blocks">Blocks / Functions</string>
+    <string name="aot_map_cat_jni">JNI</string>
+    <string name="aot_map_cat_render">Render</string>
+    <string name="aot_map_cat_input">Input &amp; System</string>
+    <string name="aot_map_cat_timers">Timers</string>
+    <string name="aot_map_none">None detected</string>
+    <string name="aot_map_open_inspector">Inspect AOT Map</string>
+    <string name="aot_map_json_title">AOT Summary JSON</string>
+    <string name="aot_map_failed">Map failed: %1$s</string>
+    <string name="aot_map_gamepad_aware">Gamepad axes</string>
+    <string name="aot_map_swap_buffers">eglSwapBuffers</string>
+    <string name="aot_map_res_override">Resolution hook</string>
+    <string name="aot_map_jni_onload">JNI_OnLoad</string>
+    <string name="aot_map_register_natives">RegisterNatives</string>
+    <string name="aot_map_summary_totals">%1$s · %2$s libs · %3$s functions · %4$s blocks</string>
+    <string name="aot_map_lib_meta">%1$s · %2$s · %3$d fn · %4$d blk</string>
 </resources>

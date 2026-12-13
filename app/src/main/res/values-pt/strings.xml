@@ -206,4 +206,34 @@
     <string name="ingame_ctrl_native">Nativo</string>
     <string name="ingame_ctrl_xbox">Xbox</string>
     <string name="ingame_ctrl_off">Desl.</string>
+
+    <!-- Inspetor do Mapa AOT estruturado em GameSettingsScreen e GamePageScreen. -->
+    <string name="aot_map_section_title">Mapa AOT</string>
+    <string name="aot_map_status_ready">Gerado (%1$s)</string>
+    <string name="aot_map_status_missing">Ainda não gerado</string>
+    <string name="aot_map_analyze_btn">Analisar mapa</string>
+    <string name="aot_map_refresh_btn">Atualizar mapa</string>
+    <string name="aot_map_analyzing">Analisando…</string>
+    <string name="aot_map_view_json">Ver / Exportar JSON</string>
+    <string name="aot_map_copy_json">Copiar JSON</string>
+    <string name="aot_map_copied">JSON copiado</string>
+    <string name="aot_map_export_json">Exportar JSON</string>
+    <string name="aot_map_exported">Exportado em %1$s</string>
+    <string name="aot_map_cat_libs">Bibliotecas (%1$d)</string>
+    <string name="aot_map_cat_blocks">Blocos / Funções</string>
+    <string name="aot_map_cat_jni">JNI</string>
+    <string name="aot_map_cat_render">Render</string>
+    <string name="aot_map_cat_input">Input e Sistema</string>
+    <string name="aot_map_cat_timers">Timers</string>
+    <string name="aot_map_none">Nenhum detectado</string>
+    <string name="aot_map_open_inspector">Inspecionar Mapa AOT</string>
+    <string name="aot_map_json_title">Resumo JSON do Mapa AOT</string>
+    <string name="aot_map_failed">Falha no mapa: %1$s</string>
+    <string name="aot_map_gamepad_aware">Eixos de gamepad</string>
+    <string name="aot_map_swap_buffers">eglSwapBuffers</string>
+    <string name="aot_map_res_override">Ponto de resolução</string>
+    <string name="aot_map_jni_onload">JNI_OnLoad</string>
+    <string name="aot_map_register_natives">RegisterNatives</string>
+    <string name="aot_map_summary_totals">%1$s · %2$s libs · %3$s funções · %4$s blocos</string>
+    <string name="aot_map_lib_meta">%1$s · %2$s · %3$d fn · %4$d blc</string>
 </resources>
