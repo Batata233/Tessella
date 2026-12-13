@@ -182,21 +182,6 @@ class GuestLicenseDrmTest {
         assertEquals(21, installer.l)
     }
 
-    @Test
-    fun videoFocusChangesAreCountedAndNeverMoveTheTask() {
-        // The rewrite replaced the intro video's onWindowFocusChanged with
-        // the absorber: both edges must be swallowed -- the original called
-        // moveTaskToBack on focus loss and hid the whole guest task.
-        val counter = GuestLicense::class.java.getDeclaredField("videoFocusChanges")
-        counter.isAccessible = true
-        val base = counter.getInt(GuestLicense)
-
-        GuestLicense.videoFocusChanged(FakeUpdateCheckInstaller(), false)
-        GuestLicense.videoFocusChanged(FakeUpdateCheckInstaller(), true)
-
-        assertEquals(base + 2, counter.getInt(GuestLicense))
-    }
-
     /** Stands in for a machine the helper cannot fully read: e(I) is a no-op. */
     private class GuardlessInstaller {
         @JvmField

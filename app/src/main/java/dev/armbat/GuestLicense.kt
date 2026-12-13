@@ -40,6 +40,16 @@ object GuestLicense {
     fun enabled(context: Context, packageName: String): Boolean =
         prefs(context).getBoolean("$KEY.$packageName", false)
 
+    /** Resets all per-launch state so a relaunch or test starts clean. */
+    internal fun resetForLaunch() {
+        drmStubbedLogged = false
+        drmBillingLogged = false
+        drmStartFired = false
+        installerBypassFired = false
+        updateCheckSkipped = false
+        lastLicenseCallback = null
+    }
+
     /** Reads the switch for [packageName] and makes it this process's answer. */
     fun bind(context: Context, packageName: String): Boolean {
         val value = enabled(context, packageName)
@@ -48,10 +58,7 @@ object GuestLicense {
         // the fired flags and the stashed callback belong to the previous
         // archive's activities, and keeping them would both skip the new
         // launch's gates and hold a finished activity alive.
-        drmStartFired = false
-        installerBypassFired = false
-        updateCheckSkipped = false
-        lastLicenseCallback = null
+        resetForLaunch()
         return value
     }
 
@@ -258,7 +265,10 @@ object GuestLicense {
         // below -- the native's own Java callback is skipped by the patch.
         // Without the patch the native would exit the process on the absent
         // server state, so the reflection call stays behind the query.
-        if (GuestNatives.licenseNativeStartPatched()) {
+        val nativeStartPatched = runCatching {
+            GuestNatives.licenseNativeStartPatched()
+        }.getOrDefault(false)
+        if (nativeStartPatched) {
             runCatching {
                 type.getDeclaredMethod("nativeStart").apply { isAccessible = true }
                     .invoke(null)
@@ -460,6 +470,11 @@ object GuestLicense {
         if (installer == null || updateCheckSkipped) {
             return
         }
+        if (installer is android.app.Activity &&
+            (installer.isFinishing || installer.isDestroyed)
+        ) {
+            return
+        }
         updateCheckSkipped = true
         val type = installer.javaClass
         for (name in listOf("l", "i")) {
@@ -509,30 +524,42 @@ object GuestLicense {
         }
         // The launch path waits while .u (lost window focus) holds, and the
         // emulated window can drop focus again after the clear above: keep
-        // the flag down while the handoff settles. The state dump three
-        // seconds later makes a stall after the handoff attributable from
-        // the log alone.
+        // the flag down while the handoff settles without retaining a strong
+        // reference to a destroyed Activity.
         runCatching {
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            val installerRef = java.lang.ref.WeakReference(installer)
             repeat(6) { tick ->
                 handler.postDelayed({
+                    val current = installerRef.get() ?: return@postDelayed
+                    if (current is android.app.Activity &&
+                        (current.isFinishing || current.isDestroyed)
+                    ) {
+                        return@postDelayed
+                    }
                     runCatching {
                         val focus = type.getDeclaredField("u")
                         focus.isAccessible = true
-                        focus.setBoolean(installer, false)
+                        focus.setBoolean(current, false)
                     }
                 }, 500L * (tick + 1))
             }
             handler.postDelayed({
+                val current = installerRef.get() ?: return@postDelayed
+                if (current is android.app.Activity &&
+                    (current.isFinishing || current.isDestroyed)
+                ) {
+                    return@postDelayed
+                }
                 val parts = mutableListOf<String>()
                 for (name in listOf("l", "i", "U", "o", "u", "W", "be", "n")) {
                     val value = runCatching {
                         val field = type.getDeclaredField(name)
                         field.isAccessible = true
                         if (field.type == Integer.TYPE) {
-                            field.getInt(installer).toString()
+                            field.getInt(current).toString()
                         } else {
-                            field.get(installer).toString()
+                            field.get(current)?.toString()
                         }
                     }.getOrNull()
                     parts.add("$name=$value")
@@ -545,7 +572,7 @@ object GuestLicense {
                 runCatching {
                     val wifi = type.getDeclaredField("m")
                     wifi.isAccessible = true
-                    parts.add("m=" + if (wifi.get(installer) == null) "null" else "set")
+                    parts.add("m=" + if (wifi.get(current) == null) "null" else "set")
                 }
                 ArmbatLog.i(
                     "Armbat",
@@ -577,27 +604,6 @@ object GuestLicense {
         ArmbatLog.i(
             "Armbat",
             "offlineLicenseCompat: installer dialog suppressed (id=$screen)",
-        )
-    }
-
-    @Volatile
-    private var videoFocusChanges = 0
-
-    /**
-     * The Avatar HD intro-video focus absorber.
-     *
-     * The handoff video → game activity steals the video window's focus and
-     * the original `onWindowFocusChanged(false)` calls `moveTaskToBack(true)`:
-     * the whole guest task goes to the back and the host shows, leaving the
-     * game running hidden behind it. The rewrite calls this instead, so the
-     * focus change is logged and absorbed and the task stays in front.
-     */
-    @JvmStatic
-    fun videoFocusChanged(installer: Any?, hasFocus: Boolean) {
-        videoFocusChanges++
-        ArmbatLog.i(
-            "Armbat",
-            "offlineLicenseCompat: video focus=$hasFocus absorbed, task kept",
         )
     }
 

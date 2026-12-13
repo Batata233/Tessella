@@ -3,8 +3,11 @@ package android.webkit;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.AttributeSet;
 import android.util.Log;
 import android.view.View;
+
+import java.util.Map;
 
 /**
  * The container's android.webkit.WebView.
@@ -21,26 +24,42 @@ import android.view.View;
  * exists, accepts its configuration and stays blank is the honest answer: the
  * archive keeps its object, reads its settings, and the screens simply show
  * nothing -- exactly what a device without the servers would show. The load
- * still answers the way an immediate failure does: the page-started notice
- * goes out, the error arrives at once, the page-finished notice follows, and
- * the archive's own progress screens open and close instead of hanging on a
- * server that is not there. The notices run on the main thread, the thread the
- * platform's WebView uses for them, so the archive's dialogs stay on the
- * thread that owns its windows.
+ * notifies the client on the main thread with {@code onPageStarted} followed
+ * immediately by {@code onPageFinished} so progress screens open and close
+ * instead of hanging.
  *
- * The signatures mirror the platform's exactly -- the archive's dex resolves
- * its calls against these descriptors, so a shape that differs from the
- * platform's is a method the archive never finds. It extends the platform's
- * View because the archives add their WebView to view hierarchies like any
- * other widget.
+ * Limitations:
+ * - Extends {@link View} directly rather than {@code AbsoluteLayout}/{@code ViewGroup}.
+ * - XML {@code <WebView>} inflation via the framework {@code LayoutInflater}
+ *   still resolves the boot {@code WebView} class.
+ * - Classes in {@code android.webkit.*} outside the 5 container stand-ins
+ *   ({@code WebView}, {@code WebSettings}, {@code WebViewClient},
+ *   {@code WebChromeClient}, {@code SslErrorHandler}) resolve from the boot
+ *   class loader.
  */
 public class WebView extends View {
-    private WebSettings settings = new WebSettings();
+    private final WebSettings settings = new WebSettings();
     private String url = "";
     private WebViewClient client;
+    private WebChromeClient chromeClient;
 
     public WebView(Context context) {
         super(context);
+        Log.i("ArmbatWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
+    }
+
+    public WebView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        Log.i("ArmbatWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
+    }
+
+    public WebView(Context context, AttributeSet attrs, int defStyleAttr) {
+        super(context, attrs, defStyleAttr);
+        Log.i("ArmbatWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
+    }
+
+    public WebView(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
+        super(context, attrs, defStyleAttr, defStyleRes);
         Log.i("ArmbatWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
     }
 
@@ -52,6 +71,15 @@ public class WebView extends View {
         this.url = url == null ? "" : url;
         Log.i("ArmbatWebkit", "stand-in WebView loadUrl: " + this.url);
         notifyPage(this.url);
+    }
+
+    public void loadUrl(String url, Map<String, String> additionalHttpHeaders) {
+        loadUrl(url);
+    }
+
+    public void loadData(String data, String mimeType, String encoding) {
+        Log.i("ArmbatWebkit", "stand-in WebView loadData: " + mimeType);
+        notifyPage("");
     }
 
     // The ad SDKs feed their banner from an inline document rather than a
@@ -90,19 +118,51 @@ public class WebView extends View {
         return url;
     }
 
+    public String getTitle() {
+        return "";
+    }
+
+    public int getProgress() {
+        return 100;
+    }
+
+    public boolean canGoBack() {
+        return false;
+    }
+
+    public boolean canGoForward() {
+        return false;
+    }
+
     public void goBack() {
     }
 
     public void goForward() {
     }
 
+    public void reload() {
+        notifyPage(url);
+    }
+
     public void clearHistory() {
+    }
+
+    public void clearCache(boolean includeDiskFiles) {
+    }
+
+    public void clearView() {
+    }
+
+    public void setInitialScale(int scaleInPercent) {
     }
 
     public void stopLoading() {
     }
 
     public void addJavascriptInterface(Object object, String name) {
+    }
+
+    public void removeJavascriptInterface(String name) {
     }
 
     public void setScrollBarStyle(int style) {
@@ -119,17 +179,18 @@ public class WebView extends View {
         return client;
     }
 
-    // The ad SDKs attach their chrome client before loading; a stand-in that
-    // lacks the setter is a method the archive never finds and the view dies
-    // mid-initialization.
-    private WebChromeClient chromeClient;
-
     public void setWebChromeClient(WebChromeClient client) {
         this.chromeClient = client;
     }
 
     public WebChromeClient getWebChromeClient() {
         return chromeClient;
+    }
+
+    public void onPause() {
+    }
+
+    public void onResume() {
     }
 
     public void pause() {

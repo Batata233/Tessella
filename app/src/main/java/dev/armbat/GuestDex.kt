@@ -85,7 +85,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 49
+    private const val CACHE_VERSION = 50
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -140,6 +140,8 @@ object GuestDex {
     private const val DISPLAY_CLASS = "Landroid/view/Display;"
     private const val GUEST_DISPLAY = "Ldev/armbat/GuestDisplay;"
     private const val GUEST_ACTION_BAR = "Ldev/armbat/GuestActionBar;"
+    private const val GUEST_TASK = "Ldev/armbat/GuestTask;"
+    private const val MOVE_TASK_TO_BACK = "moveTaskToBack"
     private const val GUEST_SPLASH = "Ldev/armbat/GuestSplash;"
     private const val GUEST_BUILD = "Ldev/armbat/GuestBuild;"
     private const val GUEST_SO_LOADER = "Ldev/armbat/GuestSoLoader;"
@@ -272,10 +274,25 @@ object GuestDex {
 
     /** Gameloft's own shim: `licensing.d.a(listener)`, no Play library at all. */
     private const val GAMELOFT_LICENSE_CLASS = "Llicensing/d;"
+    private const val GAMELOFT_ANMP_PREFIX = "Lcom/gameloft/android/ANMP/"
     private const val GAND_AVHP_INSTALLER =
         "Lcom/gameloft/android/GAND/GloftAVHP/installer/GameInstaller;"
-    private const val GAND_AVHP_VIDEO =
-        "Lcom/gameloft/android/GAND/GloftAVHP/MyVideoView;"
+
+    /**
+     * Exact method-name prefixes matched by [drmCompat] even when the class sits
+     * outside `Lcom/gameloft/android/ANMP/` (for example GAND builds).
+     */
+    private val DRM_METHOD_NAMES = listOf(
+        "getConstString",
+        "getPrefFile",
+        "nativeAllow",
+        "setConst",
+        "setLongConst",
+        "setTime",
+        "processServer",
+        "initNativeAP",
+        "nativeStart",
+    )
 
     /** One lock per archive root, so a launch and import prewarm cannot race. */
     private val locks = ConcurrentHashMap<String, Any>()
@@ -414,6 +431,59 @@ object GuestDex {
         }
     }
 
+    internal fun scanPrefixes(
+        packageName: String,
+        data: File,
+        obb: File,
+        cpuInfo: String,
+        offlineLicense: Boolean,
+        externalRoot: String = GuestStorage.root().absolutePath,
+    ): List<String> {
+        val rules = rules(packageName, data.absolutePath, obb.absolutePath, cpuInfo, externalRoot)
+        return rules.map { it.first } + listOf(
+            PENDING_INTENT_CLASS,
+            ENVIRONMENT_CLASS,
+            DEX_CLASS_LOADER_CLASS,
+            CONNECTIVITY_MANAGER_CLASS,
+            DISPLAY_CLASS,
+            EGL10_CLASS,
+            EGL11_CLASS,
+            EGL14_CLASS,
+            GL_SURFACE_VIEW_CLASS,
+            ACTION_BAR_CLASS,
+            SPLASH_SCREEN_CLASS,
+            BUILD_CLASS,
+            PROCESS_CLASS,
+            SO_LOADER_CLASS,
+            PROCESS_BUILDER_CLASS,
+            RUNTIME_CLASS,
+            ADS_SDK_CLASS,
+            PLAY_SERVICES_UTIL_CLASS,
+            PLAY_SERVICES_AVAILABILITY_CLASS,
+            MOVE_TASK_TO_BACK,
+            // Networking and TLS. `adNetwork()` and `tlsProtocols()`
+            // rewrite these, so an archive that talks to the network
+            // through plain Java has to be scanned even when it holds
+            // none of the markers above.
+            URL_CLASS,
+            INET_ADDRESS_CLASS,
+            SSL_SOCKET_CLASS,
+        ) + HTTP_CONNECTION_CLASSES +
+            WINDOW_MANAGER_CLASSES +
+            LIBRARY_LISTER_PACKAGES +
+            if (offlineLicense) {
+                listOf(
+                    VENDING_LICENSE_CHECKER,
+                    OLD_VENDING_LICENSE_CHECKER,
+                    GAMELOFT_LICENSE_CLASS,
+                    GAMELOFT_ANMP_PREFIX,
+                    GAND_AVHP_INSTALLER,
+                ) + DRM_METHOD_NAMES
+            } else {
+                emptyList()
+            }
+    }
+
     /**
      * Rewrites every string constant that names one of the guest's paths.
      * `data` and `obb` are the guest's folders on the shared storage.
@@ -426,62 +496,20 @@ object GuestDex {
         cpuInfo: String,
         offlineLicense: Boolean,
         onStage: ((LaunchStage) -> Unit)? = null,
+        externalRoot: String = GuestStorage.root().absolutePath,
     ) {
         if (packageName.isEmpty()) {
             return
         }
-        // The DRM stubs and the install-screen bypass answer an archive whose
-        // data is already in the container: they stand in for the license
-        // server and the download the archive can no longer reach, which only
-        // makes sense once there is something to play. A fresh archive keeps
-        // its own installer and its own crash.
-        val drmGate = offlineLicense && data.exists()
-        val rules = rules(packageName, data.absolutePath, obb.absolutePath, cpuInfo)
+        // The DRM stubs and the install-screen bypass follow [offlineLicense]
+        // directly (and [cacheKey] already includes it), instead of depending
+        // on `data.exists()` which is always true once GuestStorage.ensure runs.
+        val drmGate = offlineLicense
+        val rules = rules(packageName, data.absolutePath, obb.absolutePath, cpuInfo, externalRoot)
         onStage?.invoke(LaunchStage.DEX_READ)
         if (!GuestDexScan.containsAny(
                 file,
-                rules.map { it.first } + listOf(
-                    PENDING_INTENT_CLASS,
-                    ENVIRONMENT_CLASS,
-                    DEX_CLASS_LOADER_CLASS,
-                    CONNECTIVITY_MANAGER_CLASS,
-                    DISPLAY_CLASS,
-                    EGL10_CLASS,
-                    EGL11_CLASS,
-                    EGL14_CLASS,
-                    GL_SURFACE_VIEW_CLASS,
-                    ACTION_BAR_CLASS,
-                    SPLASH_SCREEN_CLASS,
-                    BUILD_CLASS,
-                    PROCESS_CLASS,
-                    SO_LOADER_CLASS,
-                    PROCESS_BUILDER_CLASS,
-                    RUNTIME_CLASS,
-                    ADS_SDK_CLASS,
-                    PLAY_SERVICES_UTIL_CLASS,
-                    PLAY_SERVICES_AVAILABILITY_CLASS,
-                    // Networking and TLS. `adNetwork()` and `tlsProtocols()`
-                    // rewrite these, so an archive that talks to the network
-                    // through plain Java has to be scanned even when it holds
-                    // none of the markers above.
-                    URL_CLASS,
-                    INET_ADDRESS_CLASS,
-                    SSL_SOCKET_CLASS,
-                ) + HTTP_CONNECTION_CLASSES +
-                // The license entry points. `licenseCompat()` rewrites them,
-                // and an archive whose only interest is the licensing library
-                // holds none of the markers above.
-                (
-                    if (offlineLicense) {
-                        listOf(
-                            VENDING_LICENSE_CHECKER,
-                            OLD_VENDING_LICENSE_CHECKER,
-                            GAMELOFT_LICENSE_CLASS,
-                        )
-                    } else {
-                        emptyList()
-                    }
-                    ),
+                scanPrefixes(packageName, data, obb, cpuInfo, offlineLicense, externalRoot),
             )
         ) {
             ArmbatLog.i("Armbat", "dex paths: ${file.name} unchanged")
@@ -579,6 +607,7 @@ object GuestDex {
                         displayRotation(instruction)?.let { return it }
                         defaultDisplay(instruction)?.let { return it }
                         actionBar(instruction)?.let { return it }
+                        taskToBack(instruction)?.let { return it }
                         splashTheme(instruction)?.let { return it }
                         buildAbi(instruction)?.let { return it }
                         guestExec(instruction)?.let { return it }
@@ -668,49 +697,33 @@ object GuestDex {
                                 method.name == "b" && method.parameterTypes == listOf("I") &&
                                 method.definingClass == GAND_AVHP_INSTALLER ->
                                 "skipInstallerDialog"
-                             // The Avatar HD intro video: the handoff to the
-                             // game activity steals its window focus, and the
-                             // original onWindowFocusChanged(false) calls
-                             // moveTaskToBack(true) -- the whole guest task
-                             // goes to the back and the host shows, leaving
-                             // the game running hidden. The helper absorbs
-                             // the focus change instead. See
-                             // GuestLicense.videoFocusChanged.
-                             drmGate && isInstance && method.returnType == "V" &&
-                                 method.name == "onWindowFocusChanged" &&
-                                 method.parameterTypes == listOf("Z") &&
-                                 method.definingClass == GAND_AVHP_VIDEO ->
-                                 "videoFocusChanged"
                             else -> null
                         }
                         if (helper != null) {
                             val implementation = method.implementation
                             val receiver = implementation?.let {
-                                it.registerCount - (method.parameters.size + 1)
+                                receiverRegister(it.registerCount, method.parameterTypes)
                             }
+                            val carried = when (helper) {
+                                "skipInstallerDialog" -> listOf("Ljava/lang/Object;", "I")
+                                else -> listOf("Ljava/lang/Object;")
+                            }
+                            val carriedRegisterCount = parameterRegisterCount(carried)
                             if (implementation != null && receiver != null && receiver >= 0 &&
-                                receiver < implementation.registerCount
+                                receiver + carriedRegisterCount <= implementation.registerCount
                             ) {
                                 // The receiver sits in the first local register,
                                 // which can be above 15 in a long method: the
                                 // 4-bit encoding of INVOKE_STATIC cannot reach
                                 // it, the range form has no such limit.
-                                // The window spawner takes the layout id
-                                // through and the focus absorber takes the
-                                // boolean; the no-argument helpers do not.
-                                val carried = when (helper) {
-                                    "skipInstallerDialog" -> listOf("Ljava/lang/Object;", "I")
-                                    "videoFocusChanged" -> listOf("Ljava/lang/Object;", "Z")
-                                    else -> listOf("Ljava/lang/Object;")
-                                }
+                                // Wide parameters (J/D) occupy two register slots.
                                 val skip = ImmutableInstruction3rc(
                                     Opcode.INVOKE_STATIC_RANGE,
                                     receiver,
-                                    if (carried.size == 1) 1 else 2,
+                                    carriedRegisterCount,
                                     ImmutableMethodReference(
                                         if (helper == "skipInstaller" || helper == "skipUpdateCheck" ||
-                                            helper == "skipInstallerDialog" ||
-                                            helper == "videoFocusChanged"
+                                            helper == "skipInstallerDialog"
                                         ) {
                                             GUEST_LICENSE
                                         } else {
@@ -1820,6 +1833,48 @@ object GuestDex {
         return asStatic(instruction, target)
     }
 
+    /** Number of Dalvik register slots occupied by [parameterTypes] (J/D take 2). */
+    internal fun parameterRegisterCount(parameterTypes: List<CharSequence>): Int =
+        parameterTypes.sumOf { type ->
+            when (type.toString()) {
+                "J", "D" -> 2
+                else -> 1
+            }
+        }
+
+    /** First parameter register (`this` for an instance method) in [registerCount]. */
+    internal fun receiverRegister(registerCount: Int, parameterTypes: List<CharSequence>): Int =
+        registerCount - (1 + parameterRegisterCount(parameterTypes))
+
+    /**
+     * Redirects `Activity.moveTaskToBack(boolean)` (virtual and super calls) to
+     * [GuestTask], keeping the container's single guest task in foreground.
+     */
+    private fun taskToBack(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.name != MOVE_TASK_TO_BACK ||
+            reference.parameterTypes != listOf("Z") ||
+            reference.returnType != "Z"
+        ) {
+            return null
+        }
+        if (instruction.opcode != Opcode.INVOKE_VIRTUAL &&
+            instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE &&
+            instruction.opcode != Opcode.INVOKE_SUPER &&
+            instruction.opcode != Opcode.INVOKE_SUPER_RANGE
+        ) {
+            return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_TASK,
+            MOVE_TASK_TO_BACK,
+            listOf(OBJECT_TYPE, "Z"),
+            "Z",
+        )
+        return asStatic(instruction, target)
+    }
+
     /**
      * Activity.getActionBar() answers null for a child activity, and every
      * hosted guest is one (its mParent is the container, for finish()). The
@@ -1968,13 +2023,13 @@ object GuestDex {
         data: String,
         obb: String,
         cpuInfo: String,
+        externalRoot: String = GuestStorage.root().absolutePath,
     ): List<Pair<String, String>> {
         // Every spelling of the shared storage root names the container's folder:
         // the same path the framework's answer is redirected to (GuestEnvironment),
         // so a literal and a composed path reach the same files. A path already
         // inside the folder is matched first and left alone, or it would end up
         // nested inside itself.
-        val external = GuestStorage.root().absolutePath
         val dataParent = java.io.File(data).parent ?: data
         return listOf(
             // A guest that asks the kernel what its CPU can do from Java reads
@@ -1985,7 +2040,7 @@ object GuestDex {
             // the JIT emulates for native readers, and this is the same file, so
             // both halves of a guest describe one CPU.
             "/proc/cpuinfo" to cpuInfo,
-            external to external,
+            externalRoot to externalRoot,
             "/storage/emulated/0/Android/data/$packageName" to data,
             "/mnt/sdcard/Android/data/$packageName" to data,
             "/sdcard/Android/data/$packageName" to data,
@@ -2008,12 +2063,12 @@ object GuestDex {
             // the fragment must stay relative to it; naming the folder again
             // nests the tree inside itself and the archive never finds its obb.
             "/Android/obb" to "/android/obb",
-            "/storage/emulated/0" to external,
-            "/storage/self/primary" to external,
-            "/storage/sdcard0" to external,
-            "/storage/sdcard" to external,
-            "/mnt/sdcard" to external,
-            "/sdcard" to external,
+            "/storage/emulated/0" to externalRoot,
+            "/storage/self/primary" to externalRoot,
+            "/storage/sdcard0" to externalRoot,
+            "/storage/sdcard" to externalRoot,
+            "/mnt/sdcard" to externalRoot,
+            "/sdcard" to externalRoot,
         )
     }
 }

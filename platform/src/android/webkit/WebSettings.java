@@ -14,20 +14,37 @@ package android.webkit;
  * platform's is a method the archive never finds.
  */
 public class WebSettings {
-    private static final String USER_AGENT =
+    public static final int LOAD_DEFAULT = -1;
+    @Deprecated
+    public static final int LOAD_NORMAL = 0;
+    public static final int LOAD_CACHE_ELSE_NETWORK = 1;
+    public static final int LOAD_NO_CACHE = 2;
+    public static final int LOAD_CACHE_ONLY = 3;
+
+    private static final String DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; SM-F946U) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36";
 
+    private String userAgent = DEFAULT_USER_AGENT;
     private boolean javaScriptEnabled;
+    private boolean javaScriptCanOpenWindowsAutomatically;
+    private boolean domStorageEnabled;
     private boolean loadsImagesAutomatically = true;
     private String defaultTextEncodingName = "UTF-8";
+    private int cacheMode = LOAD_DEFAULT;
     private boolean supportMultipleWindows;
     private boolean loadWithOverviewMode;
     private boolean useWideViewPort;
     private boolean builtInZoomControls;
 
+    public void setUserAgentString(String ua) {
+        if (ua != null && !ua.isEmpty()) {
+            userAgent = ua;
+        }
+    }
+
     public String getUserAgentString() {
-        return USER_AGENT;
+        return userAgent;
     }
 
     public void setJavaScriptEnabled(boolean flag) {
@@ -102,5 +119,32 @@ public class WebSettings {
 
     public String getDefaultTextEncodingName() {
         return defaultTextEncodingName;
+    }
+
+    public void setCacheMode(int mode) {
+        cacheMode = mode;
+    }
+
+    public int getCacheMode() {
+        return cacheMode;
+    }
+
+    public void setDomStorageEnabled(boolean flag) {
+        domStorageEnabled = flag;
+    }
+
+    public boolean getDomStorageEnabled() {
+        return domStorageEnabled;
+    }
+
+    public void setDatabaseEnabled(boolean flag) {
+    }
+
+    public void setJavaScriptCanOpenWindowsAutomatically(boolean flag) {
+        javaScriptCanOpenWindowsAutomatically = flag;
+    }
+
+    public boolean getJavaScriptCanOpenWindowsAutomatically() {
+        return javaScriptCanOpenWindowsAutomatically;
     }
 }
