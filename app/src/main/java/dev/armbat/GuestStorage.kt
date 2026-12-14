@@ -51,6 +51,41 @@ object GuestStorage {
 
     fun externalCacheDir(packageName: String): File = File(externalDir(packageName), "cache")
 
+    private const val UNPACKED_ASSET_THRESHOLD_BYTES = 1L * 1024L * 1024L
+    private val INTERNAL_RUNTIME_DIRS = setOf("decrawsolib", "lib", "cache", "temp", "shader_info_cache")
+
+    /**
+     * Resolves the directory returned by `Context.getExternalFilesDir(null)`.
+     * Keeps `external/files` separate from internal `files` by default, but
+     * falls back to `files` when `external/files` is empty and `files` already
+     * holds unpacked shared-storage game assets (e.g. from an `Android/data/<pkg>/files`
+     * archive).
+     */
+    fun resolveExternalFilesDir(packageName: String): File =
+        resolveExternalFilesDir(externalFilesDir(packageName), File(dataDir(packageName), "files"))
+
+    internal fun resolveExternalFilesDir(external: File, internal: File): File {
+        if (hasVisibleEntries(external)) return external
+        if (hasUnpackedGameData(internal)) return internal
+        return external
+    }
+
+    private fun hasVisibleEntries(dir: File): Boolean =
+        dir.listFiles()?.any { !it.name.equals(".nomedia", ignoreCase = true) } == true
+
+    private fun hasUnpackedGameData(dir: File): Boolean {
+        val entries = dir.listFiles() ?: return false
+        return entries.any { entry ->
+            if (entry.name.equals(".nomedia", ignoreCase = true)) {
+                false
+            } else if (entry.isDirectory) {
+                entry.name.lowercase() !in INTERNAL_RUNTIME_DIRS && hasVisibleEntries(entry)
+            } else {
+                entry.length() >= UNPACKED_ASSET_THRESHOLD_BYTES
+            }
+        }
+    }
+
     private fun externalDir(packageName: String): File = File(dataDir(packageName), "external")
 
     /** The guest's expansion files, the stand-in for Android/obb. */

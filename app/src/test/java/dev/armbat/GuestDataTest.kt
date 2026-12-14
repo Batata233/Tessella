@@ -238,4 +238,53 @@ class GuestDataTest {
         assertEquals(true, GuestData.hasSharedLayout("com.gameloft.android.ANMP.GloftCAHM/files/a.dat"))
         assertEquals(true, GuestData.hasSharedLayout("GloftN2HP/actors.gla"))
     }
+
+    @Test
+    fun prefersExternalFilesWhenNonEmpty() {
+        val root = Files.createTempDirectory("tessella-ext-1").toFile()
+        try {
+            val external = File(root, "external/files").apply { mkdirs() }
+            val internal = File(root, "files").apply { mkdirs() }
+            File(external, "user.dat").writeBytes(ByteArray(16))
+            File(internal, "big.obb").writeBytes(ByteArray(1024 * 1024 + 16))
+            assertEquals(external, GuestStorage.resolveExternalFilesDir(external, internal))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fallsBackToInternalFilesWhenExternalEmptyAndInternalHasAssets() {
+        val root = Files.createTempDirectory("tessella-ext-2").toFile()
+        try {
+            val external = File(root, "external/files").apply { mkdirs() }
+            val internal = File(root, "files").apply { mkdirs() }
+            File(external, ".nomedia").writeText("")
+            val largeFile = File(internal, "main.sa2.game.obb").apply { writeBytes(ByteArray(1024 * 1024)) }
+            assertEquals(internal, GuestStorage.resolveExternalFilesDir(external, internal))
+
+            largeFile.delete()
+            val sub = File(internal, "data").apply { mkdirs() }
+            File(sub, "level.pak").writeText("ok")
+            assertEquals(internal, GuestStorage.resolveExternalFilesDir(external, internal))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun keepsExternalFilesWhenInternalOnlyHasSmallOrRuntimeFiles() {
+        val root = Files.createTempDirectory("tessella-ext-3").toFile()
+        try {
+            val external = File(root, "external/files").apply { mkdirs() }
+            val internal = File(root, "files").apply { mkdirs() }
+            File(internal, ".nomedia").writeText("")
+            File(internal, "settings").writeBytes(ByteArray(256))
+            val runtimeLibDir = File(internal, "DecRawsoLib").apply { mkdirs() }
+            File(runtimeLibDir, "libgame.so").writeBytes(ByteArray(2048))
+            assertEquals(external, GuestStorage.resolveExternalFilesDir(external, internal))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

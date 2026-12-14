@@ -282,6 +282,7 @@ class GuestLauncher(private val host: Activity) {
         private val guestPackage: String,
         private val startGuest: (Intent) -> Boolean,
         private val nativeHost: Boolean = false,
+        private val autoServicesFramework: Boolean = false,
     ) : ContextWrapper(base) {
         private var guestTheme: Resources.Theme? = null
 
@@ -312,7 +313,7 @@ class GuestLauncher(private val host: Activity) {
                 guestResources,
                 guestLibraryDir,
                 baseContext.packageName,
-                GuestServicesFramework.shown(baseContext, guestPackage),
+                GuestServicesFramework.shown(baseContext, guestPackage) || autoServicesFramework,
                 GuestStorage.dataDir(guestPackage).absolutePath,
             )
         }
@@ -667,7 +668,7 @@ class GuestLauncher(private val host: Activity) {
          * the directory through the path this call hands them.
          */
         override fun getExternalFilesDir(type: String?): File {
-            val root = GuestStorage.externalFilesDir(guestPackage)
+            val root = GuestStorage.resolveExternalFilesDir(guestPackage)
             val dir = if (type == null) root else File(root, type)
             if (!dir.exists()) {
                 GuestStorage.ensure(guestPackage)
@@ -1090,6 +1091,7 @@ class GuestLauncher(private val host: Activity) {
     // NullPointerException from the bar the container strips off every guest
     // window; such an app keeps the bar its theme gives it, like on a device.
     private var guestUsesActionBar = false
+    private var guestUsesLegacyGcm = false
 
     /**
      * Hosts the guest's decor view at the virtual aspect ratio and maps touches
@@ -1817,6 +1819,12 @@ class GuestLauncher(private val host: Activity) {
         if (guestUsesActionBar) {
             ArmbatLog.i(TAG, "guest uses its action bar: the window keeps it")
         }
+        guestUsesLegacyGcm = dexFiles
+            .filter { it.name != "guestplatform.dex" }
+            .any { GuestDexScan.containsAny(it, listOf("Lcom/google/android/gcm/GCMRegistrar;")) }
+        if (guestUsesLegacyGcm) {
+            ArmbatLog.i(TAG, "guest uses legacy GCMRegistrar: exposing com.google.android.gsf")
+        }
         // The archive's own target SDK, read before anything native happens: the
         // guest's linker needs it to keep the behaviour this build was tested
         // against.
@@ -2111,6 +2119,7 @@ class GuestLauncher(private val host: Activity) {
             prepared.packageName,
             startGuest = { startGuestActivity(it, -1) },
             nativeHost = prepared.nativeHost,
+            autoServicesFramework = guestUsesLegacyGcm,
         )
         GuestDisplay.setVirtual(measuredDisplay(screen.display.display))
         val guestLibraries = File(host.codeCacheDir.absolutePath + GUEST_LIBRARY_DIR)
@@ -2170,7 +2179,7 @@ class GuestLauncher(private val host: Activity) {
                     library,
                     prepared.resources.assets,
                     File(GuestStorage.dataDir(prepared.packageName), "files").absolutePath,
-                    GuestStorage.externalFilesDir(prepared.packageName).absolutePath,
+                    GuestStorage.resolveExternalFilesDir(prepared.packageName).absolutePath,
                     GuestStorage.obbDir(prepared.packageName).absolutePath,
                     android.os.Build.VERSION.SDK_INT,
                 ).trim(),

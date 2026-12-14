@@ -29,6 +29,15 @@ class GuestDexScanTest {
     }
 
     @Test
+    fun detectsLegacyGcmRegistrarDescriptor() {
+        val gcmDex = dexWith("hello", "Lcom/google/android/gcm/GCMRegistrar;")
+        val cleanDex = dexWith("hello", "Lcom/example/Other;")
+
+        assertTrue(GuestDexScan.containsAny(gcmDex, listOf("Lcom/google/android/gcm/GCMRegistrar;")))
+        assertFalse(GuestDexScan.containsAny(cleanDex, listOf("Lcom/google/android/gcm/GCMRegistrar;")))
+    }
+
+    @Test
     fun malformedDexFallsBackToRewrite() {
         assertTrue(GuestDexScan.containsAny(byteArrayOf(1, 2, 3), listOf("/sdcard")))
     }
