@@ -157,3 +157,41 @@ Todas as correções genéricas planejadas em P1–P5 foram implementadas em `ma
     2. *MC Sandstorm HD*: cena 3D Missão 1 limpa com decodificação SW PVRTC (`glDrawElements=18358`, `glCompressedTexImage2D=347`, 0 faults, [mc_sandstorm_release.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/mc_sandstorm_release.png)).
     3. *Modern Combat 3: Fallen Nation*: combate FPS Missão 1 em 3D (`glCreateProgram=114`, `glDrawElements=340457`, `glCompressedTexImage2D=1816`, 0 faults, [mc3_release.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/mc3_release.png)).
     4. *MC2: Black Pegasus HD*: fallback genérico de fonte aplicado (`CODE2000.ttf`/`wqyzenhei.ttf` → `RobotoStatic-Regular.ttf`), Menu Principal 3D renderizado (`glDrawElements=13427`, 0 faults, [mc2_release.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/release/mc2_release.png)).
+
+---
+
+## 7. Instalador Universal & Expansão de Catálogo (`c89216e` → `ced34e2`)
+
+### A. Commits entregues
+- **`c89216e`**: Instalador Universal (`PackageInstaller.kt`, `GuestData.kt`, `Library.kt`, `MainActivity.kt`, `Dialogs.kt`) com detecção por magic bytes para APKs, installers empacotados, `.zip`/XAPK, splits e dados.
+- **`eb7840c`**: Batch A genérico — `CHANGE_WIFI_STATE` no manifesto, despacho de `Activity` ativa em `GuestContext.wrapReceiver`, validação eager de referências/try-blocks/debug-items em `GuestDex.sanitizeTruncatedMethod`, `<uses-library android:name="android.test.base" android:required="false" />`, setters `WebSettings.setAppCachePath`/`setAppCacheMaxSize` (`platform/`) e normalização de `<pkg>/<files|cache>/` e `GloftXXXX/` em `GuestData.shared`.
+- **`ced34e2`**: Batch B genérico — detecção automática de `Lcom/google/android/gcm/GCMRegistrar;` para expor `com.google.android.gsf` no `GuestLauncher`, e fallback genérico `GuestStorage.resolveExternalFilesDir` para caches extraídos em `android/data/<pkg>/files/`.
+
+### B. Triagem dos 14 Novos Títulos Únicos no AYN Thor (`192.168.1.198:5555`)
+
+| Título | Pacote / Versão | Classificação | Evidência observada no Thor |
+| :--- | :--- | :---: | :--- |
+| **Raging Thunder 2** | `com.polarbit.rthunder2lite` (`1.0.16`) | **`PASS (GAMEPLAY)`** | Corrida 3D ativa a `156 KM/H` ([rt2_race.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/new_batch2/rt2_race.png), `glDrawElements=18871`, `glBindTexture=21920`). |
+| **Cars: Fast as Lightning** | `com.gameloft.android.ANMP.GloftCAHM` (`1.3.4d`) | **`PASS (GAMEPLAY)`** | Gameplay 3D estável (`glCreateProgram=164`, `glDrawElements=28780`, `glCompressedTexImage2D=1908`). |
+| **Asphalt 7: Heat** | `com.gameloft.android.ANMP.GloftA7HM` (`1.1.2h`) | **`PASS (ENGINE / TELA INICIAL)`** | Superou `WifiException`, `junit.framework.Assert` e `GCMRegistrar`; `glCreateProgram=59`, `glDrawElements=8176` ([a7_menu.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/new_batch2/a7_menu.png)). |
+| **FIFA 14** | `com.ea.game.fifa14_row` (`1.3.6`) | **`PASS (EULA / TÍTULO / IDADE)`** | Superou `WebSettings.setAppCachePath`, passou pelo EULA e tela `"TOQUE PARA CONTINUAR"` até seleção de idade ([fifa14_menu2.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/new_batch2/fifa14_menu2.png), `glDrawArrays=19503`). |
+| **Asphalt 8 (v1.9.0f)** | `com.gameloft.android.GAND.GloftA8SS` (`1.9.0f`) | **`PASS (IDADE / PRIVACIDADE)`** | Com `main.sa2.Asphalt8.obb` + `d_o_w_n_l_o_a_d_e_d.txt` em `external/files`, renderiza em 1080p sem pedir download ([a8ss_menu.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/new_batch2/a8ss_menu.png), `glDrawElements=9622`). |
+| **The Amazing Spider-Man HD** | `com.gameloft.android.ANMP.GloftAMHM` (`1.2.3e`) | **`PASS (CUTSCENE / TÍTULO)`** | Vídeo e menu inicial ativos ([tasm1_gameplay.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/new_batch2/tasm1_gameplay.png), `glDrawElements=62132` no boot). |
+| **N.O.V.A. 2 HD** | `com.gameloft.android.GAND.GloftN2HP` (`1.0.5`) | **`PASS (MENU 3D)`** | Menu 3D da Terra renderizando após vídeo ([nova2_3d_mission.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/new_batch2/nova2_3d_mission.png), `glCreateProgram=34`, `glDrawElements=62848`). |
+| **The Dark Knight Rises** | `com.gameloft.android.AMAZ.GloftKRAS` (`1.1.6`) | **`SPLASH 3D / KIWI`** | Reescrita DEX limpa + `resolveExternalFilesDir` eliminaram `SIGSEGV`; para em `SplashScreenActivity` após `Kiwi: COMMAND_SERVICE_NOT_INSTALLED` (`glCreateProgram=103`, `glDrawElements=1068`). |
+| **N.O.V.A. Legacy** | `com.gameloft.android.ANMP.GloftNOHM` (`5.8.3c`) | **`CRASH (NATIVE)`** | `__stack_chk_fail` em `libNOVA.so+0x1349a90` (`sub sp, #180`) ao montar caminhos longos de shader em `external/files`. |
+| **Asphalt Nitro** | `com.gameloft.android.ANMP.GloftAGHM` (`1.7.6a`) | **`CRASH (NATIVE)`** | `SIGSEGV` em `libc.so memset+0x74` (`addr=0x18`) após chamadas JNI `GetArrayLength` / `GetByteArrayRegion`. |
+| **The Amazing Spider-Man 2** | `com.gameloft.android.ANMP.GloftASHM` (`1.2.8d` mod) | **`CRASH (NATIVE)`** | `SIGSEGV` em `libtasm2.so+0x3fd4f4` (ponteiro GOT global `0x133a8b4` nulo durante `GL2JNILib.step`). |
+| **The Sims 3** | `com.eamobile.sims3_row_qwf` (`1.6.11`) | **`DRM / DEVICE CHECK`** | Supera LVL compat (`offlineLicenseCompat: active`) e bloqueia na checagem interna EA (`"not authorized"`). |
+| **Brothers in Arms 3** | `com.gameloft.android.ANMP.GloftA3HM` (`1.5.4a`) | **`MISSING DATA`** | Sem cache/OBB nos Downloads (para na tela oficial pedindo 413 MB). |
+| **Asphalt 8 v7.5.0i / Xtreme / MK v7.3.0 / RR3** | 64-bit / Modernos | **`FORA DO ESCOPO`** | `arm64-v8a` / `targetSdk 33..36` ou servidor encerrado (*Xtreme*); duplicata SHA-256 em *Asphalt 8 v7.5.0i (1)*. |
+
+### C. Gate Final (`ced34e2`)
+- **JVM (`./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon`):** **35 suítes, 244 testes, 0 falhas, 0 pulados**.
+- **Release (`./gradlew :app:assembleRelease` com R8):**
+  - `APK/debug/tessella-debug.apk`: **`29,007,451 bytes` (`27.66 MiB`)**
+  - [tessella-release.apk](file:///home/dfdx047/AndroidStudioProjects/Tessella/APK/release/tessella-release.apk): **`15,495,246 bytes` (`14.78 MiB`)** (**`-46.58%`**).
+- **Smoke test Release (`dev.dfd.tessella`) no AYN Thor (`0` erros de ofuscação R8/JNI):**
+  - *Raging Thunder 2*: `glDrawElements=560`, 0 erros ([rel_rt2.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/new_batch2/rel_rt2.png)).
+  - *Asphalt 7: Heat*: `glDrawElements=668`, 0 erros ([rel_a7.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/new_batch2/rel_a7.png)).
+  - *FIFA 14*: `glCreateProgram=5`, `glDrawArrays=1096`, 0 erros ([rel_fifa14.png](file:///home/dfdx047/AndroidStudioProjects/Tessella/build/lab/new_batch2/rel_fifa14.png)).
