@@ -147,6 +147,22 @@
     <string name="data_empty_zip">No hay nada que descomprimir en %1$s</string>
     <string name="data_failed">No se pudo copiar %1$s</string>
     <string name="data_no_space">No hay espacio para %1$s</string>
+    <string name="install_stage_staging">Preparando archivo…</string>
+    <string name="install_stage_inspecting">Analizando paquete…</string>
+    <string name="install_stage_extracting_apk">Extrayendo APK del juego…</string>
+    <string name="install_stage_merging_splits">Uniendo splits del APK…</string>
+    <string name="install_stage_importing_apk">Instalando en la biblioteca…</string>
+    <string name="install_stage_extracting_obb">Copiando archivos OBB…</string>
+    <string name="install_stage_extracting_data">Extrayendo datos del juego…</string>
+    <string name="install_done_title">%1$s instalado</string>
+    <string name="install_done_updated_title">Datos del juego actualizados</string>
+    <string name="install_done_detail_full">OBBs instalados: %1$d · Archivos de datos: %2$d</string>
+    <string name="install_done_detail_bundle">Paquete combinado y listo para jugar.</string>
+    <string name="install_done_detail_wrapper">APK real y archivos de expansión extraídos del instalador.</string>
+    <string name="install_failed_title">No se pudo instalar %1$s</string>
+    <string name="install_failed_no_apk">No se encontró un APK válido en el paquete.</string>
+    <string name="install_batch_done">Paquetes procesados (%1$d)</string>
+    <string name="install_batch_summary">Instalados: %1$d · Datos/OBB: %2$d · Ya en biblioteca: %3$d</string>
 
     <!-- El menú de una pulsación larga sobre un icono. -->
     <string name="menu_delete">Eliminar del dispositivo</string>

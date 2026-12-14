@@ -112,26 +112,43 @@ object GuestData {
     fun shared(relative: String): String {
         val parts = relative.split('/')
         for (index in 0 until parts.size - 1) {
-            if (!parts[index].equals("android", ignoreCase = true)) {
-                continue
-            }
-            val kind = parts[index + 1].lowercase()
-            if (kind != "obb" && kind != "data") {
-                continue
-            }
-            val rest = parts.drop(index + 2)
-            // A dump of the obb folder itself has no package directory around
-            // the file; the file name still names its owner.
-            if (kind == "obb" && rest.size == 1) {
-                val file = expansion(rest[0])
-                if (file != null) {
-                    return "android/obb/${file.packageName}/${rest[0]}"
+            if (parts[index].equals("android", ignoreCase = true)) {
+                val kind = parts[index + 1].lowercase()
+                if (kind == "obb" || kind == "data") {
+                    val rest = parts.drop(index + 2)
+                    // A dump of the obb folder itself has no package directory around
+                    // the file; the file name still names its owner.
+                    if (kind == "obb" && rest.size == 1) {
+                        val file = expansion(rest[0])
+                        if (file != null) {
+                            return "android/obb/${file.packageName}/${rest[0]}"
+                        }
+                    }
+                    return (listOf("android", kind) + rest).joinToString("/")
                 }
             }
-            return (listOf("android", kind) + rest).joinToString("/")
+            if (parts[index].equals("gameloft", ignoreCase = true) &&
+                parts[index + 1].equals("games", ignoreCase = true)
+            ) {
+                val rest = parts.drop(index + 2)
+                if (rest.isNotEmpty()) {
+                    return (listOf("gameloft", "games") + rest).joinToString("/")
+                }
+            }
         }
         val expansion = expansion(parts.last()) ?: return relative
         return "android/obb/${expansion.packageName}/${parts.last()}"
+    }
+
+    /**
+     * True when [relative] already maps cleanly into the container's shared tree
+     * (`android/obb/...`, `android/data/...`, or legacy `gameloft/games/...`).
+     */
+    fun hasSharedLayout(relative: String): Boolean {
+        val mapped = shared(relative)
+        return mapped.startsWith("android/obb/") ||
+            mapped.startsWith("android/data/") ||
+            mapped.startsWith("gameloft/games/")
     }
 
     /** The name the picker's provider reports for a document. */

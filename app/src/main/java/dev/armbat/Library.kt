@@ -84,14 +84,6 @@ class Library(private val context: Context) {
      * updated.
      */
     fun import(uri: Uri): Import {
-        val directory = GuestStorage.root()
-        if (!directory.isDirectory && !directory.mkdirs()) {
-            return Import.Unreadable
-        }
-        // Staged in the container's private directory on purpose: scan() reads
-        // the library folder, and a half-written archive next to the library is
-        // both an invisible extra entry and a duplicate of itself while its
-        // metadata is being compared.
         val incoming = File(context.filesDir, "import.apk")
         incoming.delete()
         try {
@@ -102,15 +94,30 @@ class Library(private val context: Context) {
             incoming.delete()
             return Import.Unreadable
         }
+        return importFile(incoming, moveSource = true)
+    }
 
-        val parsed = inspect(incoming.absolutePath) ?: run {
-            incoming.delete()
+    /**
+     * Validates and installs an APK file already staged on local storage.
+     *
+     * When [moveSource] is true, [stagedApk] is moved (or copied + deleted) into
+     * the library and deleted on duplicate/error; when false, [stagedApk] is
+     * copied and left untouched for the caller.
+     */
+    fun importFile(stagedApk: File, moveSource: Boolean = true): Import {
+        val directory = GuestStorage.root()
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            if (moveSource) stagedApk.delete()
+            return Import.Unreadable
+        }
+        val parsed = inspect(stagedApk.absolutePath) ?: run {
+            if (moveSource) stagedApk.delete()
             return Import.Unreadable
         }
 
         val existing = scan().filter { it.packageName == parsed.packageName }
         if (existing.any { it.version == parsed.version }) {
-            incoming.delete()
+            if (moveSource) stagedApk.delete()
             return Import.Duplicate(parsed)
         }
 
@@ -124,13 +131,17 @@ class Library(private val context: Context) {
             target.delete()
         }
         val written = runCatching {
-            if (!incoming.renameTo(target)) {
-                incoming.copyTo(target, overwrite = true)
-                incoming.delete()
+            if (moveSource) {
+                if (!stagedApk.renameTo(target)) {
+                    stagedApk.copyTo(target, overwrite = true)
+                    stagedApk.delete()
+                }
+            } else {
+                stagedApk.copyTo(target, overwrite = true)
             }
         }.isSuccess
         if (!written) {
-            incoming.delete()
+            if (moveSource) stagedApk.delete()
             return Import.Unreadable
         }
         // The data and obb folders exist before the game is ever started, so a

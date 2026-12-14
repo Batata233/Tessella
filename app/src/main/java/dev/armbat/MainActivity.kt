@@ -113,6 +113,9 @@ class MainActivity : ComponentActivity() {
     /** An archive handed over by another application, consumed by [Shell]. */
     private var pendingImport by mutableStateOf<Uri?>(null)
 
+    /** Tessella (só depuração): caminho local passado via `--es install <caminho>`. */
+    private var pendingInstallPath by mutableStateOf<String?>(null)
+
     /**
      * An archive the shell has been asked to start from outside itself: the dev
      * hook over adb, or a shortcut pinned on the phone's home screen. Consumed
@@ -195,6 +198,7 @@ class MainActivity : ComponentActivity() {
         applyControllerExtra(intent)
         applyGraphicsExtras(intent)
         applyShowUpdateExtra(intent)
+        applyInstallExtra(intent)
         if (intent?.getBooleanExtra(EXTRA_RESTART_GUEST, false) == true) {
             intent?.removeExtra(EXTRA_RESTART_GUEST)
             restartDelayRequested = true
@@ -207,6 +211,14 @@ class MainActivity : ComponentActivity() {
             pendingImport = viewArchive(intent)
         }
         setContent { ShellRoot() }
+    }
+
+    /** Tessella (só depuração): `--es install <caminho>` dispara o instalador universal. */
+    private fun applyInstallExtra(request: Intent?) {
+        if (BuildConfig.BUILD_TYPE != "debug") return
+        val path = request?.getStringExtra(EXTRA_INSTALL) ?: return
+        request.removeExtra(EXTRA_INSTALL)
+        pendingInstallPath = path
     }
 
     /** Tessella: toque na notificação de atualização abre a oferta na biblioteca. */
@@ -394,6 +406,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         applyShowUpdateExtra(intent)
+        applyInstallExtra(intent)
         if (intent.getBooleanExtra(EXTRA_RESTART_GUEST, false)) {
             intent.removeExtra(EXTRA_RESTART_GUEST)
             restartDelayRequested = true
@@ -745,6 +758,7 @@ class MainActivity : ComponentActivity() {
         var zipApp by remember { mutableStateOf<ApkInfo?>(null) }
         var zipTarget by remember { mutableStateOf(GuestData.Target.ROOT) }
         var dataName by remember { mutableStateOf("") }
+        var dataDetail by remember { mutableStateOf("") }
         // -1 when nothing is being written; the panel reads it as a percentage.
         var dataPercent by remember { mutableStateOf(-1) }
         var dataJob by remember { mutableStateOf<Job?>(null) }
@@ -1046,40 +1060,14 @@ class MainActivity : ComponentActivity() {
             onDispose { onResumed = null }
         }
 
-        // One import path for both the file picker and an APK opened from
-        // outside the container, so a tap on an archive behaves the same way
-        // wherever it happens.
-        suspend fun importArchive(uri: android.net.Uri) {
-            if (!requireStorage()) {
-                return
-            }
-            busy = true
-            val result = withContext(Dispatchers.IO) { library.import(uri) }
-            busy = false
-            when (result) {
-                is Library.Import.Added -> {
-                    screen = Screen.Home
-                    refresh()
-                    if (result.app.only64Bit) {
-                        notice = Notice(
-                            title = context.getString(R.string.only_64bit_title),
-                            text = context.getString(R.string.only_64bit_import, result.app.label),
-                        )
-                    }
-                }
-
-                is Library.Import.Duplicate -> notice = Notice(
-                    title = context.getString(R.string.error_already_added),
-                    text = context.getString(
-                        R.string.error_already_added_detail,
-                        result.app.label,
-                    ),
-                )
-
-                Library.Import.Unreadable -> notice = Notice(
-                    title = context.getString(R.string.error_read_apk),
-                )
-            }
+        fun installStageLabel(stage: PackageInstaller.InstallStage): String = when (stage) {
+            PackageInstaller.InstallStage.STAGING -> context.getString(R.string.install_stage_staging)
+            PackageInstaller.InstallStage.INSPECTING -> context.getString(R.string.install_stage_inspecting)
+            PackageInstaller.InstallStage.EXTRACTING_APK -> context.getString(R.string.install_stage_extracting_apk)
+            PackageInstaller.InstallStage.MERGING_SPLITS -> context.getString(R.string.install_stage_merging_splits)
+            PackageInstaller.InstallStage.IMPORTING_APK -> context.getString(R.string.install_stage_importing_apk)
+            PackageInstaller.InstallStage.EXTRACTING_OBB -> context.getString(R.string.install_stage_extracting_obb)
+            PackageInstaller.InstallStage.EXTRACTING_DATA -> context.getString(R.string.install_stage_extracting_data)
         }
 
         /**
@@ -1096,13 +1084,16 @@ class MainActivity : ComponentActivity() {
             expansion: GuestData.Expansion,
             name: String,
             uri: Uri,
-        ) {
+        ): Boolean {
             val app = apps.firstOrNull { it.packageName == expansion.packageName }
+                ?: withContext(Dispatchers.IO) {
+                    library.read().firstOrNull { it.packageName == expansion.packageName }
+                }
             if (app == null) {
                 notice = Notice(
                     context.getString(R.string.data_no_package, name, expansion.packageName),
                 )
-                return
+                return false
             }
             @Suppress("DEPRECATION")
             val code = runCatching {
@@ -1110,7 +1101,7 @@ class MainActivity : ComponentActivity() {
             }.getOrNull() ?: expansion.version.toIntOrNull()
             if (code == null) {
                 notice = Notice(context.getString(R.string.data_failed, name))
-                return
+                return false
             }
             val directory = GuestStorage.obbDir(expansion.packageName)
             val target = File(directory, "${expansion.kind}.$code.${expansion.packageName}.obb")
@@ -1119,10 +1110,11 @@ class MainActivity : ComponentActivity() {
                 .getOrDefault(Long.MAX_VALUE)
             if (expected > 0 && free < expected + FREE_MARGIN) {
                 notice = Notice(context.getString(R.string.data_no_space, name))
-                return
+                return false
             }
             directory.mkdirs()
             dataName = name
+            dataDetail = installStageLabel(PackageInstaller.InstallStage.EXTRACTING_OBB)
             dataPercent = 0
             val done = withContext(Dispatchers.IO) {
                 val input = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
@@ -1136,9 +1128,10 @@ class MainActivity : ComponentActivity() {
             // Stopped from the panel: there is no result to report, and the
             // .part file is already gone.
             if (dataJob?.isActive != true) {
-                return
+                return false
             }
             dataPercent = -1
+            dataDetail = ""
             if (done) {
                 // The game looks the file up by its own version code and reads
                 // no other one, so a copy named after the previous version is
@@ -1149,11 +1142,10 @@ class MainActivity : ComponentActivity() {
                     file.name.startsWith("${expansion.kind}.") && file.name.endsWith(".obb")
                 }?.forEach { if (it != target) it.delete() }
             }
-            notice = if (done) {
-                Notice(context.getString(R.string.data_done_obb, name))
-            } else {
-                Notice(context.getString(R.string.data_failed, name))
+            if (!done) {
+                notice = Notice(context.getString(R.string.data_failed, name))
             }
+            return done
         }
 
         /**
@@ -1190,6 +1182,7 @@ class MainActivity : ComponentActivity() {
             }
             directory.mkdirs()
             dataName = name
+            dataDetail = installStageLabel(PackageInstaller.InstallStage.EXTRACTING_DATA)
             dataPercent = 0
             // The shared tree is the archive's own Android/obb and Android/data
             // layout, one folder deep or not; the other placements are a folder
@@ -1216,6 +1209,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
             dataPercent = -1
+            dataDetail = ""
             notice = when {
                 result == null -> Notice(context.getString(R.string.data_failed, name))
                 result.files == 0 -> Notice(context.getString(R.string.data_empty_zip, name))
@@ -1223,42 +1217,242 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        suspend fun processStagedArchive(
+            stagedFile: File,
+            displayName: String,
+            shouldDeleteSource: Boolean,
+        ): PackageInstaller.InstallSummary {
+            val storageRoot = GuestStorage.root()
+            storageRoot.mkdirs()
+            val inspection = withContext(Dispatchers.IO) {
+                PackageInstaller.inspectZip(stagedFile, displayName)
+            }
+            val freeStorage = runCatching { StatFs(storageRoot.absolutePath).availableBytes }
+                .getOrDefault(Long.MAX_VALUE)
+            if (inspection.estimatedExtractBytes > 0L && freeStorage < inspection.estimatedExtractBytes) {
+                if (shouldDeleteSource) stagedFile.delete()
+                return PackageInstaller.InstallSummary(
+                    app = null,
+                    duplicate = false,
+                    kind = inspection.kind,
+                    obbCount = 0,
+                    dataFileCount = 0,
+                    splitMerged = false,
+                    error = "no_space",
+                )
+            }
+            return try {
+                withContext(Dispatchers.IO) {
+                    PackageInstaller.installFromFile(
+                        context = this@MainActivity,
+                        library = library,
+                        sourceFile = stagedFile,
+                        displayName = displayName,
+                        storageRoot = storageRoot,
+                        cancelled = { !isActive },
+                    ) { stage, pct ->
+                        dataDetail = installStageLabel(stage)
+                        dataPercent = pct
+                    }
+                }
+            } finally {
+                if (shouldDeleteSource) stagedFile.delete()
+            }
+        }
+
+        fun summaryNotice(
+            displayName: String,
+            summary: PackageInstaller.InstallSummary,
+        ): Notice? {
+            when (summary.error) {
+                "cancelled" -> return null
+                "no_space" -> return Notice(context.getString(R.string.data_no_space, displayName))
+                "no_apk" -> return Notice(
+                    title = context.getString(R.string.install_failed_title, displayName),
+                    text = context.getString(R.string.install_failed_no_apk),
+                )
+                "unreadable", "extract_apk_failed" -> return Notice(
+                    title = context.getString(R.string.install_failed_title, displayName),
+                    text = context.getString(R.string.error_read_apk),
+                )
+            }
+
+            val app = summary.app
+            if (app != null) {
+                val hasExtras = summary.obbCount > 0 || summary.dataFileCount > 0
+                if (summary.duplicate && !hasExtras) {
+                    return Notice(
+                        title = context.getString(R.string.error_already_added),
+                        text = context.getString(R.string.error_already_added_detail, app.label),
+                    )
+                }
+                if (app.only64Bit) {
+                    val base64 = context.getString(R.string.only_64bit_import, app.label)
+                    val extra = if (hasExtras) {
+                        "\n" + context.getString(R.string.install_done_detail_full, summary.obbCount, summary.dataFileCount)
+                    } else {
+                        ""
+                    }
+                    return Notice(
+                        title = context.getString(R.string.only_64bit_title),
+                        text = base64 + extra,
+                    )
+                }
+                val detail = when {
+                    hasExtras -> context.getString(R.string.install_done_detail_full, summary.obbCount, summary.dataFileCount)
+                    summary.kind == PackageInstaller.PackageKind.WRAPPER_INSTALLER ->
+                        context.getString(R.string.install_done_detail_wrapper)
+                    summary.splitMerged ->
+                        context.getString(R.string.install_done_detail_bundle)
+                    else -> null
+                }
+                // Para APK avulso sem dados extras, entra direto na biblioteca sem pop-up extra.
+                return if (detail != null || hasExtras) {
+                    Notice(
+                        title = context.getString(R.string.install_done_title, app.label),
+                        text = detail,
+                    )
+                } else {
+                    null
+                }
+            }
+
+            if (summary.obbCount > 0 || summary.dataFileCount > 0) {
+                return Notice(
+                    title = context.getString(R.string.install_done_updated_title),
+                    text = context.getString(R.string.install_done_detail_full, summary.obbCount, summary.dataFileCount),
+                )
+            }
+            return null
+        }
+
+        fun installSortPriority(name: String): Int {
+            val lower = name.lowercase()
+            return when {
+                lower.endsWith(".apk") ||
+                    lower.endsWith(".xapk") ||
+                    lower.endsWith(".apks") ||
+                    lower.endsWith(".apkm") -> 0
+                lower.endsWith(".zip") -> 1
+                lower.endsWith(".obb") -> 2
+                else -> 3
+            }
+        }
+
         /**
-         * Takes the files the picker returned: expansion files go in at once, a
-         * zip waits for the placement panel because only the user knows which
-         * game a random archive belongs to.
+         * Universal entry point for any picked, viewed, or multi-selected files
+         * (.apk, wrapper installer .apk, .xapk, .apks, .apkm, bundle/cache .zip, .obb).
          */
-        fun importData(uris: List<Uri>) {
+        fun installSelection(uris: List<Uri>) {
             if (uris.isEmpty() || !requireStorage()) {
                 return
             }
             dataJob = scope.launch {
+                val fallbackZips = mutableListOf<Pair<Uri, String>>()
+                var addedApps = 0
+                var duplicateApps = 0
+                var totalExtras = 0
+                var singleResult: Pair<String, PackageInstaller.InstallSummary>? = null
+                var singleObbOk: String? = null
                 try {
-                    val zips = mutableListOf<Pair<Uri, String>>()
-                    for (uri in uris) {
-                        val name = GuestData.displayName(this@MainActivity, uri) ?: continue
+                    val named = uris.map { uri ->
+                        val fallbackName = uri.lastPathSegment?.substringAfterLast('/') ?: "package.bin"
+                        uri to (GuestData.displayName(this@MainActivity, uri) ?: fallbackName)
+                    }.sortedBy { (_, name) -> installSortPriority(name) }
+
+                    for ((uri, name) in named) {
+                        if (!isActive) break
                         val expansion = GuestData.expansion(name)
-                        when {
-                            expansion != null -> placeExpansion(expansion, name, uri)
-                            name.endsWith(".zip", ignoreCase = true) -> zips += uri to name
-                            else -> notice = Notice(
-                                context.getString(R.string.data_unknown, name),
-                            )
+                        if (expansion != null) {
+                            if (placeExpansion(expansion, name, uri)) {
+                                totalExtras++
+                                singleObbOk = name
+                            }
+                            continue
                         }
+
+                        dataName = name
+                        dataDetail = installStageLabel(PackageInstaller.InstallStage.STAGING)
+                        dataPercent = 0
+
+                        val localFile = uri.takeIf { it.scheme == "file" }?.path?.let(::File)?.takeIf { it.isFile }
+                        val (stagedFile, shouldDeleteSource) = if (localFile != null) {
+                            localFile to false
+                        } else {
+                            val expected = GuestData.size(this@MainActivity, uri)
+                            val freeCache = runCatching { StatFs(cacheDir.absolutePath).availableBytes }
+                                .getOrDefault(Long.MAX_VALUE)
+                            if (expected > 0 && freeCache < expected + FREE_MARGIN) {
+                                notice = Notice(context.getString(R.string.data_no_space, name))
+                                continue
+                            }
+                            val temp = File(cacheDir, "installer-stage-${System.nanoTime()}.bin")
+                            val copied = withContext(Dispatchers.IO) {
+                                val input = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
+                                    ?: return@withContext false
+                                GuestData.copy(input, temp, expected, cancelled = { !isActive }) { pct ->
+                                    dataPercent = pct
+                                }
+                            }
+                            if (!copied) {
+                                temp.delete()
+                                if (isActive) notice = Notice(context.getString(R.string.data_failed, name))
+                                continue
+                            }
+                            temp to true
+                        }
+
+                        val summary = processStagedArchive(stagedFile, name, shouldDeleteSource)
+                        if (summary.kind == PackageInstaller.PackageKind.DATA_ONLY_ZIP &&
+                            summary.error == null &&
+                            summary.obbCount == 0 &&
+                            summary.dataFileCount == 0
+                        ) {
+                            if (name.endsWith(".zip", ignoreCase = true)) {
+                                fallbackZips += uri to name
+                            } else {
+                                notice = Notice(context.getString(R.string.data_unknown, name))
+                            }
+                            continue
+                        }
+
+                        if (summary.app != null && !summary.duplicate) {
+                            addedApps++
+                            refresh()
+                        } else if (summary.duplicate) {
+                            duplicateApps++
+                        }
+                        totalExtras += summary.obbCount + summary.dataFileCount
+                        singleResult = name to summary
                     }
-                    if (zips.isNotEmpty()) {
-                        // A cache archive is usually renamed after its package,
-                        // and a library of one entry makes the answer obvious;
-                        // anything else is the user's choice in the panel.
-                        val first = zips.first()
+
+                    if (addedApps > 0) {
+                        screen = Screen.Home
+                        refresh()
+                    }
+
+                    if (named.size == 1 && singleResult != null && fallbackZips.isEmpty()) {
+                        summaryNotice(singleResult.first, singleResult.second)?.let { notice = it }
+                    } else if (named.size == 1 && singleObbOk != null && fallbackZips.isEmpty()) {
+                        notice = Notice(context.getString(R.string.data_done_obb, singleObbOk))
+                    } else if (named.size > 1 && fallbackZips.isEmpty() && (addedApps > 0 || totalExtras > 0 || duplicateApps > 0)) {
+                        notice = Notice(
+                            title = context.getString(R.string.install_batch_done, named.size),
+                            text = context.getString(R.string.install_batch_summary, addedApps, totalExtras, duplicateApps),
+                        )
+                    }
+
+                    if (fallbackZips.isNotEmpty()) {
+                        val first = fallbackZips.first()
                         zipApp = apps.firstOrNull {
                             first.second.contains(it.packageName, ignoreCase = true)
                         } ?: apps.singleOrNull()
                         zipTarget = GuestData.Target.ROOT
-                        zipQueue = zips
+                        zipQueue = fallbackZips
                     }
                 } finally {
                     dataPercent = -1
+                    dataDetail = ""
                     dataJob = null
                 }
             }
@@ -1271,6 +1465,7 @@ class MainActivity : ComponentActivity() {
                     unpack(uri, name)
                 } finally {
                     dataPercent = -1
+                    dataDetail = ""
                     dataJob = null
                     zipQueue = zipQueue.filterNot { it.first == uri }
                 }
@@ -1279,23 +1474,32 @@ class MainActivity : ComponentActivity() {
 
         val dataPicker = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenMultipleDocuments(),
-        ) { uris -> importData(uris) }
+        ) { uris -> installSelection(uris) }
 
-        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri == null) return@rememberLauncherForActivityResult
-            scope.launch { importArchive(uri) }
-        }
+        val picker = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenMultipleDocuments(),
+        ) { uris -> installSelection(uris) }
 
         // An archive opened from a file manager arrives as a VIEW intent with a
         // read grant for its content URI; the activity hands it over once and
-        // clears it so a recreation does not import the same file again. The
-        // handover is cleared only after the import finishes: clearing it first
-        // would change this effect's key and cancel the copy in flight.
+        // clears it so a recreation does not import the same file again.
         val incoming = pendingImport
         LaunchedEffect(incoming) {
             val uri = incoming ?: return@LaunchedEffect
-            importArchive(uri)
             pendingImport = null
+            installSelection(listOf(uri))
+        }
+
+        val installPath = pendingInstallPath
+        LaunchedEffect(installPath) {
+            val path = installPath ?: return@LaunchedEffect
+            pendingInstallPath = null
+            val file = File(path)
+            if (file.isFile) {
+                installSelection(listOf(file.toUri()))
+            } else {
+                notice = Notice(context.getString(R.string.install_failed_title, file.name))
+            }
         }
 
         val filtering = query.isNotBlank()
@@ -1672,6 +1876,7 @@ class MainActivity : ComponentActivity() {
                 DataProgressDialog(
                     name = dataName,
                     percent = dataPercent,
+                    detail = dataDetail,
                     onCancel = { dataJob?.cancel() },
                 )
             }
@@ -1727,6 +1932,7 @@ class MainActivity : ComponentActivity() {
         /** Tessella (só depuração): URL de API de releases alternativa, ou "default". */
         const val EXTRA_UPDATES_API = "updates_api"
         const val EXTRA_WALLPAPER = "wallpaper"
+        const val EXTRA_INSTALL = "install"
 
         /**
          * How much room an expansion file or an archive needs on top of its own

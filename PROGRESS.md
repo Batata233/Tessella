@@ -209,3 +209,12 @@
 - **Validação Release no Thor:** 4/4 binários nativos verdes, suíte JVM verde, 0 erros R8/JSON/JNI em
   gameplay 3D (*Neon Shadow*, *MC Sandstorm HD*, *MC3*) e Menu 3D (*MC2*), mais Mapa AOT, Menu Rápido,
   trava `30/60 FPS`, Monitor HW arrastável e Editor de Controles; [catalog_triage.md](REPORTS/catalog_triage.md).
+
+## 2026-12-14 — Instalador Universal de Pacotes
+
+- **Suporte multi-formato (`PackageInstaller.kt`, `GuestData.kt`, `Library.kt`, `MainActivity.kt`):**
+  detecção e extração em streaming de `.apk`, instaladores empacotados (`.apk` sem libs com payload em
+  `assets/` + `info.json`/`parts/*`), `.xapk`, `.apks`/`.apkm` (merge automático priorizando `armeabi-v7a`),
+  `.zip` combinados (`Android/{obb,data}` + `gameloft/games`), `.obb` e seleção múltipla.
+- **Validação:** `238` testes JVM (`0` falhas) e teste real no Thor com `tasm2-v1.2.8d-mod_installer.apk`
+  extraindo o APK 32-bit (`v7a · 2`, `15,7 MB`) e os 2 OBBs (`main.12032` + `patch.12723`) em fluxo único.

@@ -361,11 +361,23 @@ fun DataDialog(
 
 /** Uma cópia em andamento; o painel é o único jeito de pará-la. */
 @Composable
-fun DataProgressDialog(name: String, percent: Int, onCancel: () -> Unit) {
+fun DataProgressDialog(
+    name: String,
+    percent: Int,
+    detail: String = "",
+    onCancel: () -> Unit,
+) {
     val tokens = LocalTessella.current
     val focus = remember { FocusRequester() }
     TessellaDialog(onCancel, dismissOnOutside = false) {
         DialogTitle(stringResource(R.string.data_progress_title), name)
+        if (detail.isNotBlank()) {
+            Text(
+                detail,
+                style = tokens.type.bodySmall,
+                color = tokens.textSecondary,
+            )
+        }
         Meter(percent.coerceIn(0, 100) / 100f)
         Text(
             stringResource(R.string.data_progress_percent, percent.coerceIn(0, 100)),

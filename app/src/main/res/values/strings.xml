@@ -162,6 +162,22 @@
     <string name="data_empty_zip">Nothing to unpack in %1$s</string>
     <string name="data_failed">Could not copy %1$s</string>
     <string name="data_no_space">Not enough space for %1$s</string>
+    <string name="install_stage_staging">Preparing archive…</string>
+    <string name="install_stage_inspecting">Inspecting package…</string>
+    <string name="install_stage_extracting_apk">Extracting game APK…</string>
+    <string name="install_stage_merging_splits">Merging APK splits…</string>
+    <string name="install_stage_importing_apk">Installing into library…</string>
+    <string name="install_stage_extracting_obb">Installing OBB files…</string>
+    <string name="install_stage_extracting_data">Extracting game cache…</string>
+    <string name="install_done_title">%1$s installed</string>
+    <string name="install_done_updated_title">Game data updated</string>
+    <string name="install_done_detail_full">OBBs installed: %1$d · Data files: %2$d</string>
+    <string name="install_done_detail_bundle">Bundle merged and ready to play.</string>
+    <string name="install_done_detail_wrapper">Extracted real APK and expansion data from installer.</string>
+    <string name="install_failed_title">Could not install %1$s</string>
+    <string name="install_failed_no_apk">No valid APK found inside archive.</string>
+    <string name="install_batch_done">Packages processed (%1$d)</string>
+    <string name="install_batch_summary">Installed: %1$d · Data/OBB: %2$d · Already in library: %3$d</string>
 
     <!-- The menu a held icon opens. -->
     <string name="menu_delete">Delete from device</string>

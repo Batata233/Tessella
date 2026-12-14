@@ -169,6 +169,24 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/vnd.android.package-archive" />
             </intent-filter>
+
+            <!-- Pacotes combinados (.xapk/.apks/.apkm) e expansões (.obb) abertos por gerenciadores. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathSuffix=".xapk" />
+                <data android:pathSuffix=".XAPK" />
+                <data android:pathSuffix=".apks" />
+                <data android:pathSuffix=".APKS" />
+                <data android:pathSuffix=".apkm" />
+                <data android:pathSuffix=".APKM" />
+                <data android:pathSuffix=".obb" />
+                <data android:pathSuffix=".OBB" />
+            </intent-filter>
         </activity>
 
         <!--

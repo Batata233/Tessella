@@ -208,4 +208,19 @@ class GuestDataTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun normalizesGameloftSharedCachePrefix() {
+        assertEquals(
+            "gameloft/games/GloftBPHP/data/file.dat",
+            GuestData.shared("Cache/Gameloft/Games/GloftBPHP/data/file.dat"),
+        )
+        assertEquals(
+            "gameloft/games/GloftMCHP/data/a.dat",
+            GuestData.shared("gameloft/games/GloftMCHP/data/a.dat"),
+        )
+        assertFalse(GuestData.hasSharedLayout("random/folder/save.dat"))
+        assertEquals(true, GuestData.hasSharedLayout("Cache/Gameloft/Games/GloftBPHP/data/file.dat"))
+        assertEquals(true, GuestData.hasSharedLayout("Pkg/Android/obb/com.example/main.1.com.example.obb"))
+    }
 }
