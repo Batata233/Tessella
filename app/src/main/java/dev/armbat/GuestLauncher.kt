@@ -45,6 +45,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.URL
 import java.lang.reflect.Method
+import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 import kotlin.math.min
@@ -293,6 +294,7 @@ class GuestLauncher(private val host: Activity) {
          * stays unset until guestApplication below publishes it.
          */
         var guestApplication: Application? = null
+        var activeActivityProvider: (() -> Activity?)? = null
 
         /** One line per call and target: a retry loop must not flood the log. */
         private val refusedServiceCalls: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
@@ -925,17 +927,42 @@ class GuestLauncher(private val host: Activity) {
          * SecurityException on a call that was legal when it was built, so the
          * container answers as the platform did then.
          */
+        private val wrappedReceivers = IdentityHashMap<BroadcastReceiver, BroadcastReceiver>()
+
+        private fun wrapReceiver(receiver: BroadcastReceiver?): BroadcastReceiver? {
+            if (receiver == null) return null
+            return synchronized(wrappedReceivers) {
+                wrappedReceivers.getOrPut(receiver) {
+                    object : BroadcastReceiver() {
+                        override fun onReceive(context: Context, intent: Intent) {
+                            val dispatchContext: Context =
+                                if (context is Activity) activeActivityProvider?.invoke() ?: this@GuestContext
+                                else this@GuestContext
+                            receiver.onReceive(dispatchContext, intent)
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun unregisterReceiver(receiver: BroadcastReceiver?) {
+            if (receiver == null) return
+            val target = synchronized(wrappedReceivers) { wrappedReceivers.remove(receiver) } ?: receiver
+            super.unregisterReceiver(target)
+        }
+
         override fun registerReceiver(
             receiver: BroadcastReceiver?,
             filter: IntentFilter?,
         ): Intent? {
+            val wrapped = wrapReceiver(receiver)
             if (Build.VERSION.SDK_INT < 33) {
-                return super.registerReceiver(receiver, filter)
+                return super.registerReceiver(wrapped, filter)
             }
             return try {
-                super.registerReceiver(receiver, filter, RECEIVER_EXPORTED)
+                super.registerReceiver(wrapped, filter, RECEIVER_EXPORTED)
             } catch (error: SecurityException) {
-                super.registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+                super.registerReceiver(wrapped, filter, RECEIVER_NOT_EXPORTED)
             }
         }
 
@@ -944,13 +971,50 @@ class GuestLauncher(private val host: Activity) {
             filter: IntentFilter?,
             flags: Int,
         ): Intent? {
+            val wrapped = wrapReceiver(receiver)
             if (Build.VERSION.SDK_INT < 33) {
-                return super.registerReceiver(receiver, filter, flags)
+                return super.registerReceiver(wrapped, filter, flags)
             }
             if ((flags and (RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED)) != 0) {
-                return super.registerReceiver(receiver, filter, flags)
+                return super.registerReceiver(wrapped, filter, flags)
             }
-            return super.registerReceiver(receiver, filter, flags or RECEIVER_EXPORTED)
+            return super.registerReceiver(wrapped, filter, flags or RECEIVER_EXPORTED)
+        }
+
+        override fun registerReceiver(
+            receiver: BroadcastReceiver?,
+            filter: IntentFilter?,
+            broadcastPermission: String?,
+            scheduler: android.os.Handler?,
+        ): Intent? {
+            val wrapped = wrapReceiver(receiver)
+            if (Build.VERSION.SDK_INT < 33) {
+                return super.registerReceiver(wrapped, filter, broadcastPermission, scheduler)
+            }
+            return try {
+                super.registerReceiver(wrapped, filter, broadcastPermission, scheduler, RECEIVER_EXPORTED)
+            } catch (error: SecurityException) {
+                super.registerReceiver(wrapped, filter, broadcastPermission, scheduler, RECEIVER_NOT_EXPORTED)
+            }
+        }
+
+        override fun registerReceiver(
+            receiver: BroadcastReceiver?,
+            filter: IntentFilter?,
+            broadcastPermission: String?,
+            scheduler: android.os.Handler?,
+            flags: Int,
+        ): Intent? {
+            val wrapped = wrapReceiver(receiver)
+            if (Build.VERSION.SDK_INT < 33) {
+                return super.registerReceiver(wrapped, filter, broadcastPermission, scheduler, flags)
+            }
+            val effectiveFlags = if ((flags and (RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED)) != 0) {
+                flags
+            } else {
+                flags or RECEIVER_EXPORTED
+            }
+            return super.registerReceiver(wrapped, filter, broadcastPermission, scheduler, effectiveFlags)
         }
 
         /**
@@ -2127,6 +2191,9 @@ class GuestLauncher(private val host: Activity) {
         val application = guestApplication(prepared, context)
         val session = Session(prepared, context, application, screen, virtualWidth, virtualHeight)
         this.session = session
+        context.activeActivityProvider = {
+            session.stack.lastOrNull { !it.destroyed && !it.finished }?.activity
+        }
         @Suppress("DEPRECATION")
         val declaredActivities = host.packageManager.getPackageArchiveInfo(
             prepared.apkPath,

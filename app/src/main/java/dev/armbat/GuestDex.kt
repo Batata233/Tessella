@@ -20,9 +20,12 @@ import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction32x
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction31c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
+import com.android.tools.smali.dexlib2.iface.instruction.DualReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.MethodProtoReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.Reference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c
@@ -32,6 +35,9 @@ import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstructio
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11n
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction11x
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21s
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.rewriter.MethodRewriter
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference
@@ -43,6 +49,7 @@ import com.android.tools.smali.dexlib2.rewriter.InstructionRewriter
 import com.android.tools.smali.dexlib2.rewriter.Rewriter
 import com.android.tools.smali.dexlib2.rewriter.RewriterModule
 import com.android.tools.smali.dexlib2.rewriter.Rewriters
+import com.android.tools.smali.util.ExceptionWithContext
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -766,7 +773,8 @@ object GuestDex {
                                 )
                             }
                         }
-                        return fallback.rewrite(soLoader(method, soLoaderClasses))
+                        val sanitized = sanitizeTruncatedMethod(method)
+                        return fallback.rewrite(soLoader(sanitized, soLoaderClasses))
                     }
                 }
             }
@@ -2193,6 +2201,100 @@ object GuestDex {
             "/storage/sdcard" to externalRoot,
             "/mnt/sdcard" to externalRoot,
             "/sdcard" to externalRoot,
+        )
+    }
+
+    private fun validateReferenceEagerly(reference: Reference) {
+        reference.validateReference()
+        when (reference) {
+            is FieldReference -> {
+                reference.definingClass
+                reference.name
+                reference.type
+            }
+            is MethodReference -> {
+                reference.definingClass
+                reference.name
+                reference.parameterTypes
+                reference.returnType
+            }
+            is TypeReference -> reference.type
+            is StringReference -> reference.string
+            is MethodProtoReference -> {
+                reference.parameterTypes
+                reference.returnType
+            }
+        }
+    }
+
+    /**
+     * Guards against anti-decompiler obfuscation that truncates the trailing
+     * instruction of an unreachable method or embeds out-of-range references
+     * in a guest DEX. When walking [MethodImplementation] or resolving its
+     * references/try-blocks/debug items fails, the method is replaced with a
+     * minimal valid stub matching its return type so [DexFileFactory.writeDexFile]
+     * does not abort the whole launch.
+     */
+    internal fun sanitizeTruncatedMethod(method: Method): Method {
+        val impl = method.implementation ?: return method
+        val intact = try {
+            for (insn in impl.instructions) {
+                if (insn is ReferenceInstruction) {
+                    validateReferenceEagerly(insn.reference)
+                }
+                if (insn is DualReferenceInstruction) {
+                    validateReferenceEagerly(insn.reference2)
+                }
+            }
+            for (tryBlock in impl.tryBlocks) {
+                for (handler in tryBlock.exceptionHandlers) {
+                    handler.exceptionType
+                }
+            }
+            for (ignored in impl.debugItems) {
+                // Force decode debug items.
+            }
+            true
+        } catch (_: ExceptionWithContext) {
+            false
+        } catch (_: IndexOutOfBoundsException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: Reference.InvalidReferenceException) {
+            false
+        }
+        if (intact) return method
+
+        ArmbatLog.w("Armbat", "dex: replaced truncated method ${method.definingClass}->${method.name}")
+        val isStatic = (method.accessFlags and 0x0008) != 0
+        val paramRegs = parameterRegisterCount(method.parameterTypes) + if (isStatic) 0 else 1
+        val ret = method.returnType
+        val (minRetRegs, insns) = when {
+            ret == "V" -> 0 to listOf(ImmutableInstruction10x(Opcode.RETURN_VOID))
+            ret.startsWith("L") || ret.startsWith("[") -> 1 to listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+                ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0),
+            )
+            ret == "J" || ret == "D" -> 2 to listOf(
+                ImmutableInstruction21s(Opcode.CONST_WIDE_16, 0, 0),
+                ImmutableInstruction11x(Opcode.RETURN_WIDE, 0),
+            )
+            else -> 1 to listOf(
+                ImmutableInstruction11n(Opcode.CONST_4, 0, 0),
+                ImmutableInstruction11x(Opcode.RETURN, 0),
+            )
+        }
+        val stubImpl = ImmutableMethodImplementation(maxOf(paramRegs, minRetRegs), insns, null, null)
+        return ImmutableMethod(
+            method.definingClass,
+            method.name,
+            method.parameters,
+            method.returnType,
+            method.accessFlags,
+            method.annotations,
+            method.hiddenApiRestrictions,
+            stubImpl,
         )
     }
 }

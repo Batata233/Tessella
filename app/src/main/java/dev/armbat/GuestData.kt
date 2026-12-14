@@ -135,10 +135,29 @@ object GuestData {
                     return (listOf("gameloft", "games") + rest).joinToString("/")
                 }
             }
+            if (isPackageSegment(parts[index]) &&
+                (parts[index + 1].equals("files", ignoreCase = true) ||
+                    parts[index + 1].equals("cache", ignoreCase = true))
+            ) {
+                val sub = parts[index + 1].lowercase()
+                val rest = parts.drop(index + 2)
+                return (listOf("android", "data", parts[index], sub) + rest).joinToString("/")
+            }
+        }
+        for (index in parts.indices) {
+            if (GAMELOFT_FOLDER.matches(parts[index]) && index < parts.lastIndex) {
+                val rest = parts.drop(index + 1)
+                return (listOf("gameloft", "games", parts[index]) + rest).joinToString("/")
+            }
         }
         val expansion = expansion(parts.last()) ?: return relative
         return "android/obb/${expansion.packageName}/${parts.last()}"
     }
+
+    private val PACKAGE_SEGMENT = Regex("^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+){2,}$")
+    private val GAMELOFT_FOLDER = Regex("^Gloft[A-Za-z0-9]{4}$")
+
+    private fun isPackageSegment(segment: String): Boolean = PACKAGE_SEGMENT.matches(segment)
 
     /**
      * True when [relative] already maps cleanly into the container's shared tree

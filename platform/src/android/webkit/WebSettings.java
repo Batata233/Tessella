@@ -132,6 +132,14 @@ public class WebSettings {
     public void setAppCacheEnabled(boolean flag) {
     }
 
+    @Deprecated
+    public void setAppCachePath(String appCachePath) {
+    }
+
+    @Deprecated
+    public void setAppCacheMaxSize(long appCacheMaxSize) {
+    }
+
     public void setSavePassword(boolean flag) {
     }
 

@@ -219,8 +219,23 @@ class GuestDataTest {
             "gameloft/games/GloftMCHP/data/a.dat",
             GuestData.shared("gameloft/games/GloftMCHP/data/a.dat"),
         )
+        assertEquals(
+            "gameloft/games/GloftN2HP/actors.gla",
+            GuestData.shared("NOVA2/GloftN2HP/actors.gla"),
+        )
+        assertEquals(
+            "android/data/com.gameloft.android.ANMP.GloftCAHM/files/Buildings.bar",
+            GuestData.shared("com.gameloft.android.ANMP.GloftCAHM/files/Buildings.bar"),
+        )
+        assertEquals(
+            "android/data/com.ea.games.r3_row/cache/app.dat",
+            GuestData.shared("Cache/com.ea.games.r3_row/cache/app.dat"),
+        )
         assertFalse(GuestData.hasSharedLayout("random/folder/save.dat"))
+        assertFalse(GuestData.hasSharedLayout("Minecraft/files/config"))
         assertEquals(true, GuestData.hasSharedLayout("Cache/Gameloft/Games/GloftBPHP/data/file.dat"))
         assertEquals(true, GuestData.hasSharedLayout("Pkg/Android/obb/com.example/main.1.com.example.obb"))
+        assertEquals(true, GuestData.hasSharedLayout("com.gameloft.android.ANMP.GloftCAHM/files/a.dat"))
+        assertEquals(true, GuestData.hasSharedLayout("GloftN2HP/actors.gla"))
     }
 }

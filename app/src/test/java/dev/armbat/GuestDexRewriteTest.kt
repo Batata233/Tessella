@@ -7,6 +7,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
@@ -17,6 +18,9 @@ import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstructio
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction3rc
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
+import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.MethodImplementation
+import com.android.tools.smali.util.ExceptionWithContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -1012,6 +1016,110 @@ class GuestDexRewriteTest {
         .implementation!!
         .instructions
         .toList()
+
+    @Test
+    fun replacesTruncatedAntiDecompilerMethodsWithValidStubsForEachReturnType() {
+        val brokenImpl = object : MethodImplementation {
+            override fun getRegisterCount() = 2
+            override fun getInstructions(): Iterable<Instruction> = Iterable {
+                object : Iterator<Instruction> {
+                    override fun hasNext() = true
+                    override fun next(): Instruction =
+                        throw ExceptionWithContext("The last instruction in method is truncated")
+                }
+            }
+            override fun getTryBlocks() = emptyList<com.android.tools.smali.dexlib2.iface.TryBlock<com.android.tools.smali.dexlib2.iface.ExceptionHandler>>()
+            override fun getDebugItems() = emptyList<com.android.tools.smali.dexlib2.iface.debug.DebugItem>()
+        }
+
+        fun brokenMethod(name: String, returnType: String, isStatic: Boolean = false): Method = object : Method {
+            override fun getDefiningClass() = "La/a;"
+            override fun getName() = name
+            override fun getParameterTypes() = listOf("I")
+            override fun getParameters() = listOf(ImmutableMethodParameter("I", null, null))
+            override fun getReturnType() = returnType
+            override fun getAccessFlags() = PUBLIC or if (isStatic) 0x0008 else 0
+            override fun getAnnotations() = emptySet<com.android.tools.smali.dexlib2.iface.Annotation>()
+            override fun getHiddenApiRestrictions() = emptySet<com.android.tools.smali.dexlib2.HiddenApiRestriction>()
+            override fun getImplementation() = brokenImpl
+            override fun validateReference() {}
+            override fun compareTo(other: com.android.tools.smali.dexlib2.iface.reference.MethodReference) = 0
+        }
+
+        val voidStub = GuestDex.sanitizeTruncatedMethod(brokenMethod("v", "V"))
+        assertEquals(listOf(Opcode.RETURN_VOID), voidStub.implementation!!.instructions.map { it.opcode })
+
+        val strStub = GuestDex.sanitizeTruncatedMethod(brokenMethod("s", "Ljava/lang/String;"))
+        assertEquals(
+            listOf(Opcode.CONST_4, Opcode.RETURN_OBJECT),
+            strStub.implementation!!.instructions.map { it.opcode },
+        )
+
+        val intStub = GuestDex.sanitizeTruncatedMethod(brokenMethod("i", "I", isStatic = true))
+        assertEquals(
+            listOf(Opcode.CONST_4, Opcode.RETURN),
+            intStub.implementation!!.instructions.map { it.opcode },
+        )
+
+        val longStub = GuestDex.sanitizeTruncatedMethod(brokenMethod("j", "J"))
+        assertEquals(
+            listOf(Opcode.CONST_WIDE_16, Opcode.RETURN_WIDE),
+            longStub.implementation!!.instructions.map { it.opcode },
+        )
+
+        val valid = method(
+            "La/a;",
+            "ok",
+            emptyList(),
+            "V",
+            1,
+            listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)),
+        )
+        assertTrue(GuestDex.sanitizeTruncatedMethod(valid) === valid)
+    }
+
+    @Test
+    fun replacesMethodWithOutOfBoundsFieldReferenceDuringSanitize() {
+        val brokenFieldRef = object : FieldReference {
+            override fun getDefiningClass(): String =
+                throw IndexOutOfBoundsException("Invalid field index 5213, not in [0, 5120)")
+            override fun getName(): String = "broken"
+            override fun getType(): String = "I"
+            override fun validateReference() {}
+            override fun compareTo(other: FieldReference): Int = 0
+        }
+        val badInsn = object : ReferenceInstruction {
+            override fun getOpcode(): Opcode = Opcode.SGET
+            override fun getCodeUnits(): Int = 2
+            override fun getReference(): FieldReference = brokenFieldRef
+            override fun getReferenceType(): Int = com.android.tools.smali.dexlib2.ReferenceType.FIELD
+        }
+        val badImpl = object : MethodImplementation {
+            override fun getRegisterCount() = 2
+            override fun getInstructions(): Iterable<Instruction> = listOf(badInsn)
+            override fun getTryBlocks() =
+                emptyList<com.android.tools.smali.dexlib2.iface.TryBlock<com.android.tools.smali.dexlib2.iface.ExceptionHandler>>()
+            override fun getDebugItems() = emptyList<com.android.tools.smali.dexlib2.iface.debug.DebugItem>()
+        }
+        val brokenMethod = object : Method {
+            override fun getDefiningClass() = "La/a;"
+            override fun getName() = "badField"
+            override fun getParameterTypes() = listOf("I")
+            override fun getParameters() = listOf(ImmutableMethodParameter("I", null, null))
+            override fun getReturnType() = "Z"
+            override fun getAccessFlags() = PUBLIC
+            override fun getAnnotations() = emptySet<com.android.tools.smali.dexlib2.iface.Annotation>()
+            override fun getHiddenApiRestrictions() = emptySet<com.android.tools.smali.dexlib2.HiddenApiRestriction>()
+            override fun getImplementation() = badImpl
+            override fun validateReference() {}
+            override fun compareTo(other: MethodReference) = 0
+        }
+        val sanitized = GuestDex.sanitizeTruncatedMethod(brokenMethod)
+        assertEquals(
+            listOf(Opcode.CONST_4, Opcode.RETURN),
+            sanitized.implementation!!.instructions.map { it.opcode },
+        )
+    }
 
     private companion object {
         const val PUBLIC = 0x0001
