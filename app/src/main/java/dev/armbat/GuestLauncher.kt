@@ -1245,7 +1245,43 @@ class GuestLauncher(private val host: Activity) {
          * sozinho o que fazer quando o archive não pegou a fila.
          */
         internal var keyForwardReported = false
-        private var motionForwardReported = false
+        internal var motionForwardReported = false
+        private var forwardingActivityInput = false
+
+        fun deliverKeyToActivity(event: KeyEvent, hostedActivity: Activity?): Boolean {
+            if (hostedActivity == null || forwardingActivityInput) {
+                return false
+            }
+            forwardingActivityInput = true
+            return try {
+                hostedActivity.dispatchKeyEvent(event)
+            } finally {
+                forwardingActivityInput = false
+            }
+        }
+
+        fun deliverMotion(event: MotionEvent, hostedActivity: Activity?): Boolean {
+            if (forwardingActivityInput) {
+                return false
+            }
+            forwardingActivityInput = true
+            val handled = try {
+                (hostedActivity != null && hostedActivity.dispatchGenericMotionEvent(event)) ||
+                    super.dispatchGenericMotionEvent(event)
+            } finally {
+                forwardingActivityInput = false
+            }
+            if (handled && !motionForwardReported) {
+                motionForwardReported = true
+                ArmbatLog.i(
+                    TAG,
+                    "controllerCompat: first gamepad axes event " +
+                        "(action=${event.actionMasked} source=${event.source} device=${event.deviceId}) " +
+                        "delivered to the archive (java)",
+                )
+            }
+            return handled
+        }
 
         fun deliverKeyQueue(event: KeyEvent): Boolean {
             if (!native || !GuestNatives.key(event)) {
@@ -2900,9 +2936,10 @@ class GuestLauncher(private val host: Activity) {
             return true
         }
         // The archive's activity is not a NativeActivity: it has no native
-        // input queue, and the key keeps going through the view tree like
-        // every other key of the host -- the guest's own views take it.
-        if (frame.deliverKey(event)) {
+        // input queue, so deliver to its view tree and hosted Activity
+        // (SDLActivity / UnityPlayerActivity / GodotActivity override Activity
+        // key handlers directly).
+        if (frame.deliverKey(event) || frame.deliverKeyToActivity(event, hosted?.activity)) {
             if (!frame.keyForwardReported) {
                 frame.keyForwardReported = true
                 ArmbatLog.i(
@@ -2926,7 +2963,11 @@ class GuestLauncher(private val host: Activity) {
         if (!fromController) {
             return false
         }
-        return stagedFrame?.deliverMotionQueue(event) == true
+        val frame = stagedFrame ?: return false
+        if (frame.deliverMotionQueue(event)) {
+            return true
+        }
+        return frame.deliverMotion(event, hosted?.activity)
     }
 
     /** Abre o editor de controles sobre o jogo. */
