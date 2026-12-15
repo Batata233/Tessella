@@ -2521,12 +2521,17 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         if (!arena_.IsMapped(buffer, sizeof(GuestStat64))) {
             return -EFAULT;
         }
-        const std::string host_path = (path.empty() && (flags & kAtEmptyPath) != 0)
-                                          ? std::string()
-                                          : MapPath(ResolveAtPath(std::move(path), directory));
+        const bool empty_at = path.empty() && (flags & kAtEmptyPath) != 0;
+        const std::string guest_path =
+            empty_at ? std::string() : ResolveAtPath(std::move(path), directory);
+        const std::string host_path = empty_at ? std::string() : MapPath(guest_path);
         struct stat host {};
         if (::fstatat(directory, host_path.c_str(), &host, flags) != 0) {
-            return -errno;
+            const int err = errno;
+            if (!empty_at) {
+                TracePath(guest_path, host_path, -err);
+            }
+            return -err;
         }
         const GuestStat64 guest = ToGuestStat64(host);
         std::memcpy(arena_.Ptr(buffer), &guest, sizeof(guest));

@@ -14,6 +14,7 @@
 #include <chrono>
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -1316,11 +1317,124 @@ struct GuestContainer::Impl {
         // <data dir>/lib in both spellings, built once: the mapper runs for
         // every path the guest names.
         const std::array<std::string, 2> lib_links{host_data_dir + "lib", data_alias + "lib"};
+        auto starts_with_ascii_icase = [](std::string_view value, std::string_view prefix) -> bool {
+            if (value.size() < prefix.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < prefix.size(); ++i) {
+                const auto a = static_cast<unsigned char>(value[i]);
+                const auto b = static_cast<unsigned char>(prefix[i]);
+                if (std::tolower(a) != std::tolower(b)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        auto ends_with_ascii_icase = [](std::string_view value, std::string_view suffix) -> bool {
+            if (value.size() < suffix.size()) {
+                return false;
+            }
+            const std::size_t offset = value.size() - suffix.size();
+            for (std::size_t i = 0; i < suffix.size(); ++i) {
+                const auto a = static_cast<unsigned char>(value[offset + i]);
+                const auto b = static_cast<unsigned char>(suffix[i]);
+                if (std::tolower(a) != std::tolower(b)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        // Generic OBB version fallback: when a guest opens a missing expansion
+        // file `<obb_root>/(main|patch).<ver>.<pkg>.obb` (e.g. APK versionCode
+        // drift relative to a preserved OBB), transparently resolve to the
+        // highest-versioned existing `(main|patch).*.<pkg>.obb` in `obb_root`.
+        // Shared storage on Android is case-insensitive (`Android/obb` vs
+        // `android/obb`, and some engines lowercase the OBB filename itself),
+        // so match the prefix, kind, and package suffix case-insensitively.
+        auto resolve_obb_fallback = [guest_obb_root, guest_package,
+                                     starts_with_ascii_icase,
+                                     ends_with_ascii_icase](std::string mapped) -> std::string {
+            if (guest_obb_root.empty() || guest_package.empty()) {
+                return mapped;
+            }
+            const std::string obb_prefix = guest_obb_root + "/";
+            if (!starts_with_ascii_icase(mapped, obb_prefix)) {
+                return mapped;
+            }
+            std::string file = mapped.substr(obb_prefix.size());
+            while (!file.empty() && file[0] == '/') {
+                file.erase(0, 1);
+            }
+            if (file.empty() || file.find('/') != std::string::npos) {
+                return mapped;
+            }
+            const std::string suffix = "." + guest_package + ".obb";
+            if (file.size() <= suffix.size() || !ends_with_ascii_icase(file, suffix)) {
+                return mapped;
+            }
+            std::string kind;
+            if (starts_with_ascii_icase(file, "main.")) {
+                kind = "main.";
+            } else if (starts_with_ascii_icase(file, "patch.")) {
+                kind = "patch.";
+            } else {
+                return mapped;
+            }
+            if (::access(mapped.c_str(), F_OK) == 0) {
+                return mapped;
+            }
+            std::error_code ec;
+            std::string best_path;
+            long long best_version = -1;
+            for (const auto& entry : std::filesystem::directory_iterator(guest_obb_root, ec)) {
+                if (ec || !entry.is_regular_file()) {
+                    continue;
+                }
+                const std::string name = entry.path().filename().string();
+                if (name.size() <= kind.size() + suffix.size() ||
+                    !starts_with_ascii_icase(name, kind) ||
+                    !ends_with_ascii_icase(name, suffix)) {
+                    continue;
+                }
+                const std::string ver_str =
+                    name.substr(kind.size(), name.size() - kind.size() - suffix.size());
+                bool all_digits = !ver_str.empty();
+                long long version = 0;
+                for (char ch : ver_str) {
+                    if (ch < '0' || ch > '9') {
+                        all_digits = false;
+                        break;
+                    }
+                    version = version * 10 + (ch - '0');
+                }
+                if (all_digits && version > best_version) {
+                    best_version = version;
+                    best_path = entry.path().string();
+                }
+            }
+            if (!best_path.empty()) {
+                static std::mutex fallback_log_mutex;
+                static std::unordered_set<std::string> fallback_logged;
+                bool log_now = false;
+                {
+                    const std::lock_guard lock(fallback_log_mutex);
+                    log_now = fallback_logged.insert(mapped).second;
+                }
+                if (log_now) {
+                    ARMBAT_LOG_INFO("Armbat", "obb fallback: %s -> %s",
+                                    file.c_str(),
+                                    std::filesystem::path(best_path).filename().string().c_str());
+                }
+                return best_path;
+            }
+            return mapped;
+        };
         kernel->SetPathMapper([this, host_data_dir, data_alias, lib_links, cache_dir,
                                cpu_info_path, proc_stat_path, cpu_topology_path, auxv_path,
                                own_auxv, guest_package,
                                guest_obb_root, guest_shared_root,
-                               host_shared_dir](const std::string& path) -> std::string {
+                               host_shared_dir, starts_with_ascii_icase,
+                               resolve_obb_fallback](const std::string& path) -> std::string {
             // A library name resolved through the guest's class loader lands in
             // the container's stand-in directory, whose files are 64-bit: a
             // guest that resolves a name itself and hands the path to its own
@@ -1439,8 +1553,8 @@ struct GuestContainer::Impl {
             // those again would nest the guest's tree inside itself.
             if (!guest_shared_root.empty()) {
                 if (path == guest_shared_root ||
-                    path.compare(0, host_shared_dir.size(), host_shared_dir) == 0) {
-                    return path;
+                    starts_with_ascii_icase(path, host_shared_dir)) {
+                    return resolve_obb_fallback(path);
                 }
                 if (path == "/sdcard") {
                     return guest_shared_root;
@@ -1455,18 +1569,18 @@ struct GuestContainer::Impl {
                         for (const auto& [prefix, root] :
                              {std::pair{"Android/data/" + guest_package, data_root},
                               std::pair{"Android/obb/" + guest_package, guest_obb_root}}) {
-                            if (root.empty() || rest.compare(0, prefix.size(), prefix) != 0) {
+                            if (root.empty() || !starts_with_ascii_icase(rest, prefix)) {
                                 continue;
                             }
                             if (rest.size() == prefix.size() || rest[prefix.size()] == '/') {
-                                return root + rest.substr(prefix.size());
+                                return resolve_obb_fallback(root + rest.substr(prefix.size()));
                             }
                         }
                     }
-                    return guest_shared_root + "/" + rest;
+                    return resolve_obb_fallback(guest_shared_root + "/" + rest);
                 }
             }
-            return path;
+            return resolve_obb_fallback(path);
         });
         bionic = std::make_unique<BionicBoot>(*machine, arena);
         kernel->SetExecutablePath("/system/bin/armbat_boot");
@@ -2694,6 +2808,20 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
             std::chrono::steady_clock::now() - library_started);
         ARMBAT_LOG_INFO("Armbat", "startup: %s linked in %lld ms",
                             label.c_str(), static_cast<long long>(library_ms.count()));
+        // Run this library's JNI_OnLoad immediately in dependency order before
+        // opening dependents: a dependent library's DT_INIT_ARRAY constructor
+        // (e.g. libRealRacing3.so -> EA::Nimble::findClass in libNimble.so)
+        // expects its dependency's cached JavaVM* to already be initialized.
+        if (on_load != 0) {
+            std::uint32_t version = 0;
+            if (CallOnLoad(path, &version)) {
+                ARMBAT_LOG_INFO("Armbat", "startup: JNI_OnLoad %s=0x%08x",
+                                library.file.c_str(), version);
+                if (static_cast<std::int32_t>(version) <= 0) {
+                    impl_->jni->DropGuestException("after refusing startup JNI_OnLoad");
+                }
+            }
+        }
         return true;
     };
 
