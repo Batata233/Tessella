@@ -14,6 +14,7 @@
 
 #include "armbat/crash_handler.h"
 #include "armbat/guest_arena.h"
+#include "armbat/guest_sysroot.h"
 #include "armbat/hle.h"
 #include "armbat/tessella_aot.h"
 #include "armbat/tessella_tweaks.h"
@@ -198,6 +199,33 @@ int main() {
               !armbat::tessella::ShouldRecordHotBlock(0x00010021u, precompiled) &&
               armbat::tessella::ShouldRecordHotBlock(0x00010040u, precompiled),
           "ShouldRecordHotBlock excludes precompiled blocks so .hot records only JIT-executed blocks");
+
+    // Sysroot host-isolation contract (64-bit-only SoCs + Tango/HBT hosts):
+    {
+        const std::string sysroot_dir = "/data/local/tmp/tessella_sysroot_test";
+        armbat::GuestSysroot sysroot(sysroot_dir);
+        std::string sysroot_err;
+        Check(sysroot.Materialize(&sysroot_err), "GuestSysroot::Materialize succeeds");
+        const auto dir_path = sysroot.HostPath("/system/lib");
+        const auto libc_path = sysroot.HostPath("/system/lib//libc.so");
+        const auto leaked_sys = sysroot.HostPath("/system/lib/libsqlite.so");
+        const auto leaked_vendor = sysroot.HostPath("/vendor/lib/libGLESv2_adreno.so");
+        const auto leaked_apex_lib = sysroot.HostPath("/apex/com.android.runtime/lib/bionic/libc.so");
+        const auto allowed_apex_tz = sysroot.HostPath("/apex/com.android.tzdata/etc/tz/tzdata");
+        const auto allowed_font = sysroot.HostPath("/system/fonts/DroidSans.ttf");
+        Check(dir_path.has_value() && *dir_path == sysroot_dir,
+              "GuestSysroot maps /system/lib directory to materialized sysroot");
+        Check(libc_path.has_value() && *libc_path == sysroot_dir + "/libc.so",
+              "GuestSysroot normalizes slashes and resolves /system/lib//libc.so");
+        Check(leaked_sys.has_value() && *leaked_sys == sysroot_dir + "/.missing",
+              "GuestSysroot blocks unknown /system/lib/*.so fallback to host");
+        Check(leaked_vendor.has_value() && *leaked_vendor == sysroot_dir + "/.missing",
+              "GuestSysroot blocks /vendor/lib/*.so fallback to host");
+        Check(leaked_apex_lib.has_value() && *leaked_apex_lib == sysroot_dir + "/.missing",
+              "GuestSysroot blocks /apex/*/lib/*.so fallback to host");
+        Check(!allowed_apex_tz.has_value() && !allowed_font.has_value(),
+              "GuestSysroot preserves non-library /apex data and /system/fonts paths");
+    }
 
     printf("\n%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;

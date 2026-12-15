@@ -3,6 +3,7 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -66,13 +67,20 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_tessella_engine_TessellaNative_setFileOverlay(JNIEnv* env, jobject, jobjectArray originals,
                                                      jobjectArray replacements) {
     std::vector<std::pair<std::string, std::string>> mapping;
-    const jsize count = originals != nullptr ? env->GetArrayLength(originals) : 0;
+    const jsize count = (originals != nullptr && replacements != nullptr)
+                            ? std::min(env->GetArrayLength(originals),
+                                       env->GetArrayLength(replacements))
+                            : 0;
     for (jsize i = 0; i < count; ++i) {
         auto original = static_cast<jstring>(env->GetObjectArrayElement(originals, i));
         auto replacement = static_cast<jstring>(env->GetObjectArrayElement(replacements, i));
         mapping.emplace_back(Utf(env, original), Utf(env, replacement));
-        env->DeleteLocalRef(original);
-        env->DeleteLocalRef(replacement);
+        if (original != nullptr) {
+            env->DeleteLocalRef(original);
+        }
+        if (replacement != nullptr) {
+            env->DeleteLocalRef(replacement);
+        }
     }
     armbat::tessella::mods::SetFileOverlay(std::move(mapping));
 }
@@ -136,18 +144,13 @@ Java_dev_tessella_engine_TessellaNative_loadPlugins(JNIEnv* env, jobject, jobjec
     for (jsize i = 0; i < count; ++i) {
         auto item = static_cast<jstring>(env->GetObjectArrayElement(paths, i));
         if (item == nullptr) continue;
-        const char* text = env->GetStringUTFChars(item, nullptr);
-        list.emplace_back(text);
-        env->ReleaseStringUTFChars(item, text);
+        std::string path = Utf(env, item);
+        if (!path.empty()) {
+            list.emplace_back(std::move(path));
+        }
         env->DeleteLocalRef(item);
     }
-    std::string package;
-    if (package_name != nullptr) {
-        const char* text = env->GetStringUTFChars(package_name, nullptr);
-        package = text;
-        env->ReleaseStringUTFChars(package_name, text);
-    }
-    armbat::tessella::hooks::LoadPlugins(list, package);
+    armbat::tessella::hooks::LoadPlugins(list, Utf(env, package_name));
 }
 
 extern "C" JNIEXPORT jstring JNICALL

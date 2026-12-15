@@ -1,4 +1,5 @@
 build/
+APK/
 .cxx/
 .gradle/
 local.properties

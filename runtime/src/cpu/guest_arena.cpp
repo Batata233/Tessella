@@ -231,9 +231,9 @@ bool GuestArena::Unmap(std::uint32_t addr, std::uint64_t len) {
     }
 
     std::vector<std::pair<std::uint64_t, std::uint64_t>> kept;
-    kept.reserve(mapped_.size() + 1);
     {
         const std::unique_lock lock(ranges_mutex_);
+        kept.reserve(mapped_.size() + 1);
         for (const auto& [range_start, range_len] : mapped_) {
             const std::uint64_t range_end = range_start + range_len;
             if (range_end <= start || range_start >= end) {

@@ -26,9 +26,12 @@ public:
 
     const std::string& Directory() const { return directory_; }
 
-    // Maps /system/bin/linker and /system/lib/<name> to the host file. Returns
-    // nullopt for a path this sysroot does not serve, so callers can fall back
-    // to the real filesystem.
+    // Maps /system/bin/linker, /system/lib, and /system/lib/<name> to the
+    // materialized sysroot. Host library trees (/system/lib*, /vendor/lib*,
+    // /apex/*/lib*) that are not part of the sysroot are mapped to a
+    // guaranteed-missing sentinel so a 32-bit guest never leaks into host
+    // Android libraries (or diverges on 64-bit-only SoCs like Snapdragon 8
+    // Elite). Returns nullopt for non-library paths.
     std::optional<std::string> HostPath(std::string_view guest_path) const;
 
     // For diagnostics: "linker 621708, libc.so 771876, ...".

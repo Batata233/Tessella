@@ -206,17 +206,75 @@ bool GuestSysroot::Materialize(std::string* error) {
     return true;
 }
 
+std::string NormalizeSlashes(std::string_view path) {
+    std::string out;
+    out.reserve(path.size());
+    bool prev_slash = false;
+    for (char ch : path) {
+        if (ch == '/') {
+            if (!prev_slash) {
+                out.push_back(ch);
+                prev_slash = true;
+            }
+        } else {
+            out.push_back(ch);
+            prev_slash = false;
+        }
+    }
+    return out;
+}
+
+bool IsHostLibraryTree(std::string_view path) {
+    static constexpr std::string_view kBlockedPrefixes[] = {
+        "/system/lib/",
+        "/system/lib64/",
+        "/vendor/lib/",
+        "/vendor/lib64/",
+        "/system/vendor/lib/",
+        "/system/vendor/lib64/",
+        "/product/lib/",
+        "/product/lib64/",
+        "/system_ext/lib/",
+        "/system_ext/lib64/",
+        "/odm/lib/",
+        "/odm/lib64/",
+    };
+    for (const std::string_view prefix : kBlockedPrefixes) {
+        if (path.size() >= prefix.size() && path.compare(0, prefix.size(), prefix) == 0) {
+            return true;
+        }
+    }
+    if (path.size() >= 6 && path.compare(0, 6, "/apex/") == 0) {
+        if (path.find("/lib/") != std::string_view::npos ||
+            path.find("/lib64/") != std::string_view::npos ||
+            (path.size() >= 3 && path.compare(path.size() - 3, 3, ".so") == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::optional<std::string> GuestSysroot::HostPath(std::string_view guest_path) const {
     if (!ready_) {
         return std::nullopt;
     }
+    const std::string normalized = NormalizeSlashes(guest_path);
+    if (normalized == "/system/lib" || normalized == "/system/lib/") {
+        return directory_;
+    }
     for (const Image& image : kImages) {
-        if (image.guest_path == guest_path) {
+        if (normalized == image.guest_path) {
             return directory_ + "/" + image.relative_path;
         }
     }
-    // A path the sysroot does not carry: let the real filesystem answer, which
-    // is what a missing library or file should look like anyway.
+    // Never fall through to host 32-bit or 64-bit system/vendor library trees:
+    // on 32+64 or Tango/HBT hosts that opens incompatible host Android .so
+    // files, and on 64-bit-only SoCs (Snapdragon 8 Elite) those paths are
+    // absent. Returning a sentinel inside the sysroot makes ENOENT uniform
+    // across all hardware.
+    if (IsHostLibraryTree(normalized)) {
+        return directory_ + "/.missing";
+    }
     return std::nullopt;
 }
 

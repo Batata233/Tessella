@@ -6219,7 +6219,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             Gl<void (*)(unsigned int, int, unsigned int, int, int, int)>(
                 "glTexStorage3D");
         if (function == nullptr) return;
-        function(call.Arg(0), static_cast<int>(call.Arg(1)), call.Arg(2),
+        function(call.Arg(0), static_cast<int>(call.Arg(1)), RgbaInternal(call.Arg(2)),
                  static_cast<int>(call.Arg(3)), static_cast<int>(call.Arg(4)),
                  static_cast<int>(call.Arg(5)));
     });
