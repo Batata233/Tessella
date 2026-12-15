@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 58
+    private const val CACHE_VERSION = 59
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -249,6 +249,13 @@ object GuestDex {
     private const val EGL14_CLASS = "Landroid/opengl/EGL14;"
     private const val BYTE_BUFFER_CLASS = "Ljava/nio/ByteBuffer;"
     private const val GL_SURFACE_VIEW_CLASS = "Landroid/opengl/GLSurfaceView;"
+    private const val GL_SURFACE_VIEW_RENDERER_CLASS = "Landroid/opengl/GLSurfaceView\$Renderer;"
+    private const val GL_SURFACE_VIEW_CHOOSER_CLASS = "Landroid/opengl/GLSurfaceView\$EGLConfigChooser;"
+    private val GL_SURFACE_VIEW_CHOOSER_PARAMS = setOf(
+        listOf(GL_SURFACE_VIEW_CHOOSER_CLASS),
+        listOf("Z"),
+        listOf("I", "I", "I", "I", "I", "I"),
+    )
     private const val GUEST_PRESENT = "Ldev/armbat/GuestPresent;"
     private const val MOTION_EVENT_CLASS = "Landroid/view/MotionEvent;"
     private const val GUEST_MOTION_EVENT = "Ldev/armbat/GuestMotionEvent;"
@@ -579,6 +586,7 @@ object GuestDex {
             return
         }
         val soLoaderClasses = soLoaderClasses(file, dex)
+        val glSurfaceViewClasses = glSurfaceViewClasses(dex)
         val rewriter = DexRewriter(object : RewriterModule() {
             override fun getInstructionRewriter(rewriters: Rewriters): Rewriter<Instruction> {
                 // Track uninitialized DexClassLoader allocations by register.
@@ -652,7 +660,7 @@ object GuestDex {
                                 pendingDexLoaderObjects.clear()
                             }
                         }
-                        presentation(instruction)?.let { return it }
+                        presentation(instruction, glSurfaceViewClasses)?.let { return it }
                         motionEvent(instruction)?.let { return it }
                         connectivityQuery(instruction)?.let { return it }
                         shortcutManagerCompat(instruction)?.let { return it }
@@ -1166,7 +1174,39 @@ object GuestDex {
      * An archive that presents from native code has none of these calls and is
      * left exactly as it was.
      */
-    private fun presentation(instruction: Instruction): Instruction? {
+    /**
+     * Returns [GL_SURFACE_VIEW_CLASS] plus every class defined in [dex] whose
+     * superclass chain reaches [GL_SURFACE_VIEW_CLASS]. Subclasses (such as
+     * EA's `com.ea.blast.AndroidView`) emit `invoke-virtual LSub;.setRenderer(...)`
+     * with their own class as `definingClass`; matching the full hierarchy lets
+     * [GuestPresent] wrap their renderers for FPS metering, pacing, and effects.
+     */
+    private fun glSurfaceViewClasses(dex: DexFile): Set<String> {
+        val superByType = HashMap<String, String?>(dex.classes.size)
+        for (cls in dex.classes) {
+            superByType[cls.type] = cls.superclass
+        }
+        val result = HashSet<String>()
+        result.add(GL_SURFACE_VIEW_CLASS)
+        for (type in superByType.keys) {
+            var cur: String? = type
+            var depth = 0
+            while (cur != null && depth < 32) {
+                if (cur == GL_SURFACE_VIEW_CLASS || cur in result) {
+                    result.add(type)
+                    break
+                }
+                cur = superByType[cur]
+                depth++
+            }
+        }
+        return result
+    }
+
+    private fun presentation(
+        instruction: Instruction,
+        glSurfaceViewClasses: Set<String> = setOf(GL_SURFACE_VIEW_CLASS),
+    ): Instruction? {
         val reference = (instruction as? ReferenceInstruction)?.reference
             as? MethodReference ?: return null
         return when {
@@ -1205,9 +1245,12 @@ object GuestDex {
             // Not a super call: a subclass that overrides these with the same
             // descriptor and calls super would reach its own override again
             // through the helper's virtual call, forever.
-            (reference.name == "setEGLConfigChooser" || reference.name == "setEGLContextClientVersion") &&
-                reference.definingClass == GL_SURFACE_VIEW_CLASS &&
-                instruction.opcode != Opcode.INVOKE_SUPER && instruction.opcode != Opcode.INVOKE_SUPER_RANGE ->
+            reference.definingClass in glSurfaceViewClasses &&
+                instruction.opcode != Opcode.INVOKE_SUPER &&
+                instruction.opcode != Opcode.INVOKE_SUPER_RANGE &&
+                reference.returnType == "V" &&
+                ((reference.name == "setEGLConfigChooser" && reference.parameterTypes in GL_SURFACE_VIEW_CHOOSER_PARAMS) ||
+                    (reference.name == "setEGLContextClientVersion" && reference.parameterTypes == listOf("I"))) ->
                 asStatic(
                     instruction,
                     ImmutableMethodReference(
@@ -1221,8 +1264,9 @@ object GuestDex {
             // method non-virtually: the virtual one would re-enter an override
             // with the same descriptor (Axmol's casts its argument).
             reference.name == "setRenderer" &&
-                reference.definingClass == GL_SURFACE_VIEW_CLASS &&
-                reference.parameterTypes.size == 1 ->
+                reference.definingClass in glSurfaceViewClasses &&
+                reference.parameterTypes == listOf(GL_SURFACE_VIEW_RENDERER_CLASS) &&
+                reference.returnType == "V" ->
                 asStatic(
                     instruction,
                     ImmutableMethodReference(

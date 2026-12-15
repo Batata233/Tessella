@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.armbat.R
+import dev.tessella.engine.ExecutionMode
 import kotlin.math.roundToInt
 
 /**
@@ -139,6 +140,7 @@ fun HardwareMonitorHud(
     onPersistPosition: (xFrac: Float, yFrac: Float) -> Unit,
     onBoundsChanged: (Rect) -> Unit,
     modifier: Modifier = Modifier,
+    engineMode: ExecutionMode? = null,
 ) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -284,12 +286,30 @@ fun HardwareMonitorHud(
             }
             .padding(horizontal = 10.dp, vertical = 6.dp)
 
+        val engineLabel = engineMode?.let { mode ->
+            stringResource(
+                when (mode) {
+                    ExecutionMode.DYNAMIC_JIT -> R.string.ui_mode_short_jit
+                    ExecutionMode.HYBRID_AUTO -> R.string.ui_mode_short_hybrid
+                    ExecutionMode.STATIC_RECOMP_FULL -> R.string.ui_mode_short_static
+                },
+            )
+        }
+
         Box(hudModifier) {
             if (config.orientation == MonitorOrientation.HORIZONTAL) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (engineLabel != null) {
+                        Text(
+                            text = engineLabel,
+                            style = fpsStyle,
+                            color = HUD_COLOR_ENGINE,
+                        )
+                        HudDot(dividerColor)
+                    }
                     if (config.showFps) {
                         Text(
                             text = stringResource(R.string.hw_metric_fps, metrics.fps.roundToInt()),
@@ -312,11 +332,26 @@ fun HardwareMonitorHud(
                             color = HUD_COLOR_TEXT,
                         )
                     }
-                    if (config.showGpu && metrics.gpuPercent != null) {
+                    if (config.showGpu && (metrics.gpuPercent != null || metrics.gpuClockMhz != null)) {
+                        val gpuText = when {
+                            metrics.gpuPercent != null && metrics.gpuClockMhz != null ->
+                                "${stringResource(R.string.hw_metric_gpu, metrics.gpuPercent)} ${stringResource(R.string.hw_metric_gpu_mhz, metrics.gpuClockMhz)}"
+                            metrics.gpuPercent != null ->
+                                stringResource(R.string.hw_metric_gpu, metrics.gpuPercent)
+                            else ->
+                                "GPU ${stringResource(R.string.hw_metric_gpu_mhz, metrics.gpuClockMhz!!)}"
+                        }
                         Text(
-                            text = stringResource(R.string.hw_metric_gpu, metrics.gpuPercent),
+                            text = gpuText,
                             style = metricStyle,
                             color = HUD_COLOR_TEXT,
+                        )
+                    }
+                    if (metrics.ramUsedMb != null) {
+                        Text(
+                            text = stringResource(R.string.hw_metric_ram, metrics.ramUsedMb),
+                            style = metricStyle,
+                            color = HUD_COLOR_MUTED,
                         )
                     }
                     if (config.showBattery && (metrics.batteryPercent != null || metrics.powerWatts != null)) {
@@ -354,6 +389,13 @@ fun HardwareMonitorHud(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (engineLabel != null) {
+                        Text(
+                            text = engineLabel,
+                            style = fpsStyle,
+                            color = HUD_COLOR_ENGINE,
+                        )
+                    }
                     if (config.showFps) {
                         Text(
                             text = stringResource(R.string.hw_metric_fps, metrics.fps.roundToInt()),
@@ -375,11 +417,26 @@ fun HardwareMonitorHud(
                             color = HUD_COLOR_TEXT,
                         )
                     }
-                    if (config.showGpu && metrics.gpuPercent != null) {
+                    if (config.showGpu && (metrics.gpuPercent != null || metrics.gpuClockMhz != null)) {
+                        val gpuText = when {
+                            metrics.gpuPercent != null && metrics.gpuClockMhz != null ->
+                                "${stringResource(R.string.hw_metric_gpu, metrics.gpuPercent)} ${stringResource(R.string.hw_metric_gpu_mhz, metrics.gpuClockMhz)}"
+                            metrics.gpuPercent != null ->
+                                stringResource(R.string.hw_metric_gpu, metrics.gpuPercent)
+                            else ->
+                                "GPU ${stringResource(R.string.hw_metric_gpu_mhz, metrics.gpuClockMhz!!)}"
+                        }
                         Text(
-                            text = stringResource(R.string.hw_metric_gpu, metrics.gpuPercent),
+                            text = gpuText,
                             style = metricStyle,
                             color = HUD_COLOR_TEXT,
+                        )
+                    }
+                    if (metrics.ramUsedMb != null) {
+                        Text(
+                            text = stringResource(R.string.hw_metric_ram, metrics.ramUsedMb),
+                            style = metricStyle,
+                            color = HUD_COLOR_MUTED,
                         )
                     }
                     if (config.showBattery && metrics.batteryPercent != null) {
@@ -420,6 +477,7 @@ private fun HudDot(color: Color) {
 
 private val HUD_COLOR_TEXT = Color(0xFFF3F5F8)
 private val HUD_COLOR_MUTED = Color(0xFFB8C0CE)
+private val HUD_COLOR_ENGINE = Color(0xFF7BE8D6)
 private val HUD_COLOR_GOOD = Color(0xFF6BE89B)
 private val HUD_COLOR_WARN = Color(0xFFFFCA58)
 private val HUD_COLOR_HOT = Color(0xFFFF6B6B)

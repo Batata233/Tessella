@@ -18,6 +18,8 @@ data class HardwareMetrics(
     val frametimeMs: Float = 0f,
     val cpuPercent: Float? = null,
     val gpuPercent: Int? = null,
+    val gpuClockMhz: Int? = null,
+    val ramUsedMb: Int? = null,
     val batteryPercent: Int? = null,
     val batteryTempC: Float? = null,
     val powerWatts: Float? = null,
@@ -72,9 +74,19 @@ fun parseKgslGpuBusy(line: String): Int? {
     return ((busy * 100L) / total).toInt().coerceIn(0, 100)
 }
 
-/** Parses a single integer percentage (e.g., Mali `utilisation`), clamped to `0..100`. */
+/** Parses a single integer percentage (e.g., Mali `utilisation` or KGSL `"42 %"`), clamped to `0..100`. */
 fun parseSingleIntPercent(line: String): Int? =
-    line.trim().toIntOrNull()?.coerceIn(0, 100)
+    line.trim().removeSuffix("%").trim().toIntOrNull()?.coerceIn(0, 100)
+
+/** Parses `/proc/self/statm` RSS pages (field index 1) into MiB. */
+fun parseProcSelfStatmRssMb(statmLine: String, pageSizeBytes: Long = 4096L): Int? {
+    if (pageSizeBytes <= 0L) return null
+    val parts = statmLine.trim().split(WHITESPACE_REGEX)
+    if (parts.size < 2) return null
+    val rssPages = parts[1].toLongOrNull() ?: return null
+    if (rssPages < 0L) return null
+    return ((rssPages * pageSizeBytes) / (1024L * 1024L)).toInt()
+}
 
 private val WHITESPACE_REGEX = Regex("\\s+")
 
@@ -87,13 +99,19 @@ class HardwareTelemetrySampler(
     private val swapCounter: () -> Long = { runCatching { GuestNatives.swapCount() }.getOrDefault(0L) },
     private val clockMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val statReader: () -> String? = { readFileOrNull("/proc/self/stat") },
+    private val statmReader: () -> String? = { readFileOrNull("/proc/self/statm") },
     private val sysfsReader: (String) -> String? = ::readFileOrNull,
     private val kgslPath: String = "/sys/class/kgsl/kgsl-3d0/gpubusy",
+    private val kgslPercentPath: String = "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+    private val kgslClockPath: String = "/sys/class/kgsl/kgsl-3d0/clock_mhz",
     private val maliPaths: List<String> = DEFAULT_MALI_PATHS,
 ) {
     private val ticksPerSec: Long = runCatching { Os.sysconf(OsConstants._SC_CLK_TCK) }
         .getOrDefault(100L)
         .takeIf { it > 0L } ?: 100L
+    private val pageSizeBytes: Long = runCatching { Os.sysconf(OsConstants._SC_PAGESIZE) }
+        .getOrDefault(4096L)
+        .takeIf { it > 0L } ?: 4096L
     private val cpuCores: Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
     private val batteryManager: BatteryManager? =
         runCatching { context.getSystemService(BatteryManager::class.java) }.getOrNull()
@@ -106,6 +124,8 @@ class HardwareTelemetrySampler(
 
     private var gpuProbed: Boolean = false
     private var gpuReader: (() -> Int?)? = null
+    private var gpuClockProbed: Boolean = false
+    private var gpuClockReadable: Boolean = false
 
     fun resetBaseline() {
         lastWallMs = clockMs()
@@ -133,6 +153,8 @@ class HardwareTelemetrySampler(
         }
 
         val gpuPercent = readGpuPercentOpportunistic()
+        val gpuClockMhz = readGpuClockMhzOpportunistic()
+        val ramUsedMb = statmReader()?.let { parseProcSelfStatmRssMb(it, pageSizeBytes) }
         val (batteryPercent, batteryTempC, powerWatts) = readBatterySnapshot()
         val (thermalStatus, thermalHeadroom) = readThermalSnapshot()
 
@@ -141,6 +163,8 @@ class HardwareTelemetrySampler(
             frametimeMs = frametimeMs,
             cpuPercent = cpuPercent,
             gpuPercent = gpuPercent,
+            gpuClockMhz = gpuClockMhz,
+            ramUsedMb = ramUsedMb,
             batteryPercent = batteryPercent,
             batteryTempC = batteryTempC,
             powerWatts = powerWatts,
@@ -154,8 +178,16 @@ class HardwareTelemetrySampler(
             gpuProbed = true
             val kgslSample = sysfsReader(kgslPath)
             if (kgslSample != null) {
-                gpuReader = { sysfsReader(kgslPath)?.let(::parseKgslGpuBusy) }
+                gpuReader = {
+                    sysfsReader(kgslPath)?.let(::parseKgslGpuBusy)
+                        ?: sysfsReader(kgslPercentPath)?.let(::parseSingleIntPercent)
+                }
                 return parseKgslGpuBusy(kgslSample)
+            }
+            val kgslPctSample = sysfsReader(kgslPercentPath)
+            if (kgslPctSample != null) {
+                gpuReader = { sysfsReader(kgslPercentPath)?.let(::parseSingleIntPercent) }
+                return parseSingleIntPercent(kgslPctSample)
             }
             for (path in maliPaths) {
                 val maliSample = sysfsReader(path)
@@ -168,6 +200,17 @@ class HardwareTelemetrySampler(
             return null
         }
         return gpuReader?.invoke()
+    }
+
+    private fun readGpuClockMhzOpportunistic(): Int? {
+        if (!gpuClockProbed) {
+            gpuClockProbed = true
+            val first = sysfsReader(kgslClockPath)?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+            gpuClockReadable = first != null
+            return first
+        }
+        if (!gpuClockReadable) return null
+        return sysfsReader(kgslClockPath)?.trim()?.toIntOrNull()?.takeIf { it > 0 }
     }
 
     private fun readBatterySnapshot(): Triple<Int?, Float?, Float?> {

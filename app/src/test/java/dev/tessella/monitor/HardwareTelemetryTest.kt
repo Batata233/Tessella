@@ -57,9 +57,13 @@ class HardwareTelemetryTest {
         assertNull(parseKgslGpuBusy("invalid"))
 
         assertEquals(64, parseSingleIntPercent(" 64\n"))
+        assertEquals(42, parseSingleIntPercent("42 %"))
         assertEquals(100, parseSingleIntPercent("130"))
         assertEquals(0, parseSingleIntPercent("-5"))
         assertNull(parseSingleIntPercent("N/A"))
+
+        assertEquals(128, parseProcSelfStatmRssMb("100000 32768 1000 10 0 5000 0", 4096L))
+        assertNull(parseProcSelfStatmRssMb("malformed"))
     }
 
     @Test
@@ -87,8 +91,9 @@ class HardwareTelemetryTest {
         assertEquals(60f, first.fps, 0.01f)
         assertEquals(16.67f, first.frametimeMs, 0.05f)
         assertNull(first.gpuPercent)
+        assertNull(first.gpuClockMhz)
         val probeCallCount = sysfsCalls
-        assertEquals(1 + HardwareTelemetrySampler.DEFAULT_MALI_PATHS.size, probeCallCount)
+        assertEquals(3 + HardwareTelemetrySampler.DEFAULT_MALI_PATHS.size, probeCallCount)
 
         // Subsequent samples must not retry missing/blocked sysfs files (0 additional reads)
         nowMs = 2000L
@@ -96,6 +101,7 @@ class HardwareTelemetryTest {
         val second = sampler.sample()
         assertEquals(30f, second.fps, 0.01f)
         assertNull(second.gpuPercent)
+        assertNull(second.gpuClockMhz)
         assertEquals(probeCallCount, sysfsCalls)
     }
 
@@ -108,11 +114,21 @@ class HardwareTelemetryTest {
             swapCounter = { swaps },
             clockMs = { nowMs },
             statReader = { null },
-            sysfsReader = { path -> if (path.contains("kgsl")) "420 1000" else null },
+            statmReader = { "200000 65536 1000 10 0 5000 0" },
+            sysfsReader = { path ->
+                when {
+                    path.endsWith("gpubusy") -> "420 1000"
+                    path.endsWith("clock_mhz") -> "1050\n"
+                    else -> null
+                }
+            },
         )
         nowMs = 1500L
         swaps = 30L
-        assertEquals(42, adrenoSampler.sample().gpuPercent)
+        val adrenoSample = adrenoSampler.sample()
+        assertEquals(42, adrenoSample.gpuPercent)
+        assertEquals(1050, adrenoSample.gpuClockMhz)
+        assertEquals(256, adrenoSample.ramUsedMb)
 
         val maliSampler = HardwareTelemetrySampler(
             context = StubContext(),
