@@ -2579,9 +2579,10 @@ class GuestLauncher(private val host: Activity) {
         val context = session.context
         val theme = archiveTheme(archive).let { declared ->
             // An archive without a theme gets the platform default of its
-            // target SDK on a device, which is the one with the action bar.
+            // target SDK on a device: API 11 (Honeycomb) introduced Theme.Holo
+            // with an action bar as the default.
             if (declared == 0 && guestUsesActionBar &&
-                (archive.applicationInfo?.targetSdkVersion ?: 0) >= 14
+                (archive.applicationInfo?.targetSdkVersion ?: 0) >= 11
             ) {
                 android.R.style.Theme_DeviceDefault_Light_DarkActionBar
             } else {

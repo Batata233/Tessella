@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 55
+    private const val CACHE_VERSION = 56
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -163,10 +163,15 @@ object GuestDex {
     private const val FILE_CLASS = "Ljava/io/File;"
     private const val SO_LOADER_PACKAGE = "Lcom/facebook/soloader/"
     private val SO_LOADER_MARKERS = listOf("SoSource", "SoLoader")
-    // python-for-android (Kivy, Ren'Py) lists ApplicationInfo.nativeLibraryDir
-    // to find libpython3.x.so and its modules; the presented directory has no
-    // files on the host, and the loader dies on listFiles() == null.
-    private val LIBRARY_LISTER_PACKAGES = listOf("Lorg/kivy/android/", "Lorg/renpy/android/")
+    // python-for-android (Kivy, Ren'Py) and Qt5 Android bindings inspect
+    // ApplicationInfo.nativeLibraryDir directly on the host filesystem to locate
+    // bundled libraries; the virtual /data/app/.../lib/arm path does not exist
+    // on the host, so they fail with listFiles() == null or "nulllibc++_shared.so".
+    private val LIBRARY_LISTER_PACKAGES = listOf(
+        "Lorg/kivy/android/",
+        "Lorg/renpy/android/",
+        "Lorg/qtproject/qt5/android/",
+    )
     private const val APPLICATION_INFO_CLASS = "Landroid/content/pm/ApplicationInfo;"
     private const val BUILD_CLASS = "Landroid/os/Build;"
     private const val PROCESS_CLASS = "Landroid/os/Process;"
