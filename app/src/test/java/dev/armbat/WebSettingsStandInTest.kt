@@ -110,6 +110,18 @@ class WebSettingsStandInTest {
             "Missing WebView.setDownloadListener",
             wvMethods.containsKey("setDownloadListener(Landroid/webkit/DownloadListener;)V"),
         )
+        val wvcDex = dex.classes.first { it.type == "Landroid/webkit/WebViewClient;" }
+        val wvcMethods = wvcDex.methods.associateBy {
+            "${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}"
+        }
+        assertTrue(
+            "Missing WebViewClient.onReceivedError",
+            wvcMethods.containsKey("onReceivedError(Landroid/webkit/WebView;ILjava/lang/String;Ljava/lang/String;)V"),
+        )
+        assertTrue(
+            "Missing WebViewClient.shouldOverrideUrlLoading",
+            wvcMethods.containsKey("shouldOverrideUrlLoading(Landroid/webkit/WebView;Ljava/lang/String;)Z"),
+        )
     }
 
     @Test

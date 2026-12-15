@@ -99,11 +99,20 @@ public class WebView extends View {
         notifyPage("");
     }
 
+    private static boolean isRemoteUrl(String candidate) {
+        if (candidate == null) {
+            return false;
+        }
+        String lower = candidate.trim().toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("http://") || lower.startsWith("https://");
+    }
+
     private void notifyPage(final String shown) {
         final WebViewClient target = client;
         if (target == null) {
             return;
         }
+        final boolean remote = isRemoteUrl(shown);
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
@@ -111,6 +120,14 @@ public class WebView extends View {
                     target.onPageStarted(WebView.this, shown, null);
                 } catch (Throwable t) {
                     Log.w("ArmbatWebkit", "onPageStarted threw", t);
+                }
+                if (remote) {
+                    try {
+                        target.onReceivedError(WebView.this, -2 /* ERROR_HOST_LOOKUP */,
+                                "offline", shown);
+                    } catch (Throwable t) {
+                        Log.w("ArmbatWebkit", "onReceivedError threw", t);
+                    }
                 }
                 try {
                     target.onPageFinished(WebView.this, shown);
