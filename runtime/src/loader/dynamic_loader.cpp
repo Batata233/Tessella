@@ -156,6 +156,42 @@ std::uint32_t FindNativeStartEpilogue(const GuestArena& arena, std::uint32_t gat
     return 0;
 }
 
+// Newer Gameloft ANMP builds (e.g. TASM 2) inline the native start gate inside
+// `GameInstaller_nativeStart` directly and allocate two lock-pointer arrays:
+//   +0x04  push {r3, r4, r5, lr}   e92d4038
+//   +0x1c  cmp r3, #0              e3530000
+//   +0x20  beq <exit>              0a......
+//   +0x30  cmp r2, #0              e3520000
+//   +0x34  beq <exit>              0a......
+//   +0x38  ldr r0, [r3]            e5930000
+//   +0x3c  ldr r5, [r2]            e5925000
+//   +0x40  lsl r0, r0, #2          e1a00100
+//   +0x50  lsl r0, r5, #2          e1a00105
+//   +0x6c  mov r2, #1              e3a02001
+//   +0x70  str r2, [r3]            e5832000
+//   +0x78  str r2, [r4]            e5842000
+//   +0x80  str r3, [r1]            e5813000
+//   +0x84  bl <log>                0b......
+bool MatchInlineDualLockStartGate(const GuestArena& arena, std::uint32_t entry) {
+    if (!arena.IsMapped(entry, 0x90)) {
+        return false;
+    }
+    return ReadWord(arena, entry + 0x04) == 0xe92d4038u &&
+           ReadWord(arena, entry + 0x1c) == 0xe3530000u &&
+           (ReadWord(arena, entry + 0x20) & 0xff000000u) == 0x0a000000u &&
+           ReadWord(arena, entry + 0x30) == 0xe3520000u &&
+           (ReadWord(arena, entry + 0x34) & 0xff000000u) == 0x0a000000u &&
+           ReadWord(arena, entry + 0x38) == 0xe5930000u &&
+           ReadWord(arena, entry + 0x3c) == 0xe5925000u &&
+           ReadWord(arena, entry + 0x40) == 0xe1a00100u &&
+           ReadWord(arena, entry + 0x50) == 0xe1a00105u &&
+           ReadWord(arena, entry + 0x6c) == 0xe3a02001u &&
+           ReadWord(arena, entry + 0x70) == 0xe5832000u &&
+           ReadWord(arena, entry + 0x78) == 0xe5842000u &&
+           ReadWord(arena, entry + 0x80) == 0xe5813000u &&
+           (ReadWord(arena, entry + 0x84) & 0x0f000000u) == 0x0b000000u;
+}
+
 // The JNI wrapper of the installer's native start gate; the plain `nativeStart`
 // symbol is not distinctive enough to key on.
 constexpr std::string_view kNativeStartExport = "_GameInstaller_nativeStart";
@@ -178,13 +214,60 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
                      kNativeStartExport) != 0) {
         return false;
     }
-    // The wrapper's first instruction is the `b` into the gate itself.
     if (!arena.IsMapped(entry, 4)) {
         return false;
     }
     const std::uint32_t first = ReadWord(arena, entry);
     if ((first & 0x0f000000u) != 0x0a000000u) {
-        return false;
+        if (!MatchInlineDualLockStartGate(arena, entry)) {
+            return false;
+        }
+        // NOP both null-state branches, seed both allocation counts to 1, and
+        // return right after both lock-pointer arrays are populated (skipping
+        // the Java callback through the uninitialized server JNI state).
+        // When the two global lock-pointer slots sit 8 bytes apart
+        // (`slot2 - slot1 == 8`, e.g. 0x13b7b34 & 0x13b7b3c in libtasm2.so),
+        // the paired DRM-allow lock pointers sit immediately before each slot
+        // (`slot1 - 4` and `slot2 - 4`, poisoned with 0x42424242 offline);
+        // populate those paired slots with the freshly allocated buffers too.
+        bool populate_paired = false;
+        if (arena.IsMapped(entry + 0xdc, 8)) {
+            const std::int32_t off1 = static_cast<std::int32_t>(ReadWord(arena, entry + 0xdc));
+            const std::int32_t off2 = static_cast<std::int32_t>(ReadWord(arena, entry + 0xe0));
+            const std::uint32_t slot1 = entry + 0x54u + 8u + static_cast<std::uint32_t>(off1);
+            const std::uint32_t slot2 = entry + 0x74u + 8u + static_cast<std::uint32_t>(off2);
+            populate_paired = (slot2 - slot1 == 8u);
+        }
+        bool ok = WriteWord(arena, entry + 0x20, 0xe1a00000u) &&
+                  WriteWord(arena, entry + 0x34, 0xe1a00000u) &&
+                  WriteWord(arena, entry + 0x38, 0xe3a00001u) &&
+                  WriteWord(arena, entry + 0x3c, 0xe3a05001u);
+        if (ok && populate_paired) {
+            // +0x84 (replaces `bl log`): str r3, [r1, #-4]  -> *(slot2 - 4) = buf2
+            // +0x88:                     str r4, [r1, #-12] -> *(slot1 - 4) = buf1
+            // +0x8c:                     pop {r3, r4, r5, pc}
+            ok = WriteWord(arena, entry + 0x84, 0xe5013004u) &&
+                 WriteWord(arena, entry + 0x88, 0xe501400cu) &&
+                 WriteWord(arena, entry + 0x8c, 0xe8bd8038u);
+        } else if (ok) {
+            ok = WriteWord(arena, entry + 0x88, 0xe8bd8038u);
+        }
+        if (!ok) {
+            ARMBAT_LOG_WARN("Armbat",
+                            "license compat: '%s' inline gate 0x%08x could not be written; "
+                            "leaving it alone",
+                            soname.c_str(), entry);
+            return false;
+        }
+        if (machine != nullptr) {
+            machine->InvalidateCacheRange(entry, 0x90);
+        }
+        g_native_start_patched.store(true, std::memory_order_release);
+        ARMBAT_LOG_INFO("Armbat",
+                        "license compat: inline dual-lock native start gate patched in '%s' "
+                        "(entry=0x%08x)",
+                        soname.c_str(), entry);
+        return true;
     }
     std::int32_t imm = static_cast<std::int32_t>(first << 8) >> 8;
     const std::uint32_t gate = entry + 8 + static_cast<std::uint32_t>(imm * 4);
