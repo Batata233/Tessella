@@ -93,6 +93,7 @@ fun LibraryScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     modes: Map<String, ExecutionMode>,
+    overriddenModes: Set<String> = emptySet(),
     running: String?,
     busy: Boolean,
     message: String,
@@ -216,6 +217,7 @@ fun LibraryScreen(
                             HeroPanel(
                                 app = hero,
                                 mode = modes[hero.packageName] ?: ExecutionMode.DYNAMIC_JIT,
+                                overridden = hero.packageName in overriddenModes,
                                 launching = running == hero.path,
                                 modifier = Modifier
                                     .width((screenWidth * 0.30f).coerceIn(240.dp, 340.dp))
@@ -227,6 +229,7 @@ fun LibraryScreen(
                         GameGrid(
                             apps = apps,
                             modes = modes,
+                            overriddenModes = overriddenModes,
                             running = running,
                             landscape = landscape,
                             narrow = screenWidth < 360.dp,
@@ -295,8 +298,23 @@ private fun LibraryHeader(
         if (busy) {
             Pill(stringResource(R.string.ui_importing), emphasized = true, glyph = Glyph.Refresh)
         }
-        GlassIconButton(Glyph.Add, stringResource(R.string.ui_add_apk), onAddApk, enabled = !busy)
-        GlassIconButton(Glyph.Data, stringResource(R.string.ui_add_data), onAddData, enabled = !busy)
+        if (landscape) {
+            GlyphButton(
+                text = stringResource(R.string.ui_add_apk_short),
+                glyph = Glyph.Add,
+                onClick = onAddApk,
+                enabled = !busy,
+            )
+            GlyphButton(
+                text = stringResource(R.string.ui_add_data_short),
+                glyph = Glyph.Data,
+                onClick = onAddData,
+                enabled = !busy,
+            )
+        } else {
+            GlassIconButton(Glyph.Add, stringResource(R.string.ui_add_apk), onAddApk, enabled = !busy)
+            GlassIconButton(Glyph.Data, stringResource(R.string.ui_add_data), onAddData, enabled = !busy)
+        }
         GlassIconButton(Glyph.Settings, stringResource(R.string.settings), onSettings)
     }
 }
@@ -371,6 +389,7 @@ fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifi
 private fun GameGrid(
     apps: List<ApkInfo>,
     modes: Map<String, ExecutionMode>,
+    overriddenModes: Set<String>,
     running: String?,
     landscape: Boolean,
     narrow: Boolean,
@@ -397,6 +416,7 @@ private fun GameGrid(
             GameCard(
                 app = app,
                 mode = modes[app.packageName] ?: ExecutionMode.DYNAMIC_JIT,
+                overridden = app.packageName in overriddenModes,
                 launching = running == app.path,
                 compact = !landscape,
                 focusRequester = requesterFor(app),
@@ -414,6 +434,7 @@ private fun GameGrid(
 private fun GameCard(
     app: ApkInfo,
     mode: ExecutionMode,
+    overridden: Boolean,
     launching: Boolean,
     compact: Boolean,
     focusRequester: FocusRequester,
@@ -481,7 +502,7 @@ private fun GameCard(
             } else if (app.only64Bit) {
                 Pill(stringResource(R.string.ui_only_64bit), warning = true, glyph = Glyph.Info)
             } else {
-                ModeBadge(mode)
+                ModeBadge(mode, overridden = overridden)
             }
         }
     }
@@ -490,7 +511,13 @@ private fun GameCard(
 /** O jogo focado em destaque (paisagem): só informação, sem foco próprio. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HeroPanel(app: ApkInfo, mode: ExecutionMode, launching: Boolean, modifier: Modifier = Modifier) {
+private fun HeroPanel(
+    app: ApkInfo,
+    mode: ExecutionMode,
+    overridden: Boolean,
+    launching: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val tokens = LocalTessella.current
     GlassPanel(modifier, contentPadding = PaddingValues(tokens.spacing.l)) {
         Column(
@@ -506,7 +533,7 @@ private fun HeroPanel(app: ApkInfo, mode: ExecutionMode, launching: Boolean, mod
                 verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
             ) {
                 if (app.only64Bit) Pill(stringResource(R.string.ui_only_64bit), warning = true, glyph = Glyph.Info)
-                ModeBadge(mode)
+                ModeBadge(mode, overridden = overridden)
                 if (app.version.isNotBlank()) Pill(app.version)
                 Pill(sizeLabel(app.sizeBytes))
                 abiLabels(app).forEach { Pill(it) }

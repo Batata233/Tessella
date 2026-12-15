@@ -266,4 +266,23 @@
     <string name="aot_map_register_natives">RegisterNatives</string>
     <string name="aot_map_summary_totals">%1$s · %2$s libs · %3$s functions · %4$s blocks</string>
     <string name="aot_map_lib_meta">%1$s · %2$s · %3$d fn · %4$d blk</string>
+
+    <!-- Engine visibility, MSAA/post-process conflict, in-game menu, HW monitor, and OBB import UX. -->
+    <string name="ui_mode_override_pill">%1$s · game</string>
+    <string name="ui_engine_overrides_title">Apply global engine to all games</string>
+    <plurals name="ui_engine_overrides_desc">
+        <item quantity="one">%1$d game uses a custom engine override and ignores the global mode.</item>
+        <item quantity="other">%1$d games use a custom engine override and ignore the global mode.</item>
+    </plurals>
+    <string name="ui_engine_overrides_cleared">All games now follow the global engine</string>
+    <string name="launch_engine_badge">Engine: %1$s</string>
+    <string name="msaa_postprocess_conflict">Disabled while MSAA is active. Turn MSAA off to use Sharpen or SMAA.</string>
+    <string name="ingame_shortcut_hint">Shortcut: SELECT + L1</string>
+    <string name="ingame_mode_global">Global</string>
+    <string name="ingame_active_engine">Active: %1$s</string>
+    <string name="hw_metric_gpu_mhz">%1$dMHz</string>
+    <string name="hw_metric_ram">%1$dMB</string>
+    <string name="ui_add_apk_short">APK / XAPK</string>
+    <string name="ui_add_data_short">OBB / Data</string>
+    <string name="data_obb_auto_hint">Loose .obb files, .xapk, and .zip packages with Android/obb are installed automatically to the matching game.</string>
 </resources>

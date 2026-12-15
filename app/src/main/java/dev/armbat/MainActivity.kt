@@ -100,6 +100,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var guest: GuestLauncher
     private lateinit var library: Library
 
+    /** Incremented when `:guest` writes back in-game settings via [dev.tessella.ingame.InGamePrefsSync]. */
+    private var prefsSyncVersion by mutableIntStateOf(0)
+
     /** A back key of the guest's that this activity took and must finish. */
     private var backKeyDelivered = false
 
@@ -192,6 +195,9 @@ class MainActivity : ComponentActivity() {
         Updates.loadOverride(this)
         applyUpdatesExtra(intent)
         applyWallpaperExtra(intent)
+        if (dev.tessella.ingame.InGamePrefsSync.consume(this)) {
+            prefsSyncVersion++
+        }
         applyModeExtra(intent)
         applyNetworkExtra(intent)
         applyLicenseExtra(intent)
@@ -338,6 +344,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (dev.tessella.ingame.InGamePrefsSync.consume(this)) {
+            prefsSyncVersion++
+        }
         if (intent.action == ACTION_CLOSE) {
             closeGuest()
             return
@@ -347,6 +356,9 @@ class MainActivity : ComponentActivity() {
         // it already exists; the archive it names is handed to the shell the same
         // way a start from adb is. The extra is taken off the intent after each
         // request, so a recreation does not start the same archive twice.
+        if (dev.tessella.ingame.InGamePrefsSync.consume(this)) {
+            prefsSyncVersion++
+        }
         applyModeExtra(intent)
         applyNetworkExtra(intent)
         applyLicenseExtra(intent)
@@ -433,6 +445,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         ArmbatLog.i("Armbat", "host resume")
+        if (dev.tessella.ingame.InGamePrefsSync.consume(this)) {
+            prefsSyncVersion++
+        }
         storageReady = GuestStorage.isAvailable()
         guest.resume()
         keepScreenOn()
@@ -900,7 +915,13 @@ class MainActivity : ComponentActivity() {
             // (see GuestActivity). The library stays behind in its own task, so
             // no shell of it is on screen under the guest.
             if (LaunchMode.standalone(this@MainActivity)) {
-                GuestActivity.start(this@MainActivity, app.path, app.label, app.iconPath)
+                GuestActivity.start(
+                    this@MainActivity,
+                    app.path,
+                    app.label,
+                    app.iconPath,
+                    engineMode = EngineSettings.modeFor(this@MainActivity, app.packageName),
+                )
                 return
             }
             launchError = ""
@@ -1514,8 +1535,14 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val modes = remember(apps, modeVersion, globalMode) {
+        val modes = remember(apps, modeVersion, globalMode, prefsSyncVersion) {
             apps.associate { it.packageName to EngineSettings.modeFor(context, it.packageName) }
+        }
+        val overriddenModes = remember(apps, modeVersion, globalMode, prefsSyncVersion) {
+            EngineSettings.overriddenPackages(context)
+        }
+        val installedOverriddenCount = remember(apps, overriddenModes) {
+            apps.count { it.packageName in overriddenModes }
         }
 
         // Teste de controle do onboarding e da tela geral de controles: o embutido
@@ -1569,6 +1596,7 @@ class MainActivity : ComponentActivity() {
                         query = query,
                         onQueryChange = { query = it },
                         modes = modes,
+                        overriddenModes = overriddenModes,
                         running = running,
                         busy = busy,
                         message = launchError,
@@ -1643,8 +1671,15 @@ class MainActivity : ComponentActivity() {
                         onTheme = { next -> ThemeStore.update { next } },
                         globalMode = globalMode,
                         onGlobalMode = { mode ->
-                            globalMode = mode
                             EngineSettings.setGlobalMode(this@MainActivity, mode)
+                            globalMode = mode
+                            modeVersion++
+                        },
+                        engineOverrideCount = installedOverriddenCount,
+                        onClearEngineOverrides = {
+                            EngineSettings.clearAllGameOverrides(this@MainActivity)
+                            modeVersion++
+                            notice = Notice(context.getString(R.string.ui_engine_overrides_cleared))
                         },
                         localeTag = localeTag,
                         onLocale = { tag ->
@@ -1779,8 +1814,9 @@ class MainActivity : ComponentActivity() {
                         onTheme = { next -> ThemeStore.update { next } },
                         globalMode = globalMode,
                         onGlobalMode = { mode ->
-                            globalMode = mode
                             EngineSettings.setGlobalMode(this@MainActivity, mode)
+                            globalMode = mode
+                            modeVersion++
                         },
                         storageReady = storageReady,
                         onRequestStorage = { GuestStorage.request(this@MainActivity) },
@@ -1797,6 +1833,7 @@ class MainActivity : ComponentActivity() {
                 GameMenuDialog(
                     app = app,
                     mode = modes[app.packageName] ?: globalMode,
+                    overridden = app.packageName in overriddenModes,
                     onPlay = { run(app) },
                     onOpenGame = { openGame(app) },
                     onSettings = { screen = Screen.GameSettings(app, back = Screen.Home) },
@@ -1893,9 +1930,11 @@ class MainActivity : ComponentActivity() {
             }
 
             if (running != null) {
+                val runningApp = apps.firstOrNull { it.path == running }
                 LaunchScreen(
-                    app = apps.firstOrNull { it.path == running },
+                    app = runningApp,
                     stage = launchStage,
+                    engineMode = runningApp?.let { modes[it.packageName] ?: globalMode },
                 )
             }
         }

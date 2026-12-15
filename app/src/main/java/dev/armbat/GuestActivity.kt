@@ -55,9 +55,10 @@ class GuestActivity : ComponentActivity() {
     /** Where the archive is, taken from the intent that started this activity. */
     private var archive: String? = null
 
-    /** The archive's name and icon, so the boot screen shows the app, not us. */
+    /** The archive's name, icon, and active engine mode for the boot screen. */
     private var label by mutableStateOf<String?>(null)
     private var iconPath by mutableStateOf<String?>(null)
+    private var engineMode by mutableStateOf<dev.tessella.engine.ExecutionMode?>(null)
 
     private var launching = false
     private var asking = false
@@ -131,6 +132,7 @@ class GuestActivity : ComponentActivity() {
         archive = intent?.getStringExtra(EXTRA_ARCHIVE)
         label = intent?.getStringExtra(EXTRA_LABEL)
         iconPath = intent?.getStringExtra(EXTRA_ICON)
+        engineMode = dev.tessella.engine.ExecutionMode.fromKey(intent?.getStringExtra(EXTRA_ENGINE_MODE))
         describeArchive()
         setContent { Boot() }
     }
@@ -179,6 +181,7 @@ class GuestActivity : ComponentActivity() {
         archive = intent.getStringExtra(EXTRA_ARCHIVE) ?: return
         label = intent.getStringExtra(EXTRA_LABEL)
         iconPath = intent.getStringExtra(EXTRA_ICON)
+        engineMode = dev.tessella.engine.ExecutionMode.fromKey(intent.getStringExtra(EXTRA_ENGINE_MODE))
         describeArchive()
         begin()
     }
@@ -190,6 +193,7 @@ class GuestActivity : ComponentActivity() {
             iconPath = iconPath,
             stage = stage,
             modifier = Modifier.fillMaxSize(),
+            engineMode = engineMode,
         )
     }
 
@@ -414,6 +418,7 @@ class GuestActivity : ComponentActivity() {
         private const val EXTRA_ARCHIVE = "archive"
         private const val EXTRA_LABEL = "label"
         private const val EXTRA_ICON = "icon"
+        private const val EXTRA_ENGINE_MODE = "engine_mode"
 
         /**
          * Opens the archive in an activity of its own.
@@ -423,11 +428,18 @@ class GuestActivity : ComponentActivity() {
          * screen. The task does not keep the library in it, so the back key
          * leaves the game rather than returning to a library that is not there.
          */
-        fun start(context: Context, apkPath: String, label: String?, iconPath: String?) {
+        fun start(
+            context: Context,
+            apkPath: String,
+            label: String?,
+            iconPath: String?,
+            engineMode: dev.tessella.engine.ExecutionMode? = null,
+        ) {
             val intent = Intent(context, GuestActivity::class.java)
                 .putExtra(EXTRA_ARCHIVE, apkPath)
                 .putExtra(EXTRA_LABEL, label)
                 .putExtra(EXTRA_ICON, iconPath)
+                .apply { engineMode?.let { putExtra(EXTRA_ENGINE_MODE, it.key) } }
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         }

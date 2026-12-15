@@ -202,6 +202,11 @@ fun GameSettingsScreen(
                                 ?: inheritLabel(imageModeLabel(globalImageMode)),
                             onClick = { imageOpen = true },
                         )
+                        val effectiveMsaa = msaa ?: globalMsaa
+                        val effectiveImage = imageMode ?: globalImageMode
+                        if (effectiveMsaa > 0 && effectiveImage != GuestImage.MODE_OFF) {
+                            ErrorNote(stringResource(R.string.msaa_postprocess_conflict))
+                        }
                         NavRow(
                             title = stringResource(R.string.hw_monitor_title),
                             summary = hwMonitorEnabled?.let { boolLabel(it) }

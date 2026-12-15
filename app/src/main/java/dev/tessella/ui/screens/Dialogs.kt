@@ -224,6 +224,7 @@ fun <T> ChoiceDialog(
 fun GameMenuDialog(
     app: ApkInfo,
     mode: ExecutionMode,
+    overridden: Boolean = false,
     onPlay: () -> Unit,
     onOpenGame: () -> Unit,
     onSettings: () -> Unit,
@@ -247,7 +248,7 @@ fun GameMenuDialog(
                 Text(app.label, style = tokens.type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(app.packageName, style = tokens.type.bodySmall, color = tokens.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            ModeBadge(mode)
+            ModeBadge(mode, overridden = overridden)
         }
         Column(
             Modifier
@@ -305,6 +306,11 @@ fun DataDialog(
 
     TessellaDialog(onDismiss) {
         DialogTitle(stringResource(R.string.data_unpack_title), fileName)
+        Text(
+            stringResource(R.string.data_obb_auto_hint),
+            style = tokens.type.bodySmall,
+            color = tokens.textSecondary,
+        )
         NavRow(
             title = stringResource(R.string.data_unpack_where),
             summary = summary,

@@ -264,4 +264,23 @@
     <string name="aot_map_register_natives">RegisterNatives</string>
     <string name="aot_map_summary_totals">%1$s · %2$s libs · %3$s funciones · %4$s bloques</string>
     <string name="aot_map_lib_meta">%1$s · %2$s · %3$d fn · %4$d blq</string>
+
+    <!-- Visibilidad del motor, conflicto MSAA/posproc, menú rápido, monitor y UX de OBB. -->
+    <string name="ui_mode_override_pill">%1$s · juego</string>
+    <string name="ui_engine_overrides_title">Aplicar motor global a todos los juegos</string>
+    <plurals name="ui_engine_overrides_desc">
+        <item quantity="one">%1$d juego usa un ajuste individual de motor e ignora el modo global.</item>
+        <item quantity="other">%1$d juegos usan un ajuste individual de motor e ignoran el modo global.</item>
+    </plurals>
+    <string name="ui_engine_overrides_cleared">Todos los juegos ahora siguen el motor global</string>
+    <string name="launch_engine_badge">Motor: %1$s</string>
+    <string name="msaa_postprocess_conflict">Desactivado mientras MSAA esté activo. Desactiva MSAA para usar Nitidez o SMAA.</string>
+    <string name="ingame_shortcut_hint">Atajo: SELECT + L1</string>
+    <string name="ingame_mode_global">Global</string>
+    <string name="ingame_active_engine">Activo: %1$s</string>
+    <string name="hw_metric_gpu_mhz">%1$dMHz</string>
+    <string name="hw_metric_ram">%1$dMB</string>
+    <string name="ui_add_apk_short">APK / XAPK</string>
+    <string name="ui_add_data_short">OBB / Datos</string>
+    <string name="data_obb_auto_hint">Los archivos .obb sueltos, .xapk y .zip con carpeta Android/obb se instalan automáticamente en el juego correspondiente.</string>
 </resources>

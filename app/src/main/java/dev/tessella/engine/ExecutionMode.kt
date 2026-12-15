@@ -73,4 +73,26 @@ object EngineSettings {
 
     internal fun modeFor(prefs: SharedPreferences, packageName: String): ExecutionMode =
         gameOverride(prefs, packageName) ?: globalMode(prefs)
+
+    /** Pacotes que possuem sobrescrita individual de motor (não seguem o global). */
+    fun overriddenPackages(context: Context): Set<String> = overriddenPackages(prefs(context))
+
+    internal fun overriddenPackages(prefs: SharedPreferences): Set<String> =
+        prefs.all.keys
+            .asSequence()
+            .filter { it.startsWith(PREFIX_GAME) && ExecutionMode.fromKey(prefs.getString(it, null)) != null }
+            .map { it.removePrefix(PREFIX_GAME) }
+            .toSet()
+
+    /** Remove todas as sobrescritas individuais para todos os jogos seguirem o motor global. */
+    fun clearAllGameOverrides(context: Context): Int = clearAllGameOverrides(prefs(context))
+
+    internal fun clearAllGameOverrides(prefs: SharedPreferences): Int {
+        val keys = prefs.all.keys.filter { it.startsWith(PREFIX_GAME) }
+        if (keys.isEmpty()) return 0
+        prefs.edit().apply {
+            for (key in keys) remove(key)
+        }.commit()
+        return keys.size
+    }
 }

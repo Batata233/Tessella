@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.tessella.engine.ExecutionMode
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -59,8 +60,13 @@ enum class LaunchStage {
  * is doing in words a user can read.
  */
 @Composable
-fun LaunchScreen(app: ApkInfo?, stage: LaunchStage, modifier: Modifier = Modifier) {
-    LaunchScreen(app?.label, app?.iconPath, stage, modifier)
+fun LaunchScreen(
+    app: ApkInfo?,
+    stage: LaunchStage,
+    modifier: Modifier = Modifier,
+    engineMode: ExecutionMode? = null,
+) {
+    LaunchScreen(app?.label, app?.iconPath, stage, modifier, engineMode)
 }
 
 /**
@@ -76,6 +82,7 @@ fun LaunchScreen(
     iconPath: String?,
     stage: LaunchStage,
     modifier: Modifier = Modifier,
+    engineMode: ExecutionMode? = null,
 ) {
     Box(
         modifier = modifier.fillMaxSize().background(HoloBlack),
@@ -108,6 +115,23 @@ fun LaunchScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (engineMode != null) {
+                Spacer(Modifier.height(6.dp))
+                val modeName = stringResource(
+                    when (engineMode) {
+                        ExecutionMode.DYNAMIC_JIT -> R.string.ui_mode_jit
+                        ExecutionMode.STATIC_RECOMP_FULL -> R.string.ui_mode_static
+                        ExecutionMode.HYBRID_AUTO -> R.string.ui_mode_hybrid
+                    },
+                )
+                Text(
+                    stringResource(R.string.launch_engine_badge, modeName),
+                    color = HoloBlue,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFamily = FontFamily.SansSerif,
+                )
+            }
             Spacer(Modifier.height(20.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HoloSpinner(Modifier.size(28.dp))

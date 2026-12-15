@@ -117,6 +117,8 @@ fun SettingsScreen(
     onTheme: (ThemeSettings) -> Unit,
     globalMode: ExecutionMode,
     onGlobalMode: (ExecutionMode) -> Unit,
+    engineOverrideCount: Int = 0,
+    onClearEngineOverrides: () -> Unit = {},
     localeTag: String,
     onLocale: (String) -> Unit,
     widescreen: Boolean,
@@ -187,6 +189,20 @@ fun SettingsScreen(
             SettingsSection.ENGINE -> {
                 Lead(stringResource(R.string.ui_engine_lead))
                 ExecutionModeSelector(selected = globalMode, onSelect = { it?.let(onGlobalMode) })
+                if (engineOverrideCount > 0) {
+                    Spacer(Modifier.height(tokens.spacing.s))
+                    NavRow(
+                        title = stringResource(R.string.ui_engine_overrides_title),
+                        onClick = onClearEngineOverrides,
+                        summary = pluralStringResource(
+                            R.plurals.ui_engine_overrides_desc,
+                            engineOverrideCount,
+                            engineOverrideCount,
+                        ),
+                        glyph = Glyph.Refresh,
+                        showChevron = false,
+                    )
+                }
                 Note(stringResource(R.string.ui_engine_note))
             }
 
@@ -223,6 +239,9 @@ fun SettingsScreen(
                 NavRow(stringResource(R.string.msaa_title), { dialog = SettingsDialog.MSAA }, summary = samplesLabel(msaa, R.string.msaa_value))
                 NavRow(stringResource(R.string.aniso_title), { dialog = SettingsDialog.ANISOTROPY }, summary = samplesLabel(anisotropy, R.string.aniso_value))
                 NavRow(stringResource(R.string.image_effect), { dialog = SettingsDialog.IMAGE }, summary = imageModeLabel(imageMode))
+                if (msaa > 0 && imageMode != GuestImage.MODE_OFF) {
+                    ErrorNote(stringResource(R.string.msaa_postprocess_conflict))
+                }
                 TessellaSwitchRow(
                     checked = hwMonitor.enabled,
                     onCheckedChange = onHwMonitorEnabled,

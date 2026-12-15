@@ -474,8 +474,9 @@ fun modeDescription(mode: ExecutionMode): String = stringResource(
 
 @Composable
 fun ModeBadge(mode: ExecutionMode, modifier: Modifier = Modifier, overridden: Boolean = false) {
+    val short = modeShortLabel(mode)
     Pill(
-        modeShortLabel(mode),
+        if (overridden) stringResource(R.string.ui_mode_override_pill, short) else short,
         modifier,
         emphasized = mode != ExecutionMode.DYNAMIC_JIT || overridden,
         glyph = when (mode) {
