@@ -635,32 +635,43 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
     if (blocks.empty()) {
         return;
     }
-    const std::lock_guard lock(state.mutex);
-    if (state.ranges.empty()) {
-        return;
-    }
-    for (std::uint32_t block : blocks) {
-        const std::uint32_t address = block & ~1u;
-        for (const Range& range : state.ranges) {
-            if (address >= range.begin && address < range.end) {
-                Group& group = range.library->groups[machine.group];
-                if (group.hot.size() < kHotLimit) {
-                    group.hot.insert(block - range.library->bias);
+    bool dirty = false;
+    {
+        const std::lock_guard lock(state.mutex);
+        if (state.ranges.empty()) {
+            return;
+        }
+        for (std::uint32_t block : blocks) {
+            const std::uint32_t address = block & ~1u;
+            for (const Range& range : state.ranges) {
+                if (address >= range.begin && address < range.end) {
+                    Group& group = range.library->groups[machine.group];
+                    if (group.hot.size() < kHotLimit) {
+                        if (group.hot.insert(block - range.library->bias).second) {
+                            dirty = true;
+                        }
+                    }
+                    break;
                 }
-                break;
             }
         }
-    }
-    if (!machine.contributed) {
-        machine.contributed = true;
-        for (Library* library : state.ordered) {
-            auto group = library->groups.find(machine.group);
-            if (group != library->groups.end()) {
-                ++group->second.session_instances;
+        if (!machine.contributed) {
+            machine.contributed = true;
+            for (Library* library : state.ordered) {
+                auto group = library->groups.find(machine.group);
+                if (group != library->groups.end()) {
+                    ++group->second.session_instances;
+                    dirty = true;
+                }
             }
         }
     }
     state.profile_scans.fetch_add(1);
+    // Persiste incrementalmente (no máximo a cada kProfileIntervalNs = 15s)
+    // para que o perfil quente sobreviva a fechamento pelo Recents / LMK.
+    if (dirty) {
+        Flush();
+    }
 }
 
 std::string StatsJson() {
