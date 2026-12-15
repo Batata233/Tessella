@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,7 +85,7 @@ fun ThemeCustomizer(
                 verticalArrangement = Arrangement.spacedBy(tokens.spacing.l),
             ) {
                 if (showPreview) {
-                    ThemePreview(settings, Modifier.fillMaxWidth().aspectRatio(16f / 10f))
+                    ThemePreview(settings, Modifier.fillMaxWidth().heightIn(min = 240.dp))
                 }
                 CustomizerControls(settings, onChange, { picking = it }, Modifier.fillMaxWidth())
             }
@@ -277,7 +277,8 @@ fun ThemePreview(settings: ThemeSettings, modifier: Modifier = Modifier) {
         ) {
             Column(
                 Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .align(Alignment.Center)
                     .padding(tokens.spacing.l),
                 verticalArrangement = Arrangement.spacedBy(tokens.spacing.m, Alignment.CenterVertically),
             ) {
