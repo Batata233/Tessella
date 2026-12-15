@@ -335,7 +335,8 @@ Java_dev_armbat_GuestNatives_libraryLoaded(JNIEnv* env, jobject /*self*/, jstrin
     LogLines(container->Jni().BindSharedExports(env, name));
     std::uint32_t version = 0;
     const bool had_entry = container->CallOnLoad(deferred.empty() ? name : deferred, &version);
-    if (!deferred.empty() && g_bound_loader != nullptr && (!had_entry || version != 0)) {
+    const bool ok_version = static_cast<std::int32_t>(version) > 0;
+    if (!deferred.empty() && g_bound_loader != nullptr && (!had_entry || ok_version)) {
         LogLines(container->Jni().RegisterExports(env, g_bound_loader));
         container->Jni().DropGuestException("after a deferred archive library");
     }
@@ -343,7 +344,7 @@ Java_dev_armbat_GuestNatives_libraryLoaded(JNIEnv* env, jobject /*self*/, jstrin
         return -1;
     }
     ARMBAT_LOG_INFO("Armbat", "JNI_OnLoad: %s=0x%08x", name.c_str(), version);
-    if (version == 0) {
+    if (!ok_version) {
         // The platform fails System.loadLibrary when the entry refuses, and the
         // archive's own catch decides what to do with that.
         jclass error = env->FindClass("java/lang/UnsatisfiedLinkError");
@@ -413,7 +414,7 @@ Java_dev_armbat_GuestNatives_loadFromPath(JNIEnv* env, jobject /*self*/, jstring
     std::uint32_t version = 0;
     if (container->CallOnLoad(file, &version)) {
         ARMBAT_LOG_INFO("Armbat", "JNI_OnLoad: %s=0x%08x", file.c_str(), version);
-        if (version == 0) {
+        if (static_cast<std::int32_t>(version) <= 0) {
             jclass error = env->FindClass("java/lang/UnsatisfiedLinkError");
             if (error != nullptr) {
                 const std::string message = "JNI_OnLoad failed in " + file;

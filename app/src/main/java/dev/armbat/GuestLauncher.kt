@@ -1815,7 +1815,12 @@ class GuestLauncher(private val host: Activity) {
         }
         guestUsesActionBar = dexFiles
             .filter { it.name != "guestplatform.dex" }
-            .any { GuestDexScan.containsAny(it, listOf("getActionBar")) }
+            .any {
+                GuestDexScan.containsAny(
+                    it,
+                    listOf("getActionBar", "Ldev/armbat/GuestActionBar;"),
+                )
+            }
         if (guestUsesActionBar) {
             ArmbatLog.i(TAG, "guest uses its action bar: the window keeps it")
         }
@@ -2235,10 +2240,12 @@ class GuestLauncher(private val host: Activity) {
         request(
             Action.Start(
                 prepared.name,
-                // The intent names the archive, so an application that reads
-                // the component it was started with sees the package its
-                // PackageManager knows, not the container's.
-                Intent().setClassName(prepared.packageName, prepared.name),
+                // The intent carries standard launcher action/category and names the
+                // archive so an application inspecting getIntent().getAction() or
+                // its component sees the same launch intent a device delivers.
+                Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(prepared.packageName, prepared.name),
                 -1,
             ),
         )

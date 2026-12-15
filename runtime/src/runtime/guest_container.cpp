@@ -2199,9 +2199,10 @@ bool GuestContainer::CallOnLoad(const std::string& library, std::uint32_t* versi
     }
     // A refusing entry leaves the library unloaded on the platform, and the
     // next load tries it again: a caller that has set up the state the entry
-    // reads by then gets a different answer. A successful one never runs a
-    // second time.
-    if (value == 0) {
+    // reads by then gets a different answer. JNI_OnLoad signals refusal with
+    // JNI_ERR (-1 / 0xffffffff) or 0 (non-positive); any valid JNI_VERSION_*
+    // is positive and never runs a second time.
+    if (static_cast<std::int32_t>(value) <= 0) {
         impl_->on_load.push_back(pending);
     }
     if (version != nullptr) {
@@ -2809,6 +2810,9 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
         if (CallOnLoad(entry.path, &version)) {
             ARMBAT_LOG_INFO("Armbat", "startup: JNI_OnLoad %s=0x%08x", entry.file.c_str(),
                             version);
+            if (static_cast<std::int32_t>(version) <= 0) {
+                impl_->jni->DropGuestException("after refusing startup JNI_OnLoad");
+            }
         }
     }
 
