@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.armbat.GuestController
+import dev.armbat.GuestImage
 import dev.armbat.GuestScreen
 import dev.armbat.R
 import dev.tessella.engine.ExecutionMode
@@ -143,6 +144,20 @@ fun InGameDrawer(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            val activeEngineShort = stringResource(
+                                when (snapshot.effectiveEngineMode) {
+                                    ExecutionMode.DYNAMIC_JIT -> R.string.ui_mode_short_jit
+                                    ExecutionMode.HYBRID_AUTO -> R.string.ui_mode_short_hybrid
+                                    ExecutionMode.STATIC_RECOMP_FULL -> R.string.ui_mode_short_static
+                                },
+                            )
+                            Text(
+                                text = "${stringResource(R.string.ingame_active_engine, activeEngineShort)} · ${stringResource(R.string.ingame_shortcut_hint)}",
+                                color = accentColor.copy(alpha = 0.9f.coerceIn(0f, 1f)),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         DrawerChip(
                             label = stringResource(R.string.ingame_close),
@@ -276,6 +291,7 @@ fun InGameDrawer(
                                     GuestScreen.Resolution.P720 to "720p",
                                     GuestScreen.Resolution.P1080 to "1080p",
                                     GuestScreen.Resolution.P1440 to "1440p",
+                                    GuestScreen.Resolution.P2160 to "2160p",
                                     GuestScreen.Resolution.NATIVE to stringResource(R.string.ingame_ctrl_native),
                                 ),
                                 selected = draft.resolution,
@@ -317,8 +333,36 @@ fun InGameDrawer(
                             )
 
                             LabeledChipGroup(
-                                label = stringResource(R.string.ingame_engine_mode),
+                                label = stringResource(R.string.image_effect),
                                 options = listOf(
+                                    GuestImage.MODE_OFF to stringResource(R.string.ingame_ctrl_off),
+                                    GuestImage.MODE_SHARPEN to stringResource(R.string.image_effect_sharpen),
+                                    GuestImage.MODE_SMAA to stringResource(R.string.image_effect_smaa),
+                                ),
+                                selected = draft.imageMode,
+                                accentColor = accentColor,
+                                onSelect = { picked -> onUpdateDraft { it.copy(imageMode = picked) } },
+                            )
+                            if (draft.msaa > 0 && draft.imageMode != GuestImage.MODE_OFF) {
+                                Text(
+                                    text = stringResource(R.string.msaa_postprocess_conflict),
+                                    color = Color(0xFFFFCA58),
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                )
+                            }
+
+                            val globalShort = stringResource(
+                                when (snapshot.globalEngineMode) {
+                                    ExecutionMode.DYNAMIC_JIT -> R.string.ui_mode_short_jit
+                                    ExecutionMode.HYBRID_AUTO -> R.string.ui_mode_short_hybrid
+                                    ExecutionMode.STATIC_RECOMP_FULL -> R.string.ui_mode_short_static
+                                },
+                            )
+                            LabeledChipGroup(
+                                label = stringResource(R.string.ingame_engine_mode),
+                                options = listOf<Pair<ExecutionMode?, String>>(
+                                    null to "${stringResource(R.string.ingame_mode_global)} ($globalShort)",
                                     ExecutionMode.DYNAMIC_JIT to stringResource(R.string.ui_mode_short_jit),
                                     ExecutionMode.HYBRID_AUTO to stringResource(R.string.ui_mode_short_hybrid),
                                     ExecutionMode.STATIC_RECOMP_FULL to stringResource(R.string.ui_mode_short_static),

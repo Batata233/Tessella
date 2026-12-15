@@ -49,6 +49,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.armbat.GuestNatives
 import dev.armbat.GuestPresent
 import dev.armbat.R
+import dev.tessella.engine.TessellaSession
 import dev.tessella.monitor.HardwareMetrics
 import dev.tessella.monitor.HardwareMonitorHud
 import dev.tessella.monitor.HardwareMonitorSettings
@@ -163,8 +164,10 @@ class InGameOverlayHost(
                 HardwareMonitorHud(
                     config = state.hwMonitor,
                     metrics = metrics,
+                    engineMode = TessellaSession.lastMode,
                     onPersistPosition = { xFrac, yFrac ->
                         HardwareMonitorSettings.savePosition(context, packageName, xFrac, yFrac)
+                        InGamePrefsSync.record(context, packageName, hwPosX = xFrac, hwPosY = yFrac)
                         snapshot = snapshot.copy(
                             hwMonitor = HardwareMonitorSettings.effective(context, packageName),
                         )
@@ -176,12 +179,15 @@ class InGameOverlayHost(
             }
 
             if (!state.menuOpen && !panelOverlayOpen) {
+                // Keep the handle near the upper-right edge so it stays clear of
+                // handheld system sidebars (e.g. AYN Odin Game Assistant / Odin Hub
+                // at CenterEnd) and Android edge-back zones.
                 EdgePullHandle(
                     accentColor = accent,
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
+                        .align(Alignment.TopEnd)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(end = 2.dp),
+                        .padding(top = 48.dp, end = 4.dp),
                     onBoundsChanged = { rect -> handleRect = rect },
                     onClick = { openMenu() },
                 )
@@ -256,7 +262,7 @@ private fun EdgePullHandle(
 
     Box(
         modifier
-            .width(20.dp)
+            .width(32.dp)
             .height(56.dp)
             .onGloballyPositioned { onBoundsChanged(it.boundsInRoot()) }
             .semantics {
@@ -267,16 +273,16 @@ private fun EdgePullHandle(
     ) {
         Box(
             Modifier
-                .width(8.dp)
+                .width(14.dp)
                 .height(44.dp)
-                .clip(RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp))
+                .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp))
                 .background(pillBg)
-                .border(1.dp, pillBorder, RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp)),
+                .border(1.dp, pillBorder, RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier
-                    .width(3.dp)
+                    .width(4.dp)
                     .height(22.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(barColor),

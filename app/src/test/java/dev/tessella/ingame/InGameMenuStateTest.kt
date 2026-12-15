@@ -2,6 +2,7 @@ package dev.tessella.ingame
 
 import android.content.SharedPreferences
 import dev.armbat.GuestController
+import dev.armbat.GuestImage
 import dev.armbat.GuestScreen
 import dev.tessella.engine.EngineSettings
 import dev.tessella.engine.ExecutionMode
@@ -80,6 +81,45 @@ class InGameMenuStateTest {
         assertEquals(GuestController.MODE_XBOX, GuestController.modeOverride(controllerPrefs, pkg))
         assertNull(GuestScreen.msaaOverride(displayPrefs, pkg))
         assertEquals(GuestScreen.Resolution.P720, GuestScreen.resolution(displayPrefs, null))
+    }
+
+    @Test
+    fun engineOverrideCanResetBackToGlobalAndBulkClearWorks() {
+        val displayPrefs = InMemorySharedPreferences()
+        val controllerPrefs = InMemorySharedPreferences()
+        val enginePrefs = InMemorySharedPreferences()
+        val monitorPrefs = InMemorySharedPreferences()
+        val imagePrefs = InMemorySharedPreferences()
+        val pkgA = "com.example.gamea"
+        val pkgB = "com.example.gameb"
+
+        EngineSettings.setGlobalMode(enginePrefs, ExecutionMode.STATIC_RECOMP_FULL)
+        EngineSettings.setGameOverride(enginePrefs, pkgA, ExecutionMode.DYNAMIC_JIT)
+        EngineSettings.setGameOverride(enginePrefs, pkgB, ExecutionMode.HYBRID_AUTO)
+        assertEquals(setOf(pkgA, pkgB), EngineSettings.overriddenPackages(enginePrefs))
+
+        // Reset pkgA back to Global (null) + set imageMode to SHARPEN via InGameMenuStore
+        val loaded = InGameMenuStore.loadSnapshot(
+            displayPrefs, controllerPrefs, enginePrefs, monitorPrefs, pkgA, imagePrefs,
+        )
+        assertEquals(ExecutionMode.DYNAMIC_JIT, loaded.committed.engineMode)
+        assertEquals(ExecutionMode.STATIC_RECOMP_FULL, loaded.globalEngineMode)
+
+        val edited = InGameMenuStore.updateDraft(loaded) {
+            it.copy(engineMode = null, imageMode = GuestImage.MODE_SHARPEN)
+        }
+        assertTrue(edited.hasPendingRestartChanges)
+        val saved = InGameMenuStore.commitRestartDraft(
+            edited, displayPrefs, controllerPrefs, enginePrefs, pkgA, imagePrefs,
+        )
+        assertNull(EngineSettings.gameOverride(enginePrefs, pkgA))
+        assertEquals(ExecutionMode.STATIC_RECOMP_FULL, EngineSettings.modeFor(enginePrefs, pkgA))
+        assertEquals(GuestImage.MODE_SHARPEN, GuestImage.mode(imagePrefs, pkgA))
+        assertEquals(ExecutionMode.STATIC_RECOMP_FULL, saved.effectiveEngineMode)
+
+        // Bulk clear removes remaining override on pkgB
+        assertEquals(1, EngineSettings.clearAllGameOverrides(enginePrefs))
+        assertTrue(EngineSettings.overriddenPackages(enginePrefs).isEmpty())
     }
 }
 
