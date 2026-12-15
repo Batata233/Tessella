@@ -804,6 +804,9 @@ final class GuestPackageManager extends PackageManager {
 
     @Override
     public int getComponentEnabledSetting(android.content.ComponentName arg0) {
+        if (arg0 != null && archive.packageName != null && archive.packageName.equals(arg0.getPackageName())) {
+            return PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+        }
         return base.getComponentEnabledSetting(arg0);
     }
 
@@ -1370,11 +1373,17 @@ final class GuestPackageManager extends PackageManager {
 
     @Override
     public void setApplicationEnabledSetting(java.lang.String arg0, int arg1, int arg2) {
+        if (archive.packageName != null && archive.packageName.equals(arg0)) {
+            return;
+        }
         base.setApplicationEnabledSetting(arg0, arg1, arg2);
     }
 
     @Override
     public void setComponentEnabledSetting(android.content.ComponentName arg0, int arg1, int arg2) {
+        if (arg0 != null && archive.packageName != null && archive.packageName.equals(arg0.getPackageName())) {
+            return;
+        }
         base.setComponentEnabledSetting(arg0, arg1, arg2);
     }
 

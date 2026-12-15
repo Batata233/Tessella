@@ -589,5 +589,47 @@ class GuestLicenseDrmTest {
         }
     }
 
+    @Test
+    fun `promoteStalledPromptToLaunch promotes state 14 and clears Y and s guards`() {
+        val installer = ShadowGuardianStyleInstaller().apply {
+            l = 14
+            Y = 3
+            s = false
+        }
+        GuestLicense.promoteStalledPromptToLaunch(installer)
+        assertEquals(21, installer.l)
+        assertEquals(0, installer.Y)
+        assertTrue(installer.s)
+    }
+
+    @Test
+    fun `eaInitLicenseServer fires onLicenseResultStart and eaLastCheckPointCheck returns true`() {
+        val callback = FakeEaLicenseCallback()
+        assertTrue(GuestLicense.eaLastCheckPointCheck(null))
+        GuestLicense.eaInitLicenseServer(null, null, callback, null, null, "com.eamobile.sims3_row_qwf", "key", "id")
+        GuestLicense.eaDestroyLicenseServer(null)
+        assertTrue(callback.started)
+    }
+
+    private class ShadowGuardianStyleInstaller {
+        @JvmField
+        var l = 0
+
+        @JvmField
+        var Y = 0
+
+        @JvmField
+        var s = false
+    }
+
+    private class FakeEaLicenseCallback {
+        var started = false
+
+        @Suppress("unused")
+        fun onLicenseResultStart() {
+            started = true
+        }
+    }
+
     private class FakeActivity : Activity()
 }

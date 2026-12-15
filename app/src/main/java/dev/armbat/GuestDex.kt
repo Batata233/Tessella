@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 56
+    private const val CACHE_VERSION = 58
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -128,6 +128,33 @@ object GuestDex {
 
     private const val CONNECTIVITY_MANAGER_CLASS = "Landroid/net/ConnectivityManager;"
     private const val GUEST_CONNECTIVITY = "Ldev/armbat/GuestConnectivity;"
+
+    private const val SHORTCUT_MANAGER_CLASS = "Landroid/content/pm/ShortcutManager;"
+    private const val GUEST_SHORTCUTS = "Ldev/armbat/GuestShortcuts;"
+    private const val GUEST_FILES = "Ldev/armbat/GuestFiles;"
+    private val SHORTCUT_MANAGER_METHODS: Map<String, Pair<List<String>, String>> = mapOf(
+        "setDynamicShortcuts" to (listOf("Ljava/util/List;") to "Z"),
+        "addDynamicShortcuts" to (listOf("Ljava/util/List;") to "Z"),
+        "updateShortcuts" to (listOf("Ljava/util/List;") to "Z"),
+        "pushDynamicShortcut" to (listOf("Landroid/content/pm/ShortcutInfo;") to "V"),
+        "removeDynamicShortcuts" to (listOf("Ljava/util/List;") to "V"),
+        "removeAllDynamicShortcuts" to (emptyList<String>() to "V"),
+        "reportShortcutUsed" to (listOf("Ljava/lang/String;") to "V"),
+        "requestPinShortcut" to (
+            listOf("Landroid/content/pm/ShortcutInfo;", "Landroid/content/IntentSender;") to "Z"
+            ),
+    )
+
+    private const val EA_LICENSE_SERVER_CLASS = "Lcom/eamobile/licensing/LicenseServerActivity;"
+    private val EA_INIT_LICENSE_PARAMS = listOf(
+        "Landroid/app/Activity;",
+        "Lcom/eamobile/licensing/ILicenseServerActivityCallback;",
+        "Landroid/content/Context;",
+        "[B",
+        "Ljava/lang/String;",
+        "Ljava/lang/String;",
+        "Ljava/lang/String;",
+    )
 
     /**
      * Play services is not bundled: these descriptors only match guest
@@ -628,6 +655,8 @@ object GuestDex {
                         presentation(instruction)?.let { return it }
                         motionEvent(instruction)?.let { return it }
                         connectivityQuery(instruction)?.let { return it }
+                        shortcutManagerCompat(instruction)?.let { return it }
+                        fileDeleteCompat(instruction)?.let { return it }
                         tlsProtocols(instruction)?.let { return it }
                         displayRotation(instruction)?.let { return it }
                         defaultDisplay(instruction)?.let { return it }
@@ -1421,6 +1450,47 @@ object GuestDex {
     private fun licenseCompat(instruction: Instruction): Instruction? {
         val reference = (instruction as? ReferenceInstruction)?.reference
             as? MethodReference ?: return null
+        if (reference.definingClass == EA_LICENSE_SERVER_CLASS) {
+            val eaTarget = when {
+                reference.name == "initLicenseServerActivity" &&
+                    reference.parameterTypes == EA_INIT_LICENSE_PARAMS &&
+                    reference.returnType == "V" -> ImmutableMethodReference(
+                    GUEST_LICENSE,
+                    "eaInitLicenseServer",
+                    listOf(
+                        OBJECT_TYPE,
+                        OBJECT_TYPE,
+                        OBJECT_TYPE,
+                        OBJECT_TYPE,
+                        OBJECT_TYPE,
+                        "Ljava/lang/String;",
+                        "Ljava/lang/String;",
+                        "Ljava/lang/String;",
+                    ),
+                    "V",
+                )
+                reference.name == "LastCheckPointCheck" &&
+                    reference.parameterTypes.isEmpty() &&
+                    reference.returnType == "Z" -> ImmutableMethodReference(
+                    GUEST_LICENSE,
+                    "eaLastCheckPointCheck",
+                    listOf(OBJECT_TYPE),
+                    "Z",
+                )
+                reference.name == "destroyLicenseServerActvity" &&
+                    reference.parameterTypes.isEmpty() &&
+                    reference.returnType == "V" -> ImmutableMethodReference(
+                    GUEST_LICENSE,
+                    "eaDestroyLicenseServer",
+                    listOf(OBJECT_TYPE),
+                    "V",
+                )
+                else -> null
+            }
+            if (eaTarget != null) {
+                return asStatic(instruction, eaTarget)
+            }
+        }
         if (reference.parameterTypes.size != 1 || reference.returnType != "V") {
             return null
         }
@@ -1659,6 +1729,54 @@ object GuestDex {
      * receiver, so it is passed through unchanged; only the opcode and the
      * method reference differ.
      */
+    private fun fileDeleteCompat(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass != FILE_CLASS ||
+            reference.name != "delete" ||
+            reference.parameterTypes.isNotEmpty() ||
+            reference.returnType != "Z"
+        ) {
+            return null
+        }
+        if (instruction.opcode != Opcode.INVOKE_VIRTUAL &&
+            instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE
+        ) {
+            return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_FILES,
+            "delete",
+            listOf(FILE_CLASS),
+            "Z",
+        )
+        return asStatic(instruction, target)
+    }
+
+    private fun shortcutManagerCompat(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass != SHORTCUT_MANAGER_CLASS) {
+            return null
+        }
+        val expected = SHORTCUT_MANAGER_METHODS[reference.name] ?: return null
+        if (reference.parameterTypes != expected.first || reference.returnType != expected.second) {
+            return null
+        }
+        if (instruction.opcode != Opcode.INVOKE_VIRTUAL &&
+            instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE
+        ) {
+            return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_SHORTCUTS,
+            reference.name,
+            listOf(SHORTCUT_MANAGER_CLASS) + reference.parameterTypes,
+            reference.returnType,
+        )
+        return asStatic(instruction, target)
+    }
+
     private fun connectivityQuery(instruction: Instruction): Instruction? {
         val reference = (instruction as? ReferenceInstruction)?.reference
             as? MethodReference ?: return null

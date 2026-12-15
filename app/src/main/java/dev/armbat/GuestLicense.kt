@@ -229,6 +229,60 @@ object GuestLicense {
     }
 
     /**
+     * EA Mobile licensing SDK (`com.eamobile.licensing.LicenseServerActivity`),
+     * used by titles such as The Sims 3. Offline the EA server and Play LVL
+     * binding cannot answer, so the helper delivers `onLicenseResultStart()` on
+     * the main looper and reports [eaLastCheckPointCheck] as valid.
+     */
+    @JvmStatic
+    fun eaInitLicenseServer(
+        receiver: Any?,
+        activity: Any?,
+        callback: Any?,
+        context: Any?,
+        salt: Any?,
+        packageName: String?,
+        marketKey: String?,
+        androidId: String?,
+    ) {
+        if (callback == null) {
+            ArmbatLog.w("Armbat", "offlineLicenseCompat: EA license callback is null")
+            return
+        }
+        val deliver = Runnable {
+            runCatching {
+                callback.javaClass.getMethod("onLicenseResultStart").invoke(callback)
+                ArmbatLog.i(
+                    "Armbat",
+                    "offlineLicenseCompat: EA license success fired " +
+                        "(${callback.javaClass.name}.onLicenseResultStart())",
+                )
+            }.onFailure { error ->
+                ArmbatLog.w(
+                    "Armbat",
+                    "offlineLicenseCompat: EA license callback failed",
+                    error,
+                )
+            }
+        }
+        val posted = runCatching {
+            val looper = android.os.Looper.getMainLooper() ?: return@runCatching false
+            android.os.Handler(looper).post(deliver)
+        }.getOrDefault(false)
+        if (!posted) {
+            deliver.run()
+        }
+    }
+
+    @JvmStatic
+    fun eaLastCheckPointCheck(receiver: Any?): Boolean = true
+
+    @JvmStatic
+    fun eaDestroyLicenseServer(receiver: Any?) {
+        // Offline bypass never opened the license dialog/threads; nothing to tear down.
+    }
+
+    /**
      * The offline answers of the Gameloft DRM policy (`<package>/installer/
      * GDRMPolicy`), which the dex rewrite points the policy's natives at (see
      * GuestDex.drmCompat).
@@ -661,7 +715,7 @@ object GuestLicense {
                 "offlineLicenseCompat: update check skipped, field $name=$value",
             )
         }
-        for (stepName in listOf("U", "X")) {
+        for (stepName in listOf("U", "X", "Y")) {
             runCatching {
                 val step = type.getDeclaredField(stepName)
                 if (step.type == Integer.TYPE) {
@@ -672,18 +726,24 @@ object GuestLicense {
                 }
             }
         }
-        runCatching {
-            val online = type.getDeclaredField("o")
-            online.isAccessible = true
-            val receiver =
-                if (java.lang.reflect.Modifier.isStatic(online.modifiers)) null else installer
-            online.setBoolean(receiver, true)
-        }.onFailure {
-            ArmbatLog.w(
-                "Armbat",
-                "offlineLicenseCompat: update check bypass guard o missing",
-                it,
-            )
+        for (onlineName in listOf("o", "s")) {
+            runCatching {
+                val online = type.getDeclaredField(onlineName)
+                if (online.type == java.lang.Boolean.TYPE) {
+                    online.isAccessible = true
+                    val receiver =
+                        if (java.lang.reflect.Modifier.isStatic(online.modifiers)) null else installer
+                    online.setBoolean(receiver, true)
+                }
+            }.onFailure {
+                if (onlineName == "o") {
+                    ArmbatLog.w(
+                        "Armbat",
+                        "offlineLicenseCompat: update check bypass guard o missing",
+                        it,
+                    )
+                }
+            }
         }
         runCatching {
             val focus = type.getDeclaredField("u")
@@ -815,7 +875,7 @@ object GuestLicense {
         }
     }
 
-    private val STALLED_PROMPT_STATES = setOf(9, 10, 11, 19, 20)
+    private val STALLED_PROMPT_STATES = setOf(8, 9, 10, 11, 13, 14, 19, 20)
 
     @JvmStatic
     fun skipInstallerDialog(installer: Any?, screen: Int) {
