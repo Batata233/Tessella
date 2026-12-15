@@ -2830,9 +2830,25 @@ class GuestLauncher(private val host: Activity) {
     private fun stageWith(frame: GuestFrame): FrameLayout {
         val root = stageRoot ?: FrameLayout(host).also { stageRoot = it }
         input?.detach()
-        (frame.parent as? ViewGroup)?.removeView(frame)
-        root.removeAllViews()
-        root.addView(frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        inGameOverlay?.detach()
+        for (i in 0 until root.childCount) {
+            val child = root.getChildAt(i)
+            if (child is GuestFrame && child !== frame) {
+                child.visibility = View.GONE
+            }
+        }
+        if (frame.parent !== root) {
+            (frame.parent as? ViewGroup)?.removeView(frame)
+            root.addView(
+                frame,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        frame.visibility = View.VISIBLE
+        frame.bringToFront()
         stagedFrame = frame
         val session = session
         val pkg = currentGuestPackage
@@ -3129,6 +3145,10 @@ class GuestLauncher(private val host: Activity) {
             ArmbatLog.i(TAG, "destroy: destroyed ${hosted.info.name}")
         }.onFailure { ArmbatLog.w(TAG, "guest activity ${hosted.info.name}: $it") }
         dismissOrphanedDialogs(hosted)
+        (hosted.frame.parent as? ViewGroup)?.removeView(hosted.frame)
+        if (stagedFrame === hosted.frame) {
+            stagedFrame = null
+        }
     }
 
     private fun contextBelongsTo(context: Context?, target: Activity): Boolean {
