@@ -64,3 +64,8 @@ target_compile_features(last_run_report_test PRIVATE cxx_std_20)
 add_executable(memory_scanner_test memory_scanner_test.cpp)
 target_link_libraries(memory_scanner_test PRIVATE armbat_core armbat_warnings)
 target_compile_features(memory_scanner_test PRIVATE cxx_std_20)
+
+# Block 5: Per-thread .hot profile segregation and audio-thread zero-overhead guard.
+add_executable(aot_hot_segregation_test aot_hot_segregation_test.cpp)
+target_link_libraries(aot_hot_segregation_test PRIVATE armbat_core armbat_warnings)
+target_compile_features(aot_hot_segregation_test PRIVATE cxx_std_20)

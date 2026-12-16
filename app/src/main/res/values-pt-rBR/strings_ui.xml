@@ -264,4 +264,7 @@
     <string name="cheats_invalid_value">Informe um número válido.</string>
     <string name="cheats_write_ok">Valor gravado.</string>
     <string name="cheats_write_failed">Endereço não é mais gravável.</string>
+    <string name="silence_json_template">Modelo JSON</string>
+    <string name="silence_json_valid">JSON válido · %1$d regra(s) ativa(s)</string>
+    <string name="silence_json_invalid">JSON inválido — corrija antes de salvar.</string>
 </resources>

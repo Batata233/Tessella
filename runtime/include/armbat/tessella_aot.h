@@ -28,6 +28,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -94,12 +95,33 @@ struct SliceHooks {
 };
 void OnSlice(Dynarmic::A32::Jit& jit, MachineState& state, const SliceHooks& hooks);
 
+/** Normaliza um nome de thread trocando dígitos consecutivos por '#'. */
+std::string NormalizeThreadRole(const char* name);
+
 /** True se o papel da thread é auxiliar/áudio e não deve sofrer stall de pré-compilação. */
 bool IsAuxiliaryThreadName(const std::string& normalized_name);
 
 /** True somente para blocos traduzidos sob demanda pelo JIT (fora de `precompiled`). */
 bool ShouldRecordHotBlock(std::uint32_t encoded_block,
                           const std::unordered_set<std::uint32_t>& precompiled);
+
+/** Perfil quente segregado por papel/nome de thread (mesmo formato `.hot` v2 em disco). */
+struct ThreadHotProfile {
+    std::map<std::string, std::unordered_set<std::uint32_t>> groups;
+};
+
+/** Registra blocos quentes apenas no papel da thread (0 blocos para threads de áudio/auxiliares). */
+std::size_t RecordThreadHotBlocks(ThreadHotProfile& profile, const std::string& raw_thread_name,
+                                  const std::vector<std::uint32_t>& blocks,
+                                  const std::unordered_set<std::uint32_t>& precompiled);
+
+/** Seleciona apenas os blocos quentes pertencentes ao papel da thread (0 para áudio/auxiliares). */
+std::vector<std::uint32_t> SelectHotBlocksForThread(const ThreadHotProfile& profile,
+                                                    const std::string& raw_thread_name);
+
+/** Serializa/lê um perfil `.hot` v2 segregado por papel de thread. */
+bool SaveThreadHotProfileFile(const std::string& path, const ThreadHotProfile& profile);
+bool LoadThreadHotProfileFile(const std::string& path, ThreadHotProfile* profile);
 
 // Grava perfil quente e estatísticas (recomp_stats.json) no cache do jogo.
 void Flush();

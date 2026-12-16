@@ -342,6 +342,10 @@ void Configure(ExecutionMode mode, const std::string& cache_dir) {
                     cache_dir.c_str());
 }
 
+std::string NormalizeThreadRole(const char* name) {
+    return Normalize(name != nullptr ? name : "");
+}
+
 bool IsAuxiliaryThreadName(const std::string& normalized_name) {
     std::string lower;
     lower.reserve(normalized_name.size());
@@ -349,9 +353,9 @@ bool IsAuxiliaryThreadName(const std::string& normalized_name) {
         lower.push_back(static_cast<char>(std::tolower(ch)));
     }
     static constexpr const char* kAuxTokens[] = {
-        "fmod",      "audio",   "sound",  "binder", "media",  "gc",
-        "finalizer", "async",   "preload", "worker", "watchdog", "mixer",
-        "openal",    "sl_",
+        "fmod",      "audio",     "sound",    "binder",   "media",     "gc",
+        "finalizer", "async",     "preload",  "worker",   "watchdog",  "mixer",
+        "openal",    "opensl",    "aaudio",   "sl_",      "alsa",
     };
     for (const char* token : kAuxTokens) {
         if (lower.find(token) != std::string::npos) {
@@ -364,6 +368,119 @@ bool IsAuxiliaryThreadName(const std::string& normalized_name) {
 bool ShouldRecordHotBlock(std::uint32_t encoded_block,
                           const std::unordered_set<std::uint32_t>& precompiled) {
     return precompiled.find(encoded_block) == precompiled.end();
+}
+
+std::size_t RecordThreadHotBlocks(ThreadHotProfile& profile, const std::string& raw_thread_name,
+                                  const std::vector<std::uint32_t>& blocks,
+                                  const std::unordered_set<std::uint32_t>& precompiled) {
+    const std::string role = NormalizeThreadRole(raw_thread_name.c_str());
+    if (IsAuxiliaryThreadName(role)) {
+        return 0;
+    }
+    auto& bucket = profile.groups[role];
+    std::size_t added = 0;
+    for (std::uint32_t block : blocks) {
+        if (!ShouldRecordHotBlock(block, precompiled)) {
+            continue;
+        }
+        if (bucket.size() >= kHotLimit) {
+            break;
+        }
+        if (bucket.insert(block).second) {
+            ++added;
+        }
+    }
+    return added;
+}
+
+std::vector<std::uint32_t> SelectHotBlocksForThread(const ThreadHotProfile& profile,
+                                                    const std::string& raw_thread_name) {
+    const std::string role = NormalizeThreadRole(raw_thread_name.c_str());
+    if (IsAuxiliaryThreadName(role)) {
+        return {};
+    }
+    const auto it = profile.groups.find(role);
+    if (it == profile.groups.end()) {
+        return {};
+    }
+    std::vector<std::uint32_t> out(it->second.begin(), it->second.end());
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+bool SaveThreadHotProfileFile(const std::string& path, const ThreadHotProfile& profile) {
+    if (path.empty()) return false;
+    const std::string temp = path + ".tmp";
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    const std::uint32_t version = 2;
+    const std::uint32_t groups = static_cast<std::uint32_t>(profile.groups.size());
+    out.write("TSHP", 4);
+    out.write(reinterpret_cast<const char*>(&version), 4);
+    out.write(reinterpret_cast<const char*>(&groups), 4);
+    for (const auto& [name, hot] : profile.groups) {
+        std::vector<std::uint32_t> values(hot.begin(), hot.end());
+        std::sort(values.begin(), values.end());
+        if (values.size() > kHotLimit) {
+            values.resize(kHotLimit);
+        }
+        const std::uint16_t length =
+            static_cast<std::uint16_t>(std::min<std::size_t>(name.size(), 512));
+        const std::uint32_t instances = 1;
+        const std::uint32_t count = static_cast<std::uint32_t>(values.size());
+        out.write(reinterpret_cast<const char*>(&length), 2);
+        out.write(name.data(), length);
+        out.write(reinterpret_cast<const char*>(&instances), 4);
+        out.write(reinterpret_cast<const char*>(&count), 4);
+        if (!values.empty()) {
+            out.write(reinterpret_cast<const char*>(values.data()),
+                      static_cast<std::streamsize>(values.size()) * 4);
+        }
+    }
+    out.close();
+    if (!out) {
+        std::remove(temp.c_str());
+        return false;
+    }
+    return std::rename(temp.c_str(), path.c_str()) == 0;
+}
+
+bool LoadThreadHotProfileFile(const std::string& path, ThreadHotProfile* profile) {
+    if (profile == nullptr || path.empty()) return false;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    char magic[4] = {};
+    std::uint32_t version = 0;
+    std::uint32_t groups = 0;
+    in.read(magic, 4);
+    in.read(reinterpret_cast<char*>(&version), 4);
+    in.read(reinterpret_cast<char*>(&groups), 4);
+    if (!in || std::memcmp(magic, "TSHP", 4) != 0 || version != 2 || groups > 4096) {
+        return false;
+    }
+    profile->groups.clear();
+    for (std::uint32_t g = 0; g < groups; ++g) {
+        std::uint16_t length = 0;
+        in.read(reinterpret_cast<char*>(&length), 2);
+        std::string name(length, '\0');
+        in.read(name.data(), length);
+        std::uint32_t instances = 0;
+        std::uint32_t count = 0;
+        in.read(reinterpret_cast<char*>(&instances), 4);
+        in.read(reinterpret_cast<char*>(&count), 4);
+        if (!in || count > kHotLimit) {
+            return false;
+        }
+        std::vector<std::uint32_t> values(count);
+        if (count > 0) {
+            in.read(reinterpret_cast<char*>(values.data()),
+                    static_cast<std::streamsize>(count) * 4);
+        }
+        if (!in) return false;
+        auto& bucket = profile->groups[name];
+        bucket.insert(values.begin(), values.end());
+    }
+    return true;
 }
 
 ExecutionMode Mode() {
@@ -488,18 +605,26 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
     }
 
     // O nome que a thread dá a si mesma chega depois do primeiro trecho de código
-    // dela; o papel é lido a partir da segunda fatia.
-    if (!machine.group_resolved && machine.slices >= 2) {
+    // dela; o papel é lido a partir da segunda fatia e re-verificado até a 64ª
+    // fatia enquanto ainda for genérico (evita misturar UnityMain/__MONO__ em guest-#).
+    if ((!machine.group_resolved && machine.slices >= 2) ||
+        (machine.group_resolved && IsGeneric(machine.group) && machine.slices <= 64 &&
+         (machine.slices & 7u) == 0)) {
         char name[32] = {};
         ::prctl(PR_GET_NAME, name, 0, 0, 0);
-        machine.group = Normalize(name);
-        if (IsGeneric(machine.group) && t_original_name[0] != '\0') {
+        std::string resolved = Normalize(name);
+        if (IsGeneric(resolved) && t_original_name[0] != '\0') {
             const std::string original = Normalize(t_original_name);
             if (!IsGeneric(original)) {
-                machine.group = original;
+                resolved = original;
             }
         }
-        machine.group_resolved = true;
+        if (!machine.group_resolved || (!IsGeneric(resolved) && resolved != machine.group)) {
+            machine.group = std::move(resolved);
+            machine.group_resolved = true;
+            machine.seen_version = ~0ull;
+            std::fill(machine.applied_hot.begin(), machine.applied_hot.end(), false);
+        }
     }
 
     const bool heavy = lazy_now >= kHeavyThreshold;

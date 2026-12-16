@@ -756,6 +756,7 @@ fun SilenceEditorScreen(
     val tokens = LocalTessella.current
     var text by remember(packageName) { mutableStateOf(initialText) }
     var editorFocused by remember { mutableStateOf(false) }
+    val validation = remember(text) { Silence.validate(text) }
     val saveFocus = remember { FocusRequester() }
     InitialFocus(saveFocus, packageName)
     val shape = RoundedCornerShape(tokens.radii.medium)
@@ -765,11 +766,30 @@ fun SilenceEditorScreen(
         val pad = if (landscape) tokens.spacing.xl else tokens.spacing.l
         Column(Modifier.fillMaxSize().padding(horizontal = pad, vertical = tokens.spacing.s)) {
             TopBar(stringResource(R.string.silence), onBack, subtitle = title) {
+                GlyphButton(stringResource(R.string.silence_json_template), Glyph.Data, { text = Silence.templateJson() })
                 GlyphButton(stringResource(R.string.ui_reset), Glyph.Refresh, { text = onReset() })
-                GlyphButton(stringResource(R.string.ui_save), Glyph.Check, { onSave(text) }, primary = true, focusRequester = saveFocus)
+                GlyphButton(
+                    stringResource(R.string.ui_save),
+                    Glyph.Check,
+                    { if (validation.valid) onSave(text) },
+                    primary = true,
+                    enabled = validation.valid,
+                    focusRequester = saveFocus,
+                )
             }
             SectionPanel(packageName, Modifier.weight(1f), glyph = Glyph.Sliders) {
                 Text(stringResource(R.string.silence_hint), style = tokens.type.bodySmall, color = tokens.textSecondary)
+                if (validation.isJson) {
+                    Text(
+                        text = if (validation.valid) {
+                            stringResource(R.string.silence_json_valid, validation.ruleCount)
+                        } else {
+                            stringResource(R.string.silence_json_invalid)
+                        },
+                        style = tokens.type.bodySmall,
+                        color = if (validation.valid) tokens.accentText else tokens.textPrimary,
+                    )
+                }
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     BasicTextField(
                         value = text,
@@ -779,7 +799,7 @@ fun SilenceEditorScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(shape)
-                            .background(tokens.textPrimary.copy(alpha = 0.06f))
+                            .background(tokens.textPrimary.copy(alpha = 0.06f.coerceIn(0f, 1f)))
                             .border(1.dp, if (editorFocused) tokens.accent else tokens.panelBorder, shape)
                             .onFocusChanged { editorFocused = it.isFocused }
                             .padding(tokens.spacing.m),

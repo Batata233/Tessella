@@ -261,4 +261,7 @@
     <string name="cheats_invalid_value">Enter a valid number.</string>
     <string name="cheats_write_ok">Value written.</string>
     <string name="cheats_write_failed">Address is no longer writable.</string>
+    <string name="silence_json_template">JSON template</string>
+    <string name="silence_json_valid">Valid JSON · %1$d active rule(s)</string>
+    <string name="silence_json_invalid">Invalid JSON syntax — fix before saving.</string>
 </resources>

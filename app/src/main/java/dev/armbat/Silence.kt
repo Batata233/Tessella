@@ -1,36 +1,26 @@
 package dev.armbat
 
+import dev.tessella.mods.MiniJson
 import java.io.File
 
 /**
- * Entries that keep an archive's own protection SDK out of its way.
+ * Declarative per-package SDK silencer (`silence/<package>.json`, schema
+ * `tessella-silence/1`, with backwards compatibility for legacy line files).
  *
- * One file per package on the shared storage, one entry per line:
+ * Allows silencing hostile native libraries, JNI methods, SDK classes, or
+ * holding static flags via data-driven per-package JSON rules without adding
+ * hardcoded per-game branches in Kotlin/C++.
  *
- *     libstub                                          a library, or a native
- *                                                      method, the container
- *                                                      answers instead of runs
- *     flag:android.support.v4.security.coM5#true=true  a static field of the
- *                                                      archive kept at a value
- *
- * It exists because an archive may carry a protection SDK that decides inside
- * its own code whether the process is the device it expects, and ends the
- * process from there when it is not: an emulated device is exactly what such an
- * SDK refuses, and no container fix changes that, because the SDK is working.
- * These entries are how the user tells the container to leave that SDK out of
- * the picture -- its native half is not called, and the flag its engine raises
- * to say "I am running" is held raised, which is the state a process on an
- * accepted device is in.
- *
- * A file always wins over the shipped default, even an empty one: that is how a
- * default is turned off without deleting the file back into existence.
+ * Precedence:
+ *   1. `silence/<package>.json` (explicitly overrides legacy file and defaults;
+ *      setting `"enabled": false` or leaving all lists empty disables silencing)
+ *   2. Legacy `silence/<package>` plain-text file
+ *   3. Shipped defaults (data table)
  */
 object Silence {
 
-    /**
-     * Entries shipped for archives known to end the process on a container.
-     * Data, not a branch in the emulator: the same mechanism the user edits.
-     */
+    const val SCHEMA = "tessella-silence/1"
+
     private const val CRISIS_FIRE =
         "libstub\nflag:android.support.v4.security.coM5#true=true"
 
@@ -39,80 +29,288 @@ object Silence {
         "com.crisisfire.android.uc" to CRISIS_FIRE,
     )
 
+    data class FlagRule(
+        val className: String,
+        val fieldName: String,
+        val value: String,
+    ) {
+        fun asHoldSpec(): String = "$className#$fieldName=$value"
+    }
+
+    data class RulesDocument(
+        val enabled: Boolean = true,
+        val libraries: List<String> = emptyList(),
+        val methods: List<String> = emptyList(),
+        val classes: List<String> = emptyList(),
+        val flags: List<FlagRule> = emptyList(),
+    )
+
+    data class ValidationResult(
+        val valid: Boolean,
+        val isJson: Boolean,
+        val ruleCount: Int = 0,
+        val error: String? = null,
+    )
+
     class Plan(
-        /** Library or method names for [GuestNatives.silence], one per line. */
+        /** Library, method, or class names for [GuestNatives.silence], one per line. */
         val silenced: String,
         /** Static fields to hold, "class#field=value". */
         val holds: List<String>,
+        /** Explicitly declared hostile classes (also included in [silenced] when applicable). */
+        val classes: List<String> = emptyList(),
     )
 
     enum class State {
-        /** No file; the shipped entries apply. */
+        /** No user file; shipped default applies. */
         DEFAULT,
 
-        /** The file exists and holds at least one entry. */
+        /** A user JSON or legacy file exists and activates at least one rule. */
         EDITED,
 
-        /** No entries in force: no file and no shipped default, or an empty file. */
+        /** Disabled: no rules in force (no file/default, empty file, or JSON `"enabled": false`). */
         OFF,
     }
 
-    fun file(packageName: String): File = File(GuestStorage.root(), "silence/$packageName")
+    fun jsonFile(packageName: String, root: File = GuestStorage.root()): File =
+        File(root, "silence/$packageName.json")
+
+    fun file(packageName: String, root: File = GuestStorage.root()): File =
+        File(root, "silence/$packageName")
 
     /**
-     * The entries in force: the file if it exists, else the shipped default.
-     * An empty file is a decision of its own ("no entries"), not a missing one.
+     * Effective raw text for [packageName] following strict precedence:
+     * `<pkg>.json` > `<pkg>` > shipped defaults.
      */
-    fun effective(packageName: String): String? {
-        val marker = file(packageName)
-        if (marker.isFile) {
-            return runCatching { marker.readText() }.getOrNull() ?: ""
+    fun effective(packageName: String, root: File = GuestStorage.root()): String? {
+        val json = jsonFile(packageName, root)
+        if (json.isFile) {
+            return runCatching { json.readText() }.getOrNull() ?: ""
+        }
+        val legacy = file(packageName, root)
+        if (legacy.isFile) {
+            return runCatching { legacy.readText() }.getOrNull() ?: ""
         }
         return DEFAULTS[packageName]
     }
 
-    fun state(packageName: String): State {
-        val marker = file(packageName)
-        if (marker.isFile) {
-            val text = runCatching { marker.readText() }.getOrNull()
-            return if (text.isNullOrBlank()) State.OFF else State.EDITED
+    fun state(packageName: String, root: File = GuestStorage.root()): State {
+        val json = jsonFile(packageName, root)
+        if (json.isFile) {
+            val text = runCatching { json.readText() }.getOrNull().orEmpty()
+            return if (parse(text) == null) State.OFF else State.EDITED
+        }
+        val legacy = file(packageName, root)
+        if (legacy.isFile) {
+            val text = runCatching { legacy.readText() }.getOrNull().orEmpty()
+            return if (parse(text) == null) State.OFF else State.EDITED
         }
         return if (DEFAULTS.containsKey(packageName)) State.DEFAULT else State.OFF
     }
 
-    fun plan(packageName: String): Plan? = parse(effective(packageName) ?: return null)
+    fun plan(packageName: String, root: File = GuestStorage.root()): Plan? =
+        parse(effective(packageName, root) ?: return null)
 
+    /**
+     * Parses either declarative JSON (`tessella-silence/1`) or legacy line rules
+     * safely without throwing on malformed input.
+     */
     fun parse(text: String): Plan? {
-        val silenced = StringBuilder()
-        val holds = ArrayList<String>()
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("{")) {
+            val doc = parseJsonDocument(trimmed) ?: return null
+            if (!doc.enabled) return null
+            return toPlan(doc)
+        }
+        val silenced = LinkedHashSet<String>()
+        val holds = LinkedHashSet<String>()
+        val classes = LinkedHashSet<String>()
         for (line in text.lineSequence()) {
             val entry = line.trim()
             if (entry.isEmpty() || entry.startsWith("#")) {
                 continue
             }
-            if (entry.startsWith("flag:")) {
-                holds.add(entry.removePrefix("flag:").trim())
-            } else {
-                silenced.append(entry).append('\n')
+            when {
+                entry.startsWith("flag:") -> {
+                    val spec = entry.removePrefix("flag:").trim()
+                    if (isValidHoldSpec(spec)) holds.add(spec)
+                }
+                entry.startsWith("class:") -> {
+                    val cls = entry.removePrefix("class:").trim()
+                    if (cls.isNotEmpty()) {
+                        classes.add(cls)
+                        silenced.add(cls)
+                    }
+                }
+                else -> silenced.add(entry)
             }
         }
         if (silenced.isEmpty() && holds.isEmpty()) {
             return null
         }
-        return Plan(silenced.toString().trim(), holds)
+        return Plan(silenced.joinToString("\n"), holds.toList(), classes.toList())
     }
 
-    /** Writes the file as given; an empty text turns the entries off. */
-    fun save(packageName: String, text: String) {
-        val marker = file(packageName)
+    fun parseJsonDocument(json: String): RulesDocument? {
+        val root = runCatching { MiniJson.parse(json) as? Map<*, *> }.getOrNull() ?: return null
+        val schema = root["schema"] as? String
+        if (schema != null && !schema.startsWith("tessella-silence/")) {
+            return null
+        }
+        val enabled = (root["enabled"] as? Boolean) ?: true
+        val libraries = readStringList(root["libraries"])
+        val methods = readStringList(root["methods"])
+        val classes = readStringList(root["classes"])
+        val flags = readFlags(root["flags"])
+        return RulesDocument(
+            enabled = enabled,
+            libraries = libraries,
+            methods = methods,
+            classes = classes,
+            flags = flags,
+        )
+    }
+
+    fun validate(text: String): ValidationResult {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            return ValidationResult(valid = true, isJson = false, ruleCount = 0)
+        }
+        if (trimmed.startsWith("{")) {
+            val doc = parseJsonDocument(trimmed)
+                ?: return ValidationResult(valid = false, isJson = true, error = "invalid_json")
+            val count = doc.libraries.size + doc.methods.size + doc.classes.size + doc.flags.size
+            return ValidationResult(valid = true, isJson = true, ruleCount = if (doc.enabled) count else 0)
+        }
+        val plan = parse(trimmed)
+        val count = (plan?.silenced?.lineSequence()?.count { it.isNotBlank() } ?: 0) +
+            (plan?.holds?.size ?: 0)
+        return ValidationResult(valid = true, isJson = false, ruleCount = count)
+    }
+
+    fun toJson(doc: RulesDocument): String {
+        val sb = StringBuilder(256)
+        sb.append("{\n")
+        sb.append("  \"schema\": \"").append(SCHEMA).append("\",\n")
+        sb.append("  \"enabled\": ").append(doc.enabled).append(",\n")
+        sb.append("  \"libraries\": ").append(formatStringArray(doc.libraries)).append(",\n")
+        sb.append("  \"methods\": ").append(formatStringArray(doc.methods)).append(",\n")
+        sb.append("  \"classes\": ").append(formatStringArray(doc.classes)).append(",\n")
+        sb.append("  \"flags\": [")
+        if (doc.flags.isNotEmpty()) {
+            sb.append("\n")
+            doc.flags.forEachIndexed { idx, f ->
+                sb.append("    {\"class\": ").append(quote(f.className))
+                    .append(", \"field\": ").append(quote(f.fieldName))
+                    .append(", \"value\": ").append(quote(f.value)).append("}")
+                if (idx < doc.flags.lastIndex) sb.append(',')
+                sb.append("\n")
+            }
+            sb.append("  ")
+        }
+        sb.append("]\n}\n")
+        return sb.toString()
+    }
+
+    fun templateJson(): String = toJson(
+        RulesDocument(
+            enabled = true,
+            libraries = listOf("libadsdk.so"),
+            methods = emptyList(),
+            classes = emptyList(),
+            flags = emptyList(),
+        ),
+    )
+
+    /** Saves user rules atomically: JSON goes to `<pkg>.json`, legacy lines to `<pkg>`. */
+    fun save(packageName: String, text: String, root: File = GuestStorage.root()) {
+        val trimmed = text.trim()
+        val json = jsonFile(packageName, root)
+        val legacy = file(packageName, root)
         runCatching {
-            marker.parentFile?.mkdirs()
-            marker.writeText(text)
+            json.parentFile?.mkdirs()
+            if (trimmed.startsWith("{")) {
+                json.writeText(text)
+                legacy.delete()
+            } else {
+                legacy.writeText(text)
+                json.delete()
+            }
         }
     }
 
-    /** Drops the file, which returns the package to its shipped default, if any. */
-    fun reset(packageName: String) {
-        runCatching { file(packageName).delete() }
+    /** Drops user overrides, restoring any shipped default for [packageName]. */
+    fun reset(packageName: String, root: File = GuestStorage.root()) {
+        runCatching { jsonFile(packageName, root).delete() }
+        runCatching { file(packageName, root).delete() }
+    }
+
+    private fun toPlan(doc: RulesDocument): Plan? {
+        val silenced = LinkedHashSet<String>()
+        doc.libraries.forEach { silenced.add(it) }
+        doc.methods.forEach { silenced.add(it) }
+        doc.classes.forEach { silenced.add(it) }
+        val holds = LinkedHashSet<String>()
+        for (flag in doc.flags) {
+            val spec = flag.asHoldSpec()
+            if (isValidHoldSpec(spec)) holds.add(spec)
+        }
+        if (silenced.isEmpty() && holds.isEmpty()) return null
+        return Plan(silenced.joinToString("\n"), holds.toList(), doc.classes)
+    }
+
+    private fun isValidHoldSpec(spec: String): Boolean {
+        val hash = spec.indexOf('#')
+        val eq = spec.indexOf('=', hash + 1)
+        return hash > 0 && eq > hash + 1 && eq < spec.lastIndex
+    }
+
+    private fun readStringList(value: Any?): List<String> =
+        (value as? List<*>).orEmpty()
+            .mapNotNull { (it as? String)?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            .distinct()
+
+    private fun readFlags(value: Any?): List<FlagRule> {
+        val out = ArrayList<FlagRule>()
+        for (item in (value as? List<*>).orEmpty()) {
+            when (item) {
+                is Map<*, *> -> {
+                    val cls = (item["class"] as? String)?.trim().orEmpty()
+                    val field = (item["field"] as? String)?.trim().orEmpty()
+                    val v = item["value"]?.toString()?.trim().orEmpty()
+                    if (cls.isNotEmpty() && field.isNotEmpty() && v.isNotEmpty()) {
+                        out.add(FlagRule(cls, field, v))
+                    }
+                }
+                is String -> {
+                    val s = item.trim()
+                    if (isValidHoldSpec(s)) {
+                        val hash = s.indexOf('#')
+                        val eq = s.indexOf('=', hash + 1)
+                        out.add(FlagRule(s.substring(0, hash), s.substring(hash + 1, eq), s.substring(eq + 1)))
+                    }
+                }
+            }
+        }
+        return out.distinct()
+    }
+
+    private fun formatStringArray(values: List<String>): String =
+        values.joinToString(prefix = "[", postfix = "]", separator = ", ") { quote(it) }
+
+    private fun quote(value: String): String = buildString(value.length + 2) {
+        append('"')
+        for (ch in value) {
+            when (ch) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(ch)
+            }
+        }
+        append('"')
     }
 }

@@ -264,4 +264,7 @@
     <string name="cheats_invalid_value">Introduce un número válido.</string>
     <string name="cheats_write_ok">Valor escrito.</string>
     <string name="cheats_write_failed">La dirección ya no se puede escribir.</string>
+    <string name="silence_json_template">Plantilla JSON</string>
+    <string name="silence_json_valid">JSON válido · %1$d regla(s) activa(s)</string>
+    <string name="silence_json_invalid">JSON inválido — corrige antes de guardar.</string>
 </resources>
