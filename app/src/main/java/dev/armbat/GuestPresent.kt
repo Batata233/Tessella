@@ -38,6 +38,7 @@ object GuestPresent {
     /** `EGL10.eglSwapBuffers` and `EGL11.eglSwapBuffers`, as a static call. */
     @JvmStatic
     fun eglSwapBuffers(egl: EGL10, display: EGLDisplay, surface: EGLSurface): Boolean {
+        syncSwapInterval(null)
         present()
         return egl.eglSwapBuffers(display, surface)
     }
@@ -45,6 +46,7 @@ object GuestPresent {
     /** `EGL14.eglSwapBuffers`, which is static already. */
     @JvmStatic
     fun eglSwapBuffers(display: android.opengl.EGLDisplay, surface: android.opengl.EGLSurface): Boolean {
+        syncSwapInterval(display)
         present()
         return EGL14.eglSwapBuffers(display, surface)
     }
@@ -122,19 +124,72 @@ object GuestPresent {
     @Volatile
     var fpsUnlocked: Boolean = false
 
+    @Volatile
+    private var guestRequestedSwapInterval: Int = 1
+
+    private val appliedSwapInterval = ThreadLocal<Int>()
+
+    /**
+     * Dynamically applies EGL swap interval on the active GL thread so games using
+     * GLSurfaceView / EGL10 / EGL14 that never call eglSwapInterval() — as well as
+     * live FPS Unlock toggles from the in-game drawer — unlock immediately.
+     */
+    private fun syncSwapInterval(explicitDisplay: android.opengl.EGLDisplay?) {
+        val unlocked = fpsUnlocked
+        val guestReq = guestRequestedSwapInterval
+        val desired = if (unlocked && guestReq > 0) 0 else guestReq
+        if (appliedSwapInterval.get() == desired) return
+        val display = explicitDisplay ?: runCatching { EGL14.eglGetCurrentDisplay() }.getOrNull()
+        if (display == null || display == EGL14.EGL_NO_DISPLAY) return
+        var applied = desired
+        var zeroRejected = false
+        var ok = runCatching { EGL14.eglSwapInterval(display, desired) }.getOrDefault(false)
+        if (!ok && desired == 0) {
+            zeroRejected = true
+            applied = 1
+            ok = runCatching { EGL14.eglSwapInterval(display, 1) }.getOrDefault(false)
+            if (!ok && guestReq > 1) {
+                applied = guestReq
+                ok = runCatching { EGL14.eglSwapInterval(display, guestReq) }.getOrDefault(false)
+            }
+        }
+        if (ok) {
+            appliedSwapInterval.set(applied)
+            runCatching { GuestNatives.reportJavaSwapInterval(guestReq, applied, zeroRejected) }
+            if (unlocked) {
+                logSwapInterval("java-egl", guestReq, applied)
+            }
+        } else if (zeroRejected) {
+            appliedSwapInterval.set(guestReq)
+            runCatching { GuestNatives.reportJavaSwapInterval(guestReq, guestReq, true) }
+        }
+    }
+
     @JvmStatic
     fun eglSwapInterval(display: android.opengl.EGLDisplay, interval: Int): Boolean {
+        guestRequestedSwapInterval = interval
+        appliedSwapInterval.remove()
         if (fpsUnlocked && interval > 0) {
             if (EGL14.eglSwapInterval(display, 0)) {
+                appliedSwapInterval.set(0)
+                runCatching { GuestNatives.reportJavaSwapInterval(interval, 0, false) }
                 logSwapInterval("java-egl14", interval, 0)
                 return true
             }
             if (EGL14.eglSwapInterval(display, 1)) {
+                appliedSwapInterval.set(1)
+                runCatching { GuestNatives.reportJavaSwapInterval(interval, 1, true) }
                 logSwapInterval("java-egl14", interval, 1)
                 return true
             }
+            runCatching { GuestNatives.reportJavaSwapInterval(interval, interval, true) }
         }
-        return EGL14.eglSwapInterval(display, interval)
+        val ok = EGL14.eglSwapInterval(display, interval)
+        if (ok) {
+            appliedSwapInterval.set(interval)
+            runCatching { GuestNatives.reportJavaSwapInterval(interval, interval, false) }
+        }
+        return ok
     }
 
     @JvmStatic
@@ -170,6 +225,7 @@ object GuestPresent {
             }
             if (!fallbackLogged) {
                 fallbackLogged = true
+                runCatching { GuestNatives.reportJavaMsaa(false, true) }
                 ArmbatLog.i("Tessella", "msaa: EGL14 sem configuração com $msaaSamples amostras; usando a do jogo")
             }
         }
@@ -211,6 +267,7 @@ object GuestPresent {
             }
             if (!fallbackLogged) {
                 fallbackLogged = true
+                runCatching { GuestNatives.reportJavaMsaa(false, true) }
                 ArmbatLog.i("Tessella", "msaa: nenhuma configuração com $msaaSamples amostras para ${attribs?.joinToString(",") { Integer.toHexString(it) }}; usando a do jogo")
             }
         }
@@ -241,6 +298,7 @@ object GuestPresent {
     private var swapIntervalLogged = false
 
     private fun logMultisample(path: String) {
+        runCatching { GuestNatives.reportJavaMsaa(true, false) }
         if (multisampleLogged) return
         multisampleLogged = true
         ArmbatLog.i("Tessella", "msaa: $msaaSamples amostras forçadas ($path)")
@@ -366,7 +424,10 @@ object GuestPresent {
                 EGL10.EGL_NONE,
             )
             val found = IntArray(1)
-            if (!egl.eglChooseConfig(display, wanted, null, 0, found) || found[0] <= 0) return base
+            if (!egl.eglChooseConfig(display, wanted, null, 0, found) || found[0] <= 0) {
+                runCatching { GuestNatives.reportJavaMsaa(false, true) }
+                return base
+            }
             val configs = arrayOfNulls<EGLConfig>(found[0])
             egl.eglChooseConfig(display, wanted, configs, configs.size, found)
             // eglChooseConfig sorts deeper colour first; keep the game's exact format.
@@ -388,6 +449,8 @@ object GuestPresent {
     ) : GLSurfaceView.Renderer {
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+            appliedSwapInterval.remove()
+            syncSwapInterval(null)
             target.onSurfaceCreated(gl, config)
         }
 
@@ -396,6 +459,7 @@ object GuestPresent {
         }
 
         override fun onDrawFrame(gl: GL10?) {
+            syncSwapInterval(null)
             target.onDrawFrame(gl)
             // The renderer has drawn and the framework has not swapped yet, which
             // is the one moment in a Java-owned EGL the frame is complete.

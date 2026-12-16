@@ -307,6 +307,14 @@ class GuestActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        ArmbatLog.i(TAG, "host stop")
+        if (::guest.isInitialized) {
+            guest.flushOnStop()
+        }
+        super.onStop()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         ArmbatLog.i(TAG, "host focus: $hasFocus")
         super.onWindowFocusChanged(hasFocus)

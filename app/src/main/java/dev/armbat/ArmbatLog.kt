@@ -89,7 +89,7 @@ object ArmbatLog {
         if (level !in LEVELS) {
             return
         }
-        preferences()?.edit()?.putInt(KEY_LEVEL, level)?.apply()
+        preferences()?.edit()?.putInt(KEY_LEVEL, level)?.commit()
         if (native) {
             runCatching { nativeSetLevel(level) }
         }

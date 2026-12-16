@@ -35,12 +35,20 @@ object TessellaSession {
     var lastMode: ExecutionMode = ExecutionMode.DYNAMIC_JIT
         private set
 
+    @Volatile
+    var lastNativeHost: Boolean = false
+
+    @Volatile
+    private var appContext: Context? = null
+
     fun cacheDir(packageName: String): File = File(GuestStorage.root(), "cache/$packageName")
 
     fun prepare(context: Context, apkPath: String, packageName: String) {
         val started = System.nanoTime()
+        appContext = context.applicationContext ?: context
         val mode = EngineSettings.modeFor(context, packageName)
         lastMode = mode
+        lastNativeHost = false
         val cache = cacheDir(packageName).apply { mkdirs() }
         LastRunReport.beginSession(packageName, mode, cache)
         TessellaNative.configure(mode.id, cache.absolutePath)
@@ -89,8 +97,13 @@ object TessellaSession {
             TessellaNative.flush()
             TessellaNative.writeSessionReport(LastRunReport.EXIT_CLEAN, null)
             if (!packageName.isNullOrEmpty()) {
-                File(cacheDir(packageName), "mods_report.json").writeText(TessellaNative.modsReportJson())
-                File(cacheDir(packageName), "hooks_report.json").writeText(TessellaNative.hooksReportJson())
+                val dir = cacheDir(packageName)
+                File(dir, "mods_report.json").writeText(TessellaNative.modsReportJson())
+                File(dir, "hooks_report.json").writeText(TessellaNative.hooksReportJson())
+                appContext?.let { ctx ->
+                    val notices = EnhancementDiagnostics.collectLive(ctx, packageName, lastNativeHost)
+                    EnhancementDiagnostics.save(dir, notices)
+                }
             }
         }.onFailure { ArmbatLog.w(TAG, "flush falhou: $it") }
     }

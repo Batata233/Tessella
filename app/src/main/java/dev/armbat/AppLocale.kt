@@ -37,7 +37,7 @@ object AppLocale {
                 else -> LocaleList.forLanguageTags(tag)
             }
         } else {
-            preferences(activity).edit().putString(KEY, tag).apply()
+            preferences(activity).edit().putString(KEY, tag).commit()
             activity.recreate()
         }
     }

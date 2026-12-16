@@ -54,7 +54,7 @@ object Updates {
         if (BuildConfig.BUILD_TYPE != "debug") return  // DEBUG é falso: o build de depuração não é debuggable
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             if (url.isNullOrBlank()) remove(KEY_API) else putString(KEY_API, url)
-        }.apply()
+        }.commit()
         apiOverride = url?.takeIf { it.isNotBlank() }
         cached = null
         cachedAt = 0L
@@ -93,7 +93,7 @@ object Updates {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_CHANNEL, channel)
-            .apply()
+            .commit()
         cached = null
         cachedAt = 0L
         dismissed = null

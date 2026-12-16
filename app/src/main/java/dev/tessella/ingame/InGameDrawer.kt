@@ -62,6 +62,7 @@ fun InGameDrawer(
     guestTitle: String,
     snapshot: InGameMenuSnapshot,
     accentColor: Color,
+    notices: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSelectTargetFps: (Int) -> Unit,
     onToggleFpsUnlocked: (Boolean) -> Unit,
@@ -177,6 +178,35 @@ fun InGameDrawer(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
+                        if (notices.isNotEmpty()) {
+                            val warnBg = Color(0xFFFFB74D).copy(alpha = 0.14f.coerceIn(0f, 1f))
+                            val warnBorder = Color(0xFFFFB74D).copy(alpha = 0.45f.coerceIn(0f, 1f))
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(warnBg)
+                                    .border(1.dp, warnBorder, RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.notices_panel_title),
+                                    color = Color(0xFFFFD180),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                for (msg in notices) {
+                                    Text(
+                                        text = "• $msg",
+                                        color = Color(0xFFFFE7C2),
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                    )
+                                }
+                            }
+                        }
+
                         // Section 1: Live (instant)
                         SectionTitle(
                             title = stringResource(R.string.ingame_section_live),

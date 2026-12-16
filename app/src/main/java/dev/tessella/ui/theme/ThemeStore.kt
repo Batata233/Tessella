@@ -82,7 +82,7 @@ object ThemeStore {
                     is String -> editor.putString(key, value)
                 }
             }
-            editor.apply()
+            editor.commit()
         } catch (_: Exception) {
             // Sem disco não há o que fazer: o estado em memória continua válido.
         }

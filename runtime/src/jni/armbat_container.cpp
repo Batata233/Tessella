@@ -1536,9 +1536,34 @@ Java_dev_armbat_GuestNatives_imageEnhance(JNIEnv* env, jclass /*self*/, jint mod
 extern "C" JNIEXPORT void JNICALL
 Java_dev_armbat_GuestNatives_graphicsTweaks(JNIEnv* /*env*/, jclass /*self*/, jboolean fps_unlock,
                                             jint msaa, jint anisotropy) {
+    armbat::tessella::ResetRuntimeDiagnostics();
     armbat::tessella::SetFpsUnlocked(fps_unlock == JNI_TRUE);
     armbat::tessella::SetMsaa(msaa);
     armbat::tessella::SetAnisotropy(anisotropy);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_reportJavaSwapInterval(JNIEnv* /*env*/, jclass /*self*/,
+                                                    jint requested, jint applied,
+                                                    jboolean zero_rejected) {
+    armbat::tessella::RecordSwapInterval(requested, applied, zero_rejected == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_reportJavaMsaa(JNIEnv* /*env*/, jclass /*self*/, jboolean applied,
+                                            jboolean fallback) {
+    armbat::tessella::RecordMsaaResult(applied == JNI_TRUE, fallback == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_dev_armbat_GuestNatives_enhancementDiagnostics(JNIEnv* env, jclass /*self*/) {
+    jint values[12] = {};
+    armbat::tessella::ReadRuntimeDiagnostics(values);
+    jintArray out = env->NewIntArray(12);
+    if (out != nullptr) {
+        env->SetIntArrayRegion(out, 0, 12, values);
+    }
+    return out;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -1549,6 +1574,11 @@ Java_dev_armbat_GuestNatives_setTargetFps(JNIEnv* /*env*/, jclass /*self*/, jint
 extern "C" JNIEXPORT void JNICALL
 Java_dev_armbat_GuestNatives_setFpsUnlocked(JNIEnv* /*env*/, jclass /*self*/, jboolean enabled) {
     armbat::tessella::SetFpsUnlocked(enabled == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestNatives_setDisplayRefreshRate(JNIEnv* /*env*/, jclass /*self*/, jfloat hz) {
+    armbat::tessella::SetDisplayRefreshRate(hz);
 }
 
 extern "C" JNIEXPORT jlong JNICALL

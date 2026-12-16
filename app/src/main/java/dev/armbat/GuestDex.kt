@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 59
+    private const val CACHE_VERSION = 60
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -2202,17 +2202,19 @@ object GuestDex {
     private fun displayRotation(instruction: Instruction): Instruction? {
         val reference = (instruction as? ReferenceInstruction)?.reference
             as? MethodReference ?: return null
-        if (reference.definingClass != DISPLAY_CLASS ||
-            reference.name !in DISPLAY_ROTATION_CALLS ||
-            reference.parameterTypes.isNotEmpty()
-        ) {
+        if (reference.definingClass != DISPLAY_CLASS || reference.parameterTypes.isNotEmpty()) {
             return null
+        }
+        val returnType = when {
+            reference.name in DISPLAY_ROTATION_CALLS -> "I"
+            reference.name == "getRefreshRate" && reference.returnType == "F" -> "F"
+            else -> return null
         }
         val target = ImmutableMethodReference(
             GUEST_DISPLAY,
             reference.name,
             listOf(DISPLAY_CLASS),
-            "I",
+            returnType,
         )
         return when (instruction) {
             is Instruction35c -> {

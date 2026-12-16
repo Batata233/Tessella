@@ -35,6 +35,10 @@ object GuestDisplay {
     @Volatile
     private var virtual: Display? = null
 
+    /** Effective display refresh rate reported to the guest (VirtualDisplay always reports 60 Hz). */
+    @Volatile
+    var refreshRate: Float = 60f
+
     /** Publishes the guest's display (see GuestLauncher.measuredDisplay). */
     fun setVirtual(display: Display?) {
         virtual = display
@@ -55,4 +59,8 @@ object GuestDisplay {
     /** Stands in for the deprecated `Display.getOrientation()`. */
     @JvmStatic
     fun getOrientation(display: Display?): Int = rotation
+
+    /** Stands in for `Display.getRefreshRate()`, bypassing VirtualDisplay's hardcoded 60 Hz. */
+    @JvmStatic
+    fun getRefreshRate(display: Display?): Float = refreshRate
 }

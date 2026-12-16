@@ -55,7 +55,7 @@ object GuestDevice {
     fun setOverride(context: Context, packageName: String, value: Profile?) {
         val editor = prefs(context).edit()
         if (value == null) editor.remove(packageName) else editor.putString(packageName, value.stored)
-        editor.apply()
+        editor.commit()
     }
 
     /** Aplica o perfil no processo do jogo, antes de o código dele rodar. */

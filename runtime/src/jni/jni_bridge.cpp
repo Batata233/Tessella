@@ -3,6 +3,7 @@
 #include <android/log.h>
 
 #include "armbat/log.h"
+#include "armbat/tessella_tweaks.h"
 #include <unistd.h>
 
 #include <atomic>
@@ -4293,6 +4294,29 @@ struct JniBridge::Impl {
                 return;
             }
             case 'F': {
+                static jmethodID display_get_refresh_rate = nullptr;
+                static std::atomic<bool> display_rr_resolved{false};
+                if (!is_static && method != nullptr) {
+                    if (!display_rr_resolved.load(std::memory_order_acquire)) {
+                        jclass display_cls = env->FindClass("android/view/Display");
+                        if (display_cls != nullptr) {
+                            display_get_refresh_rate =
+                                env->GetMethodID(display_cls, "getRefreshRate", "()F");
+                            env->DeleteLocalRef(display_cls);
+                        }
+                        if (env->ExceptionCheck()) {
+                            env->ExceptionClear();
+                        }
+                        display_rr_resolved.store(true, std::memory_order_release);
+                    }
+                    if (display_get_refresh_rate != nullptr && method == display_get_refresh_rate) {
+                        const float hz = armbat::tessella::DisplayRefreshRate();
+                        std::uint32_t bits = 0;
+                        std::memcpy(&bits, &hz, sizeof(bits));
+                        call.Return(bits);
+                        return;
+                    }
+                }
                 jfloat value = 0;
                 if (is_static) {
                     value = env->CallStaticFloatMethodA(static_cast<jclass>(type), method, args);

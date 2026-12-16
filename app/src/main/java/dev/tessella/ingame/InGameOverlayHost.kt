@@ -74,8 +74,11 @@ class InGameOverlayHost(
     private val onEditControls: () -> Unit,
     private val onExitGame: () -> Unit,
     private val onRestartGame: () -> Unit,
+    private val onRefreshRateUpdate: (Boolean, Int) -> Unit = { _, _ -> },
+    private val nativeHost: Boolean = false,
 ) {
     private var snapshot by mutableStateOf(InGameMenuStore.loadSnapshot(context, packageName))
+    private var liveNotices by mutableStateOf<List<String>>(emptyList())
     private var panelOverlayOpen by mutableStateOf(false)
     private var memoryPanelOpen by mutableStateOf(false)
     private var container: TouchPassThroughFrameLayout? = null
@@ -119,8 +122,15 @@ class InGameOverlayHost(
 
     fun openMenu() {
         memoryPanelOpen = false
+        liveNotices = refreshLiveNotices()
         snapshot = InGameMenuStore.loadSnapshot(context, packageName).copy(menuOpen = true)
     }
+
+    private fun refreshLiveNotices(): List<String> = runCatching {
+        dev.tessella.engine.EnhancementDiagnostics
+            .collectLive(context, packageName, nativeHost)
+            .map { dev.tessella.engine.EnhancementDiagnostics.format(context, it) }
+    }.getOrDefault(emptyList())
 
     fun closeMenu() {
         memoryPanelOpen = false
@@ -167,6 +177,14 @@ class InGameOverlayHost(
             }
         }
 
+        LaunchedEffect(state.menuOpen) {
+            if (!state.menuOpen) return@LaunchedEffect
+            while (isActive) {
+                liveNotices = withContext(Dispatchers.IO) { refreshLiveNotices() }
+                delay(2000L)
+            }
+        }
+
         Box(Modifier.fillMaxSize()) {
             if (state.hwMonitor.enabled) {
                 HardwareMonitorHud(
@@ -208,15 +226,18 @@ class InGameOverlayHost(
                 guestTitle = guestTitle,
                 snapshot = state,
                 accentColor = accent,
+                notices = liveNotices,
                 onDismiss = { closeMenu() },
                 onSelectTargetFps = { fps ->
                     GuestNatives.setTargetFps(fps)
                     snapshot = InGameMenuStore.applyLiveTargetFps(snapshot, context, packageName, fps)
+                    onRefreshRateUpdate(snapshot.fpsUnlocked, fps)
                 },
                 onToggleFpsUnlocked = { unlocked ->
                     GuestNatives.setFpsUnlocked(unlocked)
                     GuestPresent.fpsUnlocked = unlocked
                     snapshot = InGameMenuStore.applyLiveFpsUnlocked(snapshot, context, packageName, unlocked)
+                    onRefreshRateUpdate(unlocked, snapshot.targetFps)
                 },
                 onToggleMonitorEnabled = { enabled ->
                     snapshot = InGameMenuStore.applyLiveMonitorEnabled(snapshot, context, packageName, enabled)

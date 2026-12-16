@@ -283,4 +283,20 @@
     <string name="ui_add_apk_short">APK / XAPK</string>
     <string name="ui_add_data_short">OBB / Datos</string>
     <string name="data_obb_auto_hint">Los archivos .obb sueltos, .xapk y .zip con carpeta Android/obb se instalan automáticamente en el juego correspondiente.</string>
+    <string name="notices_panel_title">Ajustes sin efecto en este juego</string>
+    <string name="notice_fps_unlock_zero_rejected">Desbloquear FPS: el controlador rechazó swap interval 0; los fotogramas siguen limitados a la pantalla.</string>
+    <string name="notice_fps_unlock_cap_30">Desbloquear FPS no surtió efecto (~%1$d FPS): este juego impone un límite interno de 30 FPS.</string>
+    <string name="notice_fps_unlock_cap_60">Desbloquear FPS no surtió efecto (~%1$d FPS): este juego limita su propio bucle a 60 FPS.</string>
+    <string name="notice_target_fps_locked">FPS objetivo de %1$d limitado a 60 Hz: activa Desbloquear FPS o sube la Tasa de refresco.</string>
+    <string name="notice_msaa_fallback">MSAA %1$dx no surtió efecto: la GPU no ofreció una configuración EGL compatible para este juego.</string>
+    <string name="notice_msaa_bypassed">MSAA %1$dx no surtió efecto: el juego usó una superficie/FBO fuera del MSAA de EGL.</string>
+    <string name="notice_msaa_overwritten_by_post">MSAA %1$dx se omite mientras Nitidez/SMAA esté activo.</string>
+    <string name="notice_aniso_rejected">Anisotrópico %1$dx no surtió efecto: el controlador GLES rechazó el filtro en este contexto.</string>
+    <string name="notice_aniso_no_effect">Anisotrópico %1$dx no surtió efecto: el juego usa GLES en Java o texturas sin mipmaps.</string>
+    <string name="notice_image_es1_blocked">Nitidez/SMAA no surtió efecto: el juego usa OpenGL ES 1.x (requiere ES 2.0+).</string>
+    <string name="notice_image_failed">Nitidez/SMAA no surtió efecto: falló la creación del framebuffer auxiliar en este juego.</string>
+    <string name="notice_image_no_effect">Nitidez/SMAA no surtió efecto: el juego no presentó mediante el framebuffer predeterminado.</string>
+    <string name="notice_engine_native_64bit">El modo JIT/AOT no surte efecto: este juego se ejecuta de forma nativa en 64 bits (ARM64).</string>
+    <string name="notice_aot_static_zero_blocks">AOT estático no surtió efecto: no se precompilaron bloques ARMv7 (ejecutando en JIT).</string>
+    <string name="notice_aot_hybrid_warming_up">AOT híbrido está registrando bloques calientes en esta sesión; la aceleración AOT se aplicará en el próximo inicio.</string>
 </resources>

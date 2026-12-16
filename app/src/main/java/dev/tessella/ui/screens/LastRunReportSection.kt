@@ -104,6 +104,43 @@ fun LastRunReportSection(
         }
         ReportMetricLine(stringResource(R.string.last_run_sw_formats_label), formatsLabel)
 
+        val effectNotices = remember(report) {
+            if (report.packageName.isBlank()) {
+                emptyList()
+            } else {
+                dev.tessella.engine.EnhancementDiagnostics.load(
+                    dev.tessella.engine.TessellaSession.cacheDir(report.packageName),
+                )
+            }
+        }
+        if (effectNotices.isNotEmpty()) {
+            val warnColor = androidx.compose.ui.graphics.Color(0xFFFFB74D)
+            val warnBg = warnColor.copy(alpha = 0.14f.coerceIn(0f, 1f))
+            val warnBorder = warnColor.copy(alpha = 0.42f.coerceIn(0f, 1f))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(tokens.radii.small))
+                    .background(warnBg)
+                    .border(1.dp, warnBorder, RoundedCornerShape(tokens.radii.small))
+                    .padding(tokens.spacing.s),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.xxs),
+            ) {
+                Text(
+                    stringResource(R.string.notices_panel_title),
+                    style = tokens.type.label,
+                    color = warnColor,
+                )
+                for (notice in effectNotices) {
+                    Text(
+                        "• ${dev.tessella.engine.EnhancementDiagnostics.format(context, notice)}",
+                        style = tokens.type.bodySmall,
+                        color = tokens.textPrimary,
+                    )
+                }
+            }
+        }
+
         if (report.threads.isNotEmpty()) {
             val threadCardBg = tokens.textPrimary.copy(alpha = 0.04f.coerceIn(0f, 1f))
             Column(

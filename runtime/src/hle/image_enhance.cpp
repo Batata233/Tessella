@@ -1032,23 +1032,36 @@ bool BuildTarget(Gl& gl, Target& target, int width, int height, int depth_bits,
     // scene without the stencil it asked for draws every shadow volume twice.
     // Depth keeps the guest's precision where the driver has it, because a
     // 16-bit buffer turns distant geometry in an old 3D game into z-fighting.
+    // Adreno and most mobile GPUs reject separate depth + stencil renderbuffers
+    // with GL_FRAMEBUFFER_UNSUPPORTED (0x8CDD); use packed DEPTH24_STENCIL8_OES
+    // whenever both are requested and supported by the driver.
     int built_depth = 0;
-    if (depth_bits > 0) {
-        const bool depth24 = depth_bits > 16 && HasExtension(gl, "GL_OES_depth24");
-        built_depth = depth24 ? 24 : 16;
+    constexpr unsigned kDepth24Stencil8Oes = 0x88f0u;
+    if (depth_bits > 0 && stencil_bits > 0 && HasExtension(gl, "GL_OES_packed_depth_stencil")) {
+        built_depth = 24;
         gl.GenRenderbuffers(1, &target.depth);
         gl.BindRenderbuffer(kRenderbuffer, target.depth);
-        gl.RenderbufferStorage(kRenderbuffer,
-                               depth24 ? kDepthComponent24Oes : kDepthComponent16, width,
-                               height);
+        gl.RenderbufferStorage(kRenderbuffer, kDepth24Stencil8Oes, width, height);
         gl.FramebufferRenderbuffer(kFramebuffer, kDepthAttachment, kRenderbuffer, target.depth);
-    }
-    if (stencil_bits > 0) {
-        gl.GenRenderbuffers(1, &target.stencil);
-        gl.BindRenderbuffer(kRenderbuffer, target.stencil);
-        gl.RenderbufferStorage(kRenderbuffer, kStencilIndex8, width, height);
-        gl.FramebufferRenderbuffer(kFramebuffer, kStencilAttachment, kRenderbuffer,
-                                   target.stencil);
+        gl.FramebufferRenderbuffer(kFramebuffer, kStencilAttachment, kRenderbuffer, target.depth);
+    } else {
+        if (depth_bits > 0) {
+            const bool depth24 = depth_bits > 16 && HasExtension(gl, "GL_OES_depth24");
+            built_depth = depth24 ? 24 : 16;
+            gl.GenRenderbuffers(1, &target.depth);
+            gl.BindRenderbuffer(kRenderbuffer, target.depth);
+            gl.RenderbufferStorage(kRenderbuffer,
+                                   depth24 ? kDepthComponent24Oes : kDepthComponent16, width,
+                                   height);
+            gl.FramebufferRenderbuffer(kFramebuffer, kDepthAttachment, kRenderbuffer, target.depth);
+        }
+        if (stencil_bits > 0) {
+            gl.GenRenderbuffers(1, &target.stencil);
+            gl.BindRenderbuffer(kRenderbuffer, target.stencil);
+            gl.RenderbufferStorage(kRenderbuffer, kStencilIndex8, width, height);
+            gl.FramebufferRenderbuffer(kFramebuffer, kStencilAttachment, kRenderbuffer,
+                                       target.stencil);
+        }
     }
     const unsigned status = gl.CheckFramebufferStatus(kFramebuffer);
     target.ready = status == kFramebufferComplete;
@@ -1426,6 +1439,7 @@ bool IsInternalFramebuffer(unsigned id) {
 // context, so it is the honest place to say the setting does not apply here:
 // an ES 1.x context is the guest's choice and the pass never touches it.
 void ReportEs1() {
+    armbat::tessella::RecordImageEffectEs1Blocked();
     static bool reported = false;
     if (reported) {
         return;
@@ -1463,6 +1477,9 @@ void Present(void* /*display*/, void* surface) {
     // entry. By the time a swap arrives the guest has already drawn a frame, so
     // the driver is warm and the call sits where every engine expects GL work.
     if (!EnsureTarget(gl) || !g_state.target.ready) {
+        if (g_state.target.failed) {
+            armbat::tessella::RecordImageEffectFailed();
+        }
         return;
     }
     if (g_state.owner != std::this_thread::get_id()) {
@@ -1499,6 +1516,7 @@ void Present(void* /*display*/, void* surface) {
         return;
     }
     if (!EnsureEffect(gl, g_state.target.width, g_state.target.height)) {
+        armbat::tessella::RecordImageEffectFailed();
         return;
     }
     const Target& target = g_state.target;
@@ -1508,6 +1526,7 @@ void Present(void* /*display*/, void* surface) {
     gl.BindFramebuffer(kFramebuffer, 0);
     DrawEffect(gl, target.color, 0, 0, target.width, target.height);
     Restore(gl, saved, units);
+    armbat::tessella::RecordImageEffectApplied();
     // One line, once: without it the log cannot tell a pass that runs from a
     // setting that never reached the window.
     static bool announced = false;
@@ -1582,6 +1601,7 @@ void PresentNow() {
         return;
     }
     if (!EnsureEffect(gl, width, height)) {
+        armbat::tessella::RecordImageEffectFailed();
         return;
     }
     // Taking the window over, once and for all following frames. The binding is
@@ -1609,6 +1629,7 @@ void PresentNow() {
         Restore(gl, saved);
         if (!built) {
             t_java.failed = true;
+            armbat::tessella::RecordImageEffectFailed();
             return;
         }
         ARMBAT_LOG_INFO("Armbat", "image: java window %dx%d taken over, %s from the next frame",
@@ -1638,6 +1659,7 @@ void PresentNow() {
         DrawEffect(gl, t_java.color, x, y, width, height);
         Restore(gl, saved, units);
         t_presenting = false;
+        armbat::tessella::RecordImageEffectApplied();
         static bool announced = false;
         if (!announced) {
             announced = true;

@@ -146,7 +146,7 @@ object GuestImage {
         prefs.edit()
             .putInt(KEY_ARCHIVE + "." + app.packageName, api.ordinal)
             .putString(KEY_STAMP + "." + app.packageName, stamp)
-            .apply()
+            .commit()
         return Detection(api, fromArchive = true)
     }
 

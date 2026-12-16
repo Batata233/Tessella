@@ -18,6 +18,6 @@ object FirstRun {
     fun isDone(context: Context): Boolean = prefs(context).getBoolean(KEY_DONE, false)
 
     fun markDone(context: Context) {
-        prefs(context).edit { putBoolean(KEY_DONE, true) }
+        prefs(context).edit(commit = true) { putBoolean(KEY_DONE, true) }
     }
 }

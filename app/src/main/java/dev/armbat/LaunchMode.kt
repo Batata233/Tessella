@@ -29,7 +29,7 @@ object LaunchMode {
         prefs(context).getBoolean(KEY_STANDALONE, true)
 
     fun setStandalone(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean(KEY_STANDALONE, on).apply()
+        prefs(context).edit().putBoolean(KEY_STANDALONE, on).commit()
     }
 
     private fun prefs(context: Context) =

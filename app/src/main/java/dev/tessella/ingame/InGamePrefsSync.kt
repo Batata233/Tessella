@@ -114,10 +114,19 @@ object InGamePrefsSync {
             if (controllerMode != null) entry.put("controllerMode", controllerMode)
             root.put(packageName, entry)
             file.parentFile?.mkdirs()
+            val payload = root.toString().toByteArray(Charsets.UTF_8)
             val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            tmp.writeText(root.toString())
+            java.io.FileOutputStream(tmp).use { fos ->
+                fos.write(payload)
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
             if (!tmp.renameTo(file)) {
-                file.writeText(root.toString())
+                java.io.FileOutputStream(file).use { fos ->
+                    fos.write(payload)
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
                 tmp.delete()
             }
         }

@@ -2152,6 +2152,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
                 : 0;
         if (attribs != original) {
             if (result == 0 || found == 0) {
+                armbat::tessella::RecordMsaaResult(false, true);
                 ARMBAT_LOG_INFO("Tessella", "msaa: nenhuma configuração com %d amostras; usando a do jogo",
                                 armbat::tessella::Msaa());
                 attribs = original;
@@ -2160,6 +2161,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
                              ? function(display, attribs.data(), configs.data(), capacity, &found)
                              : 0;
             } else {
+                armbat::tessella::RecordMsaaResult(true, false);
                 static std::atomic<bool> logged{false};
                 if (!logged.exchange(true)) {
                     ARMBAT_LOG_INFO("Tessella", "msaa: %d amostras forçadas (%d configurações)",
@@ -2285,6 +2287,50 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
                             : nullptr;
         call.Return(RegisterHostHandle(surface));
     });
+    // Tracks the guest's own requested swap interval (EGL default is 1) and the
+    // interval last pushed to the host display so FPS Unlock works even when a
+    // game never calls eglSwapInterval() or when toggled live from InGameDrawer.
+    static std::atomic<int> g_guest_swap_interval{1};
+    static std::atomic<int> g_applied_swap_interval{-1};
+    static const auto apply_swap_interval = [](void* display, bool force) -> int {
+        using SwapIntervalFn = int (*)(void*, int);
+        const auto fn = reinterpret_cast<SwapIntervalFn>(EglSymbol("eglSwapInterval"));
+        if (fn == nullptr || display == nullptr) {
+            return 0;
+        }
+        const int guest_req = g_guest_swap_interval.load(std::memory_order_relaxed);
+        const bool unlocked = armbat::tessella::FpsUnlocked();
+        const int desired = (unlocked && guest_req > 0) ? 0 : guest_req;
+        if (!force && g_applied_swap_interval.load(std::memory_order_relaxed) == desired) {
+            return 1;
+        }
+        int applied = desired;
+        int ok = fn(display, desired);
+        bool zero_rejected = false;
+        if (ok == 0 && desired == 0) {
+            zero_rejected = true;
+            applied = 1;
+            ok = fn(display, 1);
+            if (ok == 0 && guest_req > 1) {
+                applied = guest_req;
+                ok = fn(display, guest_req);
+            }
+        }
+        if (ok != 0) {
+            g_applied_swap_interval.store(applied, std::memory_order_relaxed);
+            armbat::tessella::RecordSwapInterval(guest_req, applied, zero_rejected);
+            static std::atomic<int> last_logged{-999};
+            if (last_logged.exchange(applied, std::memory_order_relaxed) != applied) {
+                ARMBAT_LOG_INFO("Tessella",
+                                "fps: native eglSwapInterval(guest=%d, unlock=%d) -> applied=%d",
+                                guest_req, unlocked ? 1 : 0, applied);
+            }
+        } else if (zero_rejected) {
+            armbat::tessella::RecordSwapInterval(guest_req, guest_req, true);
+        }
+        return ok;
+    };
+
     registry.Add("eglMakeCurrent", [](HleCall& call) {
         using Function = int (*)(void*, void*, void*, void*);
         const auto function = reinterpret_cast<Function>(EglSymbol("eglMakeCurrent"));
@@ -2302,6 +2348,12 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
             // pass may touch GL at all.
             image::CurrentSurface(draw);
             image::CurrentContext(context);
+            if (display != nullptr && draw != nullptr && context != nullptr) {
+                g_applied_swap_interval.store(-1, std::memory_order_relaxed);
+                if (armbat::tessella::FpsUnlocked()) {
+                    apply_swap_interval(display, /*force=*/true);
+                }
+            }
         }
         Log("eglMakeCurrent(display=" + std::to_string(call.Arg(0)) + " draw=" +
             std::to_string(call.Arg(1)) + " read=" + std::to_string(call.Arg(2)) + " context=" +
@@ -2313,6 +2365,11 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         const auto function = reinterpret_cast<Function>(EglSymbol("eglSwapBuffers"));
         void* display = LookupHostHandle(call.Arg(0));
         void* surface = LookupHostHandle(call.Arg(1));
+        // Sync swap interval dynamically so live FPS Unlock toggles and games
+        // that rely on EGL's default swapInterval=1 both unlock immediately.
+        if (display != nullptr) {
+            apply_swap_interval(display, /*force=*/false);
+        }
         // The frame is finished: what the guest drew into the offscreen target
         // is sharpened into the real backbuffer now, before it is handed over.
         image::Present(display, surface);
@@ -2329,31 +2386,10 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         call.Return(static_cast<std::uint32_t>(result));
     });
     registry.Add("eglSwapInterval", [](HleCall& call) {
-        using Function = int (*)(void*, int);
-        const auto function = reinterpret_cast<Function>(EglSymbol("eglSwapInterval"));
         void* dpy = LookupHostHandle(call.Arg(0));
-        int interval = static_cast<int>(call.Arg(1));
-        int result = 0;
-        // Tessella: "unlock FPS" -- tenta 0 (sem vsync) quando o jogo pediu >= 1
-        // e cai para 1 se o driver/superfície recusar intervalo 0.
-        if (function != nullptr && interval > 0 && armbat::tessella::FpsUnlocked()) {
-            int applied = 0;
-            result = function(dpy, 0);
-            if (result == 0 && interval > 1) {
-                applied = 1;
-                result = function(dpy, 1);
-            } else if (result == 0) {
-                applied = interval;
-                result = function(dpy, interval);
-            }
-            static std::atomic<bool> logged{false};
-            if (!logged.exchange(true)) {
-                ARMBAT_LOG_INFO("Tessella", "fps: eglSwapInterval(%d) -> %d (destravado)", interval,
-                                applied);
-            }
-        } else if (function != nullptr) {
-            result = function(dpy, interval);
-        }
+        const int interval = static_cast<int>(call.Arg(1));
+        g_guest_swap_interval.store(interval, std::memory_order_relaxed);
+        const int result = apply_swap_interval(dpy, /*force=*/true);
         call.Return(static_cast<std::uint32_t>(result));
     });
     registry.Add("eglDestroyContext", [](HleCall& call) {

@@ -285,4 +285,20 @@
     <string name="ui_add_apk_short">APK / XAPK</string>
     <string name="ui_add_data_short">OBB / Data</string>
     <string name="data_obb_auto_hint">Loose .obb files, .xapk, and .zip packages with Android/obb are installed automatically to the matching game.</string>
+    <string name="notices_panel_title">Settings with no effect on this game</string>
+    <string name="notice_fps_unlock_zero_rejected">FPS Unlock: GPU driver rejected swap interval 0; frame rate remains synced to the panel.</string>
+    <string name="notice_fps_unlock_cap_30">FPS Unlock had no effect (~%1$d FPS): this game enforces an internal 30 FPS limiter.</string>
+    <string name="notice_fps_unlock_cap_60">FPS Unlock had no effect (~%1$d FPS): this game caps its own frame loop at 60 FPS.</string>
+    <string name="notice_target_fps_locked">Target %1$d FPS is capped at 60 Hz: enable FPS Unlock or raise Refresh Rate.</string>
+    <string name="notice_msaa_fallback">MSAA %1$dx had no effect: GPU had no matching EGL multisample config for this game.</string>
+    <string name="notice_msaa_bypassed">MSAA %1$dx had no effect: game bypassed EGL multisampling via an offscreen surface.</string>
+    <string name="notice_msaa_overwritten_by_post">MSAA %1$dx is bypassed while CAS/SMAA post-processing is active.</string>
+    <string name="notice_aniso_rejected">Anisotropic %1$dx had no effect: GLES driver rejected anisotropic filtering on this context.</string>
+    <string name="notice_aniso_no_effect">Anisotropic %1$dx had no effect: game renders via Java GLES or uses textures without mipmaps.</string>
+    <string name="notice_image_es1_blocked">Sharpen/SMAA had no effect: game uses OpenGL ES 1.x (requires ES 2.0+).</string>
+    <string name="notice_image_failed">Sharpen/SMAA had no effect: offscreen framebuffer setup failed for this game.</string>
+    <string name="notice_image_no_effect">Sharpen/SMAA had no effect: game did not present through the default framebuffer.</string>
+    <string name="notice_engine_native_64bit">JIT/AOT engine setting has no effect: this game runs natively in 64-bit (ARM64).</string>
+    <string name="notice_aot_static_zero_blocks">Static AOT had no effect: no precompiled ARMv7 blocks were generated (using JIT fallback).</string>
+    <string name="notice_aot_hybrid_warming_up">Hybrid AOT is profiling hot blocks on this run; AOT speedup will apply on the next launch.</string>
 </resources>

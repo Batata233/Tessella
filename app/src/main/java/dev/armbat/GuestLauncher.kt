@@ -849,6 +849,86 @@ class GuestLauncher(private val host: Activity) {
             return File(dir, "$name.xml")
         }
 
+        private fun guestDatabaseDir(): File {
+            if (guestPackage.isNotEmpty() && GuestStorage.isAvailable()) {
+                val dir = File(GuestStorage.dataDir(guestPackage), "databases")
+                if (dir.isDirectory || dir.mkdirs()) {
+                    return dir
+                }
+            }
+            val fallback = File(baseContext.filesDir, "guest_databases/${guestPackage.ifEmpty { "default" }}")
+            fallback.mkdirs()
+            return fallback
+        }
+
+        override fun getDatabasePath(name: String): File {
+            if (name.startsWith(File.separator)) {
+                return File(name)
+            }
+            val target = File(guestDatabaseDir(), name)
+            if (!target.exists() && guestPackage.isNotEmpty()) {
+                val legacy = super.getDatabasePath(name)
+                if (legacy.isFile && legacy.absolutePath != target.absolutePath) {
+                    runCatching {
+                        target.parentFile?.mkdirs()
+                        legacy.copyTo(target)
+                    }
+                }
+            }
+            return target
+        }
+
+        override fun databaseList(): Array<String> =
+            guestDatabaseDir().list()?.filter { !it.endsWith("-journal") && !it.endsWith("-wal") && !it.endsWith("-shm") }
+                ?.toTypedArray()
+                ?: emptyArray()
+
+        override fun deleteDatabase(name: String): Boolean {
+            val file = getDatabasePath(name)
+            return android.database.sqlite.SQLiteDatabase.deleteDatabase(file)
+        }
+
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun openOrCreateDatabase(
+            name: String,
+            mode: Int,
+            factory: android.database.sqlite.SQLiteDatabase.CursorFactory?,
+        ): android.database.sqlite.SQLiteDatabase =
+            openOrCreateDatabase(name, mode, factory, null)
+
+        override fun openOrCreateDatabase(
+            name: String,
+            mode: Int,
+            factory: android.database.sqlite.SQLiteDatabase.CursorFactory?,
+            errorHandler: android.database.DatabaseErrorHandler?,
+        ): android.database.sqlite.SQLiteDatabase {
+            val file = getDatabasePath(name)
+            file.parentFile?.mkdirs()
+            // Avoid WAL on FUSE shared storage where -shm mmap may fail on some kernels;
+            // rollback journal is fully POSIX-compatible and persists directly under the game tree.
+            val flags = android.database.sqlite.SQLiteDatabase.CREATE_IF_NECESSARY or
+                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+            return try {
+                android.database.sqlite.SQLiteDatabase.openDatabase(
+                    file.absolutePath,
+                    factory,
+                    flags,
+                    errorHandler,
+                )
+            } catch (err: android.database.sqlite.SQLiteException) {
+                ArmbatLog.w(TAG, "guest db fallback for $name: ${err.message}")
+                val fallbackDir = File(baseContext.filesDir, "guest_databases/${guestPackage.ifEmpty { "default" }}")
+                fallbackDir.mkdirs()
+                val fallbackFile = File(fallbackDir, File(name).name)
+                android.database.sqlite.SQLiteDatabase.openDatabase(
+                    fallbackFile.absolutePath,
+                    factory,
+                    flags,
+                    errorHandler,
+                )
+            }
+        }
+
         /**
          * A service of another package does not exist on the device the guest
          * is presented with.
@@ -1990,7 +2070,13 @@ class GuestLauncher(private val host: Activity) {
         val aspect = GuestScreen.aspect(host, archivePackage)
         val (virtualWidth, virtualHeight) = virtualSize(resolution, targetSdk, landscape, aspect)
         val densityDpi = virtualDensity(resolution, minOf(virtualWidth, virtualHeight))
-        val refreshRate = guestRefreshRate(GuestScreen.refreshRate(host, archivePackage))
+        val fpsUnlocked = GuestScreen.fpsUnlocked(host, archivePackage)
+        val targetFps = GuestScreen.targetFps(host, archivePackage)
+        val refreshRate = guestRefreshRate(
+            hz = GuestScreen.refreshRate(host, archivePackage),
+            fpsUnlocked = fpsUnlocked,
+            targetFps = targetFps,
+        )
         val screen = ApkResources.Screen(virtualWidth, virtualHeight, densityDpi)
         stage(LaunchStage.RESOURCES)
         // A failed attach is fatal: serving the container's own resources would
@@ -2120,6 +2206,7 @@ class GuestLauncher(private val host: Activity) {
         // The guest's notifications carry icons of its own package; they are
         // drawn into bitmaps before they reach the system (GuestNotifications).
         GuestNotifications.install(host, prepared.resources, prepared.packageName)
+        dev.tessella.engine.TessellaSession.lastNativeHost = prepared.nativeHost
         GuestPresent.msaaSamples = GuestScreen.msaa(host, prepared.packageName)
         GuestPresent.fpsUnlocked = GuestScreen.fpsUnlocked(host, prepared.packageName)
         GuestNatives.setTargetFps(GuestScreen.targetFps(host, prepared.packageName))
@@ -2213,6 +2300,8 @@ class GuestLauncher(private val host: Activity) {
         val panel = host.window.attributes
         panel.preferredRefreshRate = prepared.refreshRate
         host.window.attributes = panel
+        GuestDisplay.refreshRate = prepared.refreshRate
+        GuestNatives.setDisplayRefreshRate(prepared.refreshRate)
         val (virtualWidth, virtualHeight) = prepared.virtualWidth to prepared.virtualHeight
         ArmbatLog.i(
             TAG,
@@ -2969,6 +3058,10 @@ class GuestLauncher(private val host: Activity) {
                 onEditControls = { openControlsEditor() },
                 onExitGame = { exitFromInGameMenu() },
                 onRestartGame = { restartFromInGameMenu(pkg) },
+                onRefreshRateUpdate = { unlocked, targetFps ->
+                    applyHostRefreshRate(pkg, unlocked, targetFps)
+                },
+                nativeHost = session.prepared.nativeHost,
             ).also { inGameOverlay = it }
             controls?.let { overlay.setControlsOverlayOpen(it.isPanelOpen()) }
             overlay.attach(root)
@@ -3667,11 +3760,39 @@ class GuestLauncher(private val host: Activity) {
             windowFocus(hosted, false)
             lifecycle(hosted.activity, "onPause")
             ArmbatLog.i(TAG, "paused: ${hosted.info.name} in ${since(start)} ms")
+            // Ensure async SharedPreferences.Editor.apply() writes from guest onPause()
+            // reach disk even if the user immediately swipes the app out of RAM.
+            flushPendingDiskWrites()
             // Tessella: perfil quente, estatísticas do motor e relatório de mods
             // vão para o disco sempre que o jogo sai de cena.
             Thread({ dev.tessella.engine.TessellaSession.flush(currentGuestPackage) }, "tessella-flush").start()
         } catch (error: Throwable) {
             ArmbatLog.w(TAG, "paused: ${hosted.info.name} failed in ${since(start)} ms: $error")
+        }
+    }
+
+    /**
+     * Flushes pending guest saves and engine reports synchronously when the host
+     * activity stops (e.g. Home button or recents swipe before onDestroy fires).
+     */
+    fun flushOnStop() {
+        flushPendingDiskWrites()
+        runCatching { dev.tessella.engine.TessellaSession.flush(currentGuestPackage) }
+        ArmbatLog.flush()
+    }
+
+    /**
+     * Drains Android's QueuedWork queue so every guest SharedPreferences.Editor.apply()
+     * write hits disk before the :guest process is killed or swiped from RAM.
+     */
+    private fun flushPendingDiskWrites() {
+        runCatching {
+            val clazz = Class.forName("android.app.QueuedWork")
+            val wait = runCatching { clazz.getMethod("waitToFinish") }.getOrNull()
+                ?: GuestNatives.platformMethod(clazz, "waitToFinish", "()V")
+            wait?.apply { isAccessible = true }?.invoke(null)
+        }.onFailure {
+            ArmbatLog.w(TAG, "flushPendingDiskWrites: ${it.message}")
         }
     }
 
@@ -3889,6 +4010,9 @@ class GuestLauncher(private val host: Activity) {
                 destroyHosted(stack.removeLast())
             }
         }
+        // Flush any SharedPreferences.Editor.apply() writes triggered during guest
+        // onPause/onStop/onDestroy before Process.killProcess terminates :guest.
+        flushPendingDiskWrites()
         hosted = null
         val session = session
         runCatching { session?.screen?.display?.release() }
@@ -4363,8 +4487,35 @@ class GuestLauncher(private val host: Activity) {
      * as the preference it is, and the platform may still settle on another
      * mode when the panel is busy or the request is unsupported.
      */
-    private fun guestRefreshRate(hz: Int): Float =
-        if (hz <= GuestScreen.AUTO_RATE) GUEST_FRAME_RATE else hz.toFloat()
+    private fun guestRefreshRate(
+        hz: Int,
+        fpsUnlocked: Boolean = false,
+        targetFps: Int = 0,
+    ): Float = when {
+        hz > GuestScreen.AUTO_RATE -> hz.toFloat()
+        fpsUnlocked || targetFps > 60 -> GuestScreen.maxPanelRefreshRate(host).toFloat()
+        else -> GUEST_FRAME_RATE
+    }
+
+    private fun applyHostRefreshRate(packageName: String, fpsUnlocked: Boolean, targetFps: Int) {
+        val rate = guestRefreshRate(
+            hz = GuestScreen.refreshRate(host, packageName),
+            fpsUnlocked = fpsUnlocked,
+            targetFps = targetFps,
+        )
+        GuestDisplay.refreshRate = rate
+        GuestNatives.setDisplayRefreshRate(rate)
+        host.runOnUiThread {
+            runCatching {
+                val panel = host.window.attributes
+                if (panel.preferredRefreshRate != rate) {
+                    panel.preferredRefreshRate = rate
+                    host.window.attributes = panel
+                    ArmbatLog.i(TAG, "host preferredRefreshRate updated live -> ${rate}Hz (unlock=$fpsUnlocked, target=$targetFps)")
+                }
+            }
+        }
+    }
 
     private fun createVirtualDisplay(
         width: Int,

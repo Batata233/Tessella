@@ -326,11 +326,23 @@ internal object GuestNatives {
     /** Alterna ao vivo a liberação de eglSwapInterval. */
     external fun setFpsUnlocked(enabled: Boolean)
 
+    /** Taxa de atualização (Hz) exposta ao guest em Display.getRefreshRate(). */
+    external fun setDisplayRefreshRate(hz: Float)
+
     /** Contagem monotônica de swaps de frame (eglSwapBuffers nativo + GuestPresent). */
     external fun swapCount(): Long
 
     /** Zera o contador de swaps (opcional para início de sessão). */
     external fun resetSwapCount()
+
+    /** Reporta resultado de eglSwapInterval vindo do caminho Java (EGL10/EGL14/GLSurfaceView). */
+    external fun reportJavaSwapInterval(requested: Int, applied: Int, zeroRejected: Boolean)
+
+    /** Reporta resultado de MSAA vindo do caminho Java (EGL10/EGL14/GLSurfaceView). */
+    external fun reportJavaMsaa(applied: Boolean, fallback: Boolean)
+
+    /** Telemetria nativa de efetividade dos ajustes gráficos (12 ints). */
+    external fun enhancementDiagnostics(): IntArray
 
     /**
      * System properties that take precedence over the container's device

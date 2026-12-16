@@ -359,6 +359,15 @@ object GuestScreen {
         return OFFERED_RATES.filter { rate -> panel.contains(rate) }.ifEmpty { listOf(60) }
     }
 
+    /** Highest refresh rate (Hz) the physical panel can drive (e.g., 120 on a 120 Hz screen). */
+    fun maxPanelRefreshRate(context: Context): Int {
+        val display = display(context) ?: return 60
+        val peak = display.supportedModes
+            .flatMap { mode -> listOf(mode.refreshRate) + mode.alternativeRefreshRates.asList() }
+            .maxOfOrNull { Math.round(it) } ?: 60
+        return max(60, peak)
+    }
+
     /**
      * Every rate worth showing in a picker: the automatic one, the rates the
      * display supports, and whatever is stored even if this display no longer

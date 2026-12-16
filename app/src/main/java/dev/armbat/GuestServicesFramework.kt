@@ -27,7 +27,7 @@ object GuestServicesFramework {
         prefs(context).getBoolean("$KEY.$packageName", false)
 
     fun setShown(context: Context, packageName: String, shown: Boolean) {
-        prefs(context).edit().putBoolean("$KEY.$packageName", shown).apply()
+        prefs(context).edit().putBoolean("$KEY.$packageName", shown).commit()
     }
 
     private fun prefs(context: Context) =

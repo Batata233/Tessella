@@ -262,6 +262,7 @@ void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, i
     if (limit >= 0.f) {
         if (limit >= 1.f) {
             set(target, kMaxAnisotropy, std::min(static_cast<float>(wanted), limit));
+            armbat::tessella::RecordAnisotropyApplied();
         }
         return;
     }
@@ -292,13 +293,17 @@ void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, i
         const unsigned set_err = take_error != nullptr ? take_error() : 0u;
         if (set_err == 0u) {
             accepted = true;
+            armbat::tessella::RecordAnisotropyApplied();
         } else {
             limit = 0.f;
+            armbat::tessella::RecordAnisotropyRejected();
             ARMBAT_LOG_INFO(
                 "Tessella",
                 "anisotrópico (ctx=%p, gles=%d): driver rejeitou 0x84FE (err=0x%x), desativado",
                 context, version, set_err);
         }
+    } else {
+        armbat::tessella::RecordAnisotropyRejected();
     }
     {
         const std::lock_guard lock(limits_mutex);

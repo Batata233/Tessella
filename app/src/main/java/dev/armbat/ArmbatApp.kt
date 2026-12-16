@@ -20,7 +20,17 @@ class ArmbatApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ArmbatLog.init(this)
-		GuestDexRuntime.initialize(this)
+        // Reconcile any settings saved in the isolated :guest process before
+        // the main process loads SharedPreferences into memory.
+        val isGuestProcess = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            Application.getProcessName().endsWith(":guest")
+        } else {
+            false
+        }
+        if (!isGuestProcess) {
+            runCatching { dev.tessella.ingame.InGamePrefsSync.consume(this) }
+        }
+        GuestDexRuntime.initialize(this)
         installCrashHandler()
         installExitRecorder()
         GuestPendingIntents.host = this

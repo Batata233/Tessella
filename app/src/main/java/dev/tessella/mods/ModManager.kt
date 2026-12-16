@@ -54,11 +54,11 @@ object ModManager {
         val key = "disabled.$packageName"
         val current = prefs(context).getStringSet(key, emptySet()).orEmpty().toMutableSet()
         if (enabled) current.remove(folderName) else current.add(folderName)
-        prefs(context).edit().putStringSet(key, current).apply()
+        prefs(context).edit().putStringSet(key, current).commit()
     }
 
     fun setOrder(context: Context, packageName: String, folderNames: List<String>) {
-        prefs(context).edit().putString("order.$packageName", folderNames.joinToString("\n")).apply()
+        prefs(context).edit().putString("order.$packageName", folderNames.joinToString("\n")).commit()
     }
 
     fun move(context: Context, packageName: String, folderName: String, delta: Int) {
