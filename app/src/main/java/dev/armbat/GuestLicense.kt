@@ -939,6 +939,10 @@ object GuestLicense {
         }
         masterFileCheckSkipped = true
         val type = installer.javaClass
+        // If this Gameloft installer carries a patched native start gate
+        // (e.g. Wild Blood UE3), invoke it now so native global state is
+        // allocated before handing over to the game activity.
+        runPatchedNativeStart(type)
         // Mark installer-completed static booleans checked by Game.onCreate()
         // (ShadowGuardian checks GameInstaller.a; ANMP/TBFV check sbStarted).
         for (flagName in listOf("a", "sbStarted")) {

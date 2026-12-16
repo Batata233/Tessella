@@ -114,7 +114,10 @@ constexpr std::uint32_t kTrapAddr = 0x00f00000;
 constexpr std::uint32_t kStubAddr = 0x00e00000;
 constexpr std::uint32_t kDataAddr = 0x00500000;
 constexpr std::uint32_t kMainStackAddr = 0x00800000;
-constexpr std::uint32_t kMainStackSize = 0x00040000;
+// 4 MiB boot/initializer stack (leaving 1 MiB guard before kWorkerJobsAddr at
+// 0x00d00000). A 256 KiB stack overflowed during large `.init_array` static
+// constructors (e.g. FIFA 16's libfifa.so).
+constexpr std::uint32_t kMainStackSize = 0x00400000;
 constexpr std::uint32_t kHeapBase = 0x02000000;
 constexpr std::uint32_t kHeapSize = 0x04000000;      // 64 MiB
 constexpr std::uint32_t kDlopenBase = 0x06000000;    // images grow upward

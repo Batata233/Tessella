@@ -1231,6 +1231,36 @@ class GuestDexRewriteTest {
         assertFalse(GuestDex.isLegacyMasterFileCheck(modernRun))
     }
 
+    @Test
+    fun wildBloodAnmpGameInstallerRunWithHdidfvAndSbStartedIsBypassed() {
+        val wbInstaller = "Lcom/gameloft/android/ANMP/GloftWBHM/installer/GameInstaller;"
+        val wbRun = method(
+            definingClass = wbInstaller,
+            name = "run",
+            params = emptyList(),
+            returnType = "V",
+            registerCount = 2,
+            instructions = listOf(
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                    ImmutableMethodReference("Landroid/os/Looper;", "prepare", emptyList(), "V"),
+                ),
+                com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c(
+                    Opcode.CONST_STRING, 0,
+                    com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference("HDIDFV_sent"),
+                ),
+                com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c(
+                    Opcode.SGET_BOOLEAN, 0,
+                    com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference(
+                        wbInstaller, "sbStarted", "Z",
+                    ),
+                ),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+        assertTrue(GuestDex.isLegacyMasterFileCheck(wbRun))
+    }
+
     private companion object {
         const val PUBLIC = 0x0001
     }

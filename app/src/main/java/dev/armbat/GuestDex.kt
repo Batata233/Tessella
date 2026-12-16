@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 62
+    private const val CACHE_VERSION = 63
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -358,9 +358,10 @@ object GuestDex {
             }
             return false
         }
-        // Legacy ANMP HD GameInstaller (e.g. Rainbow Six Shadow Vanguard): its
-        // background state-machine `run()` calls `Looper.prepare()` and static
-        // `hasSDCard()I` before hitting dead `droid06.gameloft.com` CDN zip URLs.
+        // Legacy ANMP HD GameInstaller (e.g. Rainbow Six Shadow Vanguard,
+        // Wild Blood): its background state-machine `run()` calls
+        // `Looper.prepare()` and either `hasSDCard()I` or polls `sbStarted:Z`
+        // after `"HDIDFV_sent"` while contacting dead Gameloft servers.
         if (cls.startsWith(GAMELOFT_ANMP_PREFIX) &&
             cls.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX) &&
             method.name == "run" &&
@@ -369,14 +370,36 @@ object GuestDex {
             val insns = method.implementation?.instructions ?: return false
             var callsLooperPrepare = false
             var callsHasSdCard = false
+            var readsSbStarted = false
+            var hasHdidfvSent = false
             for (insn in insns) {
-                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
-                if (ref.definingClass == "Landroid/os/Looper;" && ref.name == "prepare") {
-                    callsLooperPrepare = true
-                } else if (ref.definingClass == cls && ref.name == "hasSDCard" && ref.returnType == "I") {
-                    callsHasSdCard = true
+                val reference = (insn as? ReferenceInstruction)?.reference ?: continue
+                when (reference) {
+                    is MethodReference -> {
+                        if (reference.definingClass == "Landroid/os/Looper;" && reference.name == "prepare") {
+                            callsLooperPrepare = true
+                        } else if (reference.definingClass == cls &&
+                            reference.name == "hasSDCard" &&
+                            reference.returnType == "I"
+                        ) {
+                            callsHasSdCard = true
+                        }
+                    }
+                    is FieldReference -> {
+                        if (reference.definingClass == cls &&
+                            reference.name == "sbStarted" &&
+                            reference.type == "Z"
+                        ) {
+                            readsSbStarted = true
+                        }
+                    }
+                    is StringReference -> {
+                        if (reference.string == "HDIDFV_sent") {
+                            hasHdidfvSent = true
+                        }
+                    }
                 }
-                if (callsLooperPrepare && callsHasSdCard) {
+                if (callsLooperPrepare && (callsHasSdCard || (readsSbStarted && hasHdidfvSent))) {
                     return true
                 }
             }
