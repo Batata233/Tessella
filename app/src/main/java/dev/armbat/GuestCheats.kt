@@ -54,6 +54,13 @@ object GuestCheats {
 
     fun write(address: Long, width: Width, value: Long): Boolean = nativeWrite(address, width.code, value)
     fun freeze(address: Long, width: Width, value: Long, on: Boolean) = nativeFreeze(address, width.code, value, on)
+    fun unfreezeAll() = nativeUnfreezeAll()
+
+    fun readAddresses(addresses: List<Long>, width: Width): List<Hit> {
+        if (addresses.isEmpty()) return emptyList()
+        val flat = nativeReadAddresses(addresses.toLongArray(), width.code)
+        return (flat.indices step 2).map { Hit(flat[it], flat[it + 1], nativeDescribe(flat[it])) }
+    }
 
     /** Endereço atual de um lugar guardado, ou null se a biblioteca ainda não carregou. */
     fun resolve(place: String): Long? = nativeResolve(place).takeIf { it >= 0 }
@@ -103,6 +110,8 @@ object GuestCheats {
     @JvmStatic private external fun nativeCandidates(max: Int): LongArray
     @JvmStatic private external fun nativeWrite(address: Long, width: Int, value: Long): Boolean
     @JvmStatic private external fun nativeFreeze(address: Long, width: Int, value: Long, on: Boolean)
+    @JvmStatic private external fun nativeUnfreezeAll()
+    @JvmStatic private external fun nativeReadAddresses(addresses: LongArray, width: Int): LongArray
     @JvmStatic private external fun nativeDescribe(address: Long): String
     @JvmStatic private external fun nativeResolve(place: String): Long
 }

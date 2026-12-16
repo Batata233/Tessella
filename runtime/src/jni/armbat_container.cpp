@@ -1684,6 +1684,38 @@ Java_dev_armbat_GuestCheats_nativeFreeze(JNIEnv*, jclass, jlong address, jint wi
     }
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_dev_armbat_GuestCheats_nativeUnfreezeAll(JNIEnv*, jclass) {
+    armbat::tessella::cheats::UnfreezeAll();
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_dev_armbat_GuestCheats_nativeReadAddresses(JNIEnv* env, jclass, jlongArray addresses, jint width) {
+    if (addresses == nullptr) {
+        return env->NewLongArray(0);
+    }
+    const jsize count = env->GetArrayLength(addresses);
+    std::vector<jlong> raw(static_cast<std::size_t>(count));
+    if (count > 0) {
+        env->GetLongArrayRegion(addresses, 0, count, raw.data());
+    }
+    std::vector<std::uint32_t> req;
+    req.reserve(raw.size());
+    for (jlong a : raw) {
+        req.push_back(static_cast<std::uint32_t>(a));
+    }
+    const auto list = armbat::tessella::cheats::ReadAddresses(req, width);
+    jlongArray out = env->NewLongArray(static_cast<jsize>(list.size() * 2));
+    std::vector<jlong> flat;
+    flat.reserve(list.size() * 2);
+    for (const auto& c : list) {
+        flat.push_back(static_cast<jlong>(c.address));
+        flat.push_back(static_cast<jlong>(c.value));
+    }
+    if (!flat.empty()) env->SetLongArrayRegion(out, 0, static_cast<jsize>(flat.size()), flat.data());
+    return out;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_dev_armbat_GuestCheats_nativeDescribe(JNIEnv* env, jclass, jlong address) {
     return env->NewStringUTF(armbat::tessella::cheats::Describe(static_cast<std::uint32_t>(address)).c_str());

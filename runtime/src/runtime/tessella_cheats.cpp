@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include <mutex>
 #include <thread>
 
+#include "armbat/crash_handler.h"
 #include "armbat/guest_arena.h"
 #include "armbat/guest_modules.h"
 #include "armbat/log.h"
@@ -101,6 +103,46 @@ bool Matches(Compare compare, long long now, long long before, long long value) 
     return false;
 }
 
+constexpr int kFreezeIntervalMs = 120;
+constexpr int kMaxUiCandidates = 256;
+
+bool SafeWriteBytes(const void* src, void* dst, std::size_t length) {
+    if (length == 0) return true;
+    if (src == nullptr || dst == nullptr) return false;
+    ::sigjmp_buf jump;
+    if (::sigsetjmp(jump, 1) != 0) {
+        EndGuestReadProbe();
+        return false;
+    }
+    BeginGuestReadProbe(&jump);
+    std::memcpy(dst, src, length);
+    EndGuestReadProbe();
+    return true;
+}
+
+bool SafeLoadFromArena(GuestArena& arena, std::uint32_t address, int width, long long* out) {
+    const int bytes = Bytes(width);
+    if (!arena.IsWritable(address, static_cast<std::size_t>(bytes))) {
+        return false;
+    }
+    std::byte buf[8] = {};
+    if (!CopyUnderGuestReadProbe(arena.Ptr(address), buf, static_cast<std::size_t>(bytes))) {
+        return false;
+    }
+    *out = Load(buf, width);
+    return true;
+}
+
+bool SafeStoreToArena(GuestArena& arena, std::uint32_t address, int width, long long value) {
+    const int bytes = Bytes(width);
+    if (!arena.IsWritable(address, static_cast<std::size_t>(bytes))) {
+        return false;
+    }
+    std::byte buf[8] = {};
+    Store(buf, width, value);
+    return SafeWriteBytes(buf, arena.Ptr(address), static_cast<std::size_t>(bytes));
+}
+
 void FreezerLoop() {
     State& s = Global();
     for (;;) {
@@ -111,12 +153,10 @@ void FreezerLoop() {
                 return;
             }
             for (const auto& [address, entry] : s.frozen) {
-                if (s.arena->IsWritable(address, Bytes(entry.width))) {
-                    Store(s.arena->Ptr(address), entry.width, entry.value);
-                }
+                SafeStoreToArena(*s.arena, address, entry.width, entry.value);
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        std::this_thread::sleep_for(std::chrono::milliseconds(kFreezeIntervalMs));
     }
 }
 
@@ -194,11 +234,13 @@ std::size_t ScanSnapshot(State& s, Compare compare, long long value) {
     const int bytes = Bytes(s.width);
     const std::size_t per_page = n.page / static_cast<std::uint64_t>(bytes);
     std::size_t kept = 0;
+    std::vector<std::byte> page_buf(n.page);
     for (std::size_t page_index = 0; page_index < n.pages.size(); ++page_index) {
         const std::uint32_t address = n.pages[page_index];
         std::byte* copy = n.bytes.data() + page_index * n.page;
-        const bool live = s.arena->IsWritable(address, n.page);
-        const std::byte* now_page = live ? s.arena->Ptr(address) : nullptr;
+        const bool live = s.arena->IsWritable(address, n.page) &&
+                          CopyUnderGuestReadProbe(s.arena->Ptr(address), page_buf.data(), n.page);
+        const std::byte* now_page = live ? page_buf.data() : nullptr;
         for (std::size_t slot = 0; slot < per_page; ++slot) {
             const std::size_t index = page_index * per_page + slot;
             std::uint64_t& word = n.alive[index / 64];
@@ -257,10 +299,20 @@ long long Search(int width, Compare compare, long long value) {
     n.bytes.resize(total);
     n.alive.assign((slots + 63) / 64, ~std::uint64_t{0});
     if (slots % 64 != 0) n.alive.back() = (std::uint64_t{1} << (slots % 64)) - 1;
+    const std::size_t per_page = n.page / static_cast<std::uint64_t>(bytes);
+    std::size_t alive_slots = slots;
     for (std::size_t i = 0; i < n.pages.size(); ++i) {
-        std::memcpy(n.bytes.data() + i * n.page, s.arena->Ptr(n.pages[i]), n.page);
+        std::byte* dst = n.bytes.data() + i * n.page;
+        if (!CopyUnderGuestReadProbe(s.arena->Ptr(n.pages[i]), dst, n.page)) {
+            std::memset(dst, 0, n.page);
+            for (std::size_t slot = 0; slot < per_page; ++slot) {
+                const std::size_t index = i * per_page + slot;
+                n.alive[index / 64] &= ~(std::uint64_t{1} << (index % 64));
+                if (alive_slots > 0) --alive_slots;
+            }
+        }
     }
-    n.alive_count = slots;
+    n.alive_count = alive_slots;
     n.active = true;
     // A cópia acabou de ser tirada: "igual a" filtra por valor; desconhecido
     // mantém tudo.
@@ -283,12 +335,11 @@ long long Refine(Compare compare, long long value) {
                         value, kept);
         return static_cast<long long>(kept);
     }
-    const int bytes = Bytes(s.width);
     std::size_t kept = 0;
     for (std::size_t i = 0; i < s.addresses.size(); ++i) {
         const std::uint32_t address = s.addresses[i];
-        if (!s.arena->IsWritable(address, bytes)) continue;
-        const long long now = Load(s.arena->Ptr(address), s.width);
+        long long now = 0;
+        if (!SafeLoadFromArena(*s.arena, address, s.width, &now)) continue;
         if (!Matches(compare, now, s.values[i], value)) continue;
         s.addresses[kept] = address;
         s.values[kept] = now;
@@ -321,12 +372,13 @@ std::vector<Candidate> Candidates(int max) {
     State& s = Global();
     std::lock_guard lock(s.mutex);
     std::vector<Candidate> out;
-    if (s.arena == nullptr) return out;
-    const int bytes = Bytes(s.width);
-    for (std::size_t i = 0; i < s.addresses.size() && out.size() < static_cast<std::size_t>(max); ++i) {
+    if (s.arena == nullptr || max <= 0) return out;
+    const std::size_t limit = static_cast<std::size_t>(std::min(max, kMaxUiCandidates));
+    for (std::size_t i = 0; i < s.addresses.size() && out.size() < limit; ++i) {
         const std::uint32_t address = s.addresses[i];
-        if (!s.arena->IsWritable(address, bytes)) continue;
-        out.push_back({address, Load(s.arena->Ptr(address), s.width)});
+        long long now = 0;
+        if (!SafeLoadFromArena(*s.arena, address, s.width, &now)) continue;
+        out.push_back({address, now});
     }
     return out;
 }
@@ -334,16 +386,31 @@ std::vector<Candidate> Candidates(int max) {
 bool Read(std::uint32_t address, int width, long long* value) {
     State& s = Global();
     std::lock_guard lock(s.mutex);
-    if (s.arena == nullptr || !s.arena->IsMapped(address, Bytes(width))) return false;
-    *value = Load(s.arena->Ptr(address), width);
-    return true;
+    if (s.arena == nullptr || value == nullptr) return false;
+    return SafeLoadFromArena(*s.arena, address, width, value);
+}
+
+std::vector<Candidate> ReadAddresses(const std::vector<std::uint32_t>& addresses, int width) {
+    State& s = Global();
+    std::lock_guard lock(s.mutex);
+    std::vector<Candidate> out;
+    if (s.arena == nullptr) return out;
+    const std::size_t limit = std::min<std::size_t>(addresses.size(), kMaxUiCandidates);
+    out.reserve(limit);
+    for (std::size_t i = 0; i < limit; ++i) {
+        long long now = 0;
+        if (SafeLoadFromArena(*s.arena, addresses[i], width, &now)) {
+            out.push_back({addresses[i], now});
+        }
+    }
+    return out;
 }
 
 bool Write(std::uint32_t address, int width, long long value) {
     State& s = Global();
     std::lock_guard lock(s.mutex);
-    if (s.arena == nullptr || !s.arena->IsWritable(address, Bytes(width))) return false;
-    Store(s.arena->Ptr(address), width, value);
+    if (s.arena == nullptr) return false;
+    if (!SafeStoreToArena(*s.arena, address, width, value)) return false;
     auto frozen = s.frozen.find(address);
     if (frozen != s.frozen.end()) frozen->second.value = value;
     return true;

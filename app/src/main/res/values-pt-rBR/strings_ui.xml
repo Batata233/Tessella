@@ -256,4 +256,12 @@
     <string name="last_run_copied">JSON do relatório copiado.</string>
     <string name="last_run_exported">Relatório salvo em %1$s</string>
     <string name="last_run_export_failed">Não foi possível exportar o JSON.</string>
+    <string name="ingame_memory_cheats">Memória / Cheats</string>
+    <string name="cheats_reset">Limpar</string>
+    <string name="cheats_refresh">Atualizar</string>
+    <string name="cheats_unfreeze_all">Soltar todos</string>
+    <string name="cheats_frozen_count">%1$d congelado(s)</string>
+    <string name="cheats_invalid_value">Informe um número válido.</string>
+    <string name="cheats_write_ok">Valor gravado.</string>
+    <string name="cheats_write_failed">Endereço não é mais gravável.</string>
 </resources>

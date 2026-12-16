@@ -3862,6 +3862,8 @@ class GuestLauncher(private val host: Activity) {
     }
 
     fun destroy() {
+        runCatching { GuestCheats.unfreezeAll() }
+        runCatching { GuestCheats.reset() }
         runCatching { dev.tessella.engine.TessellaSession.flush(currentGuestPackage) }
         GuestDisplay.setVirtual(null)
         runCatching { inGameOverlay?.detach() }

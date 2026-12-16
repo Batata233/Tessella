@@ -59,3 +59,8 @@ target_compile_features(signal_sleep_test PRIVATE cxx_std_20)
 add_executable(last_run_report_test last_run_report_test.cpp)
 target_link_libraries(last_run_report_test PRIVATE armbat_core armbat_warnings)
 target_compile_features(last_run_report_test PRIVATE cxx_std_20)
+
+# Block 4: In-game GuestArena memory scanner, refinement, freeze, and PROT_NONE safety.
+add_executable(memory_scanner_test memory_scanner_test.cpp)
+target_link_libraries(memory_scanner_test PRIVATE armbat_core armbat_warnings)
+target_compile_features(memory_scanner_test PRIVATE cxx_std_20)

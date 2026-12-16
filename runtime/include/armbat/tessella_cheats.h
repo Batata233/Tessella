@@ -52,8 +52,10 @@ std::vector<Candidate> Candidates(int max);
 // Escreve um valor. false se o endereço não estiver mapeado com escrita.
 bool Write(std::uint32_t address, int width, long long value);
 bool Read(std::uint32_t address, int width, long long* value);
+// Lê uma lista de endereços específicos sob guarda de falta de página.
+std::vector<Candidate> ReadAddresses(const std::vector<std::uint32_t>& addresses, int width);
 
-// Congela (reescreve a cada 30 ms) ou solta um endereço.
+// Congela (reescreve em intervalo leve de 120 ms) ou solta um endereço.
 void Freeze(std::uint32_t address, int width, long long value);
 void Unfreeze(std::uint32_t address);
 void UnfreezeAll();

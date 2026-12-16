@@ -77,12 +77,13 @@ class InGameOverlayHost(
 ) {
     private var snapshot by mutableStateOf(InGameMenuStore.loadSnapshot(context, packageName))
     private var panelOverlayOpen by mutableStateOf(false)
+    private var memoryPanelOpen by mutableStateOf(false)
     private var container: TouchPassThroughFrameLayout? = null
     private var hudRect: Rect = Rect.Zero
     private var handleRect: Rect = Rect.Zero
 
     val isMenuOpen: Boolean
-        get() = snapshot.menuOpen
+        get() = snapshot.menuOpen || memoryPanelOpen
 
     fun attach(stageRoot: ViewGroup) {
         val existing = container
@@ -117,11 +118,18 @@ class InGameOverlayHost(
     }
 
     fun openMenu() {
+        memoryPanelOpen = false
         snapshot = InGameMenuStore.loadSnapshot(context, packageName).copy(menuOpen = true)
     }
 
     fun closeMenu() {
+        memoryPanelOpen = false
         snapshot = snapshot.copy(menuOpen = false)
+    }
+
+    fun openMemoryPanel() {
+        snapshot = snapshot.copy(menuOpen = false)
+        memoryPanelOpen = true
     }
 
     fun toggleMenu() {
@@ -178,7 +186,7 @@ class InGameOverlayHost(
                 hudRect = Rect.Zero
             }
 
-            if (!state.menuOpen && !panelOverlayOpen) {
+            if (!state.menuOpen && !panelOverlayOpen && !memoryPanelOpen) {
                 // Keep the handle near the upper-right edge so it stays clear of
                 // handheld system sidebars (e.g. AYN Odin Game Assistant / Odin Hub
                 // at CenterEnd) and Android edge-back zones.
@@ -223,6 +231,9 @@ class InGameOverlayHost(
                     closeMenu()
                     onEditControls()
                 },
+                onOpenMemory = {
+                    openMemoryPanel()
+                },
                 onExitGame = {
                     closeMenu()
                     onExitGame()
@@ -236,11 +247,17 @@ class InGameOverlayHost(
                     onRestartGame()
                 },
             )
+
+            InGameMemoryPanel(
+                visible = memoryPanelOpen,
+                accentColor = accent,
+                onDismiss = { memoryPanelOpen = false },
+            )
         }
     }
 
     internal fun shouldCaptureTouchDown(x: Float, y: Float): Boolean {
-        if (snapshot.menuOpen) return true
+        if (snapshot.menuOpen || memoryPanelOpen) return true
         val p = Offset(x, y)
         if (snapshot.hwMonitor.enabled && !hudRect.isEmpty && hudRect.contains(p)) return true
         if (!panelOverlayOpen && !handleRect.isEmpty && handleRect.contains(p)) return true

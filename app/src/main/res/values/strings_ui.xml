@@ -253,4 +253,12 @@
     <string name="last_run_copied">Report JSON copied to clipboard.</string>
     <string name="last_run_exported">Report saved to %1$s</string>
     <string name="last_run_export_failed">Could not export report JSON.</string>
+    <string name="ingame_memory_cheats">Memory / Cheats</string>
+    <string name="cheats_reset">Reset</string>
+    <string name="cheats_refresh">Refresh</string>
+    <string name="cheats_unfreeze_all">Unfreeze all</string>
+    <string name="cheats_frozen_count">%1$d frozen</string>
+    <string name="cheats_invalid_value">Enter a valid number.</string>
+    <string name="cheats_write_ok">Value written.</string>
+    <string name="cheats_write_failed">Address is no longer writable.</string>
 </resources>

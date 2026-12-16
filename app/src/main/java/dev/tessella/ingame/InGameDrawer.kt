@@ -69,6 +69,7 @@ fun InGameDrawer(
     onSelectMonitorOrientation: (MonitorOrientation) -> Unit,
     onResetMonitorPosition: () -> Unit,
     onEditControls: () -> Unit,
+    onOpenMemory: () -> Unit,
     onExitGame: () -> Unit,
     onUpdateDraft: ((RestartOverridesDraft) -> RestartOverridesDraft) -> Unit,
     onApplyAndRestart: () -> Unit,
@@ -255,6 +256,15 @@ fun InGameDrawer(
                                     onClick = onEditControls,
                                 )
                             }
+
+                            DrawerActionButton(
+                                label = stringResource(R.string.ingame_memory_cheats),
+                                bgColor = badgeBg,
+                                borderColor = accentColor.copy(alpha = 0.5f.coerceIn(0f, 1f)),
+                                textColor = Color.White,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = onOpenMemory,
+                            )
 
                             DrawerActionButton(
                                 label = stringResource(R.string.ingame_exit_game),
