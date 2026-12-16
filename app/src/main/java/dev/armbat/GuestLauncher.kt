@@ -2392,19 +2392,18 @@ class GuestLauncher(private val host: Activity) {
                 ).trim(),
             )
         }
+        // The platform creates the archive's Application before its first
+        // activity and answers getApplication() with it. Creating it before
+        // loading the launch activity also matches Android's ActivityThread order
+        // and lets DEX-unpacking Application stubs (e.g. StubApp) install their
+        // decrypted classes before the launcher activity class is resolved.
+        val application = guestApplication(prepared, context)
         val guestActivity = prepared.loader.loadClass(prepared.name)
         if (!Activity::class.java.isAssignableFrom(guestActivity)) {
             throw IllegalStateException(
                 host.getString(R.string.error_not_activity, prepared.name),
             )
         }
-        // The platform creates the archive's Application before its first
-        // activity and answers getApplication() with it. An archive keeps
-        // process-wide state there (Fruit Ninja's Application caches its own
-        // instance, and every helper that needs a ContentResolver reads it), so
-        // the container's Application is not a substitute: that state stays
-        // null and the guest's first framework call throws.
-        val application = guestApplication(prepared, context)
         val session = Session(prepared, context, application, screen, virtualWidth, virtualHeight)
         this.session = session
         context.activeActivityProvider = {

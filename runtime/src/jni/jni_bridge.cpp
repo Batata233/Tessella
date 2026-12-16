@@ -5514,6 +5514,21 @@ JniBridge::~JniBridge() {
 
 JNIEnv* JniBridge::HostEnvironment() const { return HostEnv(); }
 
+bool JniBridge::CanLoadGuestClass(JNIEnv* env, const char* internal_name) const {
+    if (env == nullptr || internal_name == nullptr || impl_ == nullptr) {
+        return false;
+    }
+    jclass cls = impl_->GuestClass(internal_name);
+    const bool ok = cls != nullptr;
+    if (cls != nullptr) {
+        env->DeleteLocalRef(cls);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+    return ok;
+}
+
 void JniBridge::DropGuestException(const char* where) {
     JNIEnv* env = HostEnv();
     if (env == nullptr) {

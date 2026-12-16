@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 60
+    private const val CACHE_VERSION = 61
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -327,11 +327,35 @@ object GuestDex {
     private const val GAMELOFT_LICENSE_CLASS = "Llicensing/d;"
     private const val GAMELOFT_ANMP_PREFIX = "Lcom/gameloft/android/ANMP/"
     private const val GAMELOFT_GAND_PREFIX = "Lcom/gameloft/android/GAND/"
+    private const val GAMELOFT_TBFV_PREFIX = "Lcom/gameloft/android/TBFV/"
     private const val GAMELOFT_GAME_INSTALLER_SUFFIX = "/installer/GameInstaller;"
+    private const val CANVAS_CLASS = "Landroid/graphics/Canvas;"
+    private const val REGION_OP_CLASS = "Landroid/graphics/Region\$Op;"
+    private const val GUEST_CANVAS = "Ldev/armbat/GuestCanvas;"
 
     private fun isGandGameInstaller(definingClass: String): Boolean =
-        definingClass.startsWith(GAMELOFT_GAND_PREFIX) &&
+        (definingClass.startsWith(GAMELOFT_GAND_PREFIX) ||
+            definingClass.startsWith(GAMELOFT_TBFV_PREFIX)) &&
             definingClass.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX)
+
+    private fun isLegacyMasterFileCheck(method: Method): Boolean {
+        val cls = method.definingClass
+        val isGameloftInstaller = (cls.startsWith(GAMELOFT_GAND_PREFIX) ||
+            cls.startsWith(GAMELOFT_TBFV_PREFIX)) &&
+            (cls.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX) || cls.endsWith("/GameInstaller;"))
+        if (!isGameloftInstaller) return false
+        if (method.name == "checkMasterFile" && method.parameterTypes.isEmpty()) return true
+        if (method.name == "h" && method.parameterTypes.isEmpty()) {
+            val insns = method.implementation?.instructions ?: return false
+            for (insn in insns) {
+                val str = ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string
+                if (str != null && str.contains("SUBSTATE_CHECK_MASTER_FILE")) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
 
     /**
      * Exact method-name prefixes matched by [drmCompat] even when the class sits
@@ -526,6 +550,7 @@ object GuestDex {
             URL_CLASS,
             INET_ADDRESS_CLASS,
             SSL_SOCKET_CLASS,
+            REGION_OP_CLASS,
         ) + HTTP_CONNECTION_CLASSES +
             WINDOW_MANAGER_CLASSES +
             LIBRARY_LISTER_PACKAGES +
@@ -536,6 +561,7 @@ object GuestDex {
                     GAMELOFT_LICENSE_CLASS,
                     GAMELOFT_ANMP_PREFIX,
                     GAMELOFT_GAND_PREFIX,
+                    GAMELOFT_TBFV_PREFIX,
                 ) + DRM_METHOD_NAMES
             } else {
                 emptyList()
@@ -665,6 +691,7 @@ object GuestDex {
                         connectivityQuery(instruction)?.let { return it }
                         shortcutManagerCompat(instruction)?.let { return it }
                         fileDeleteCompat(instruction)?.let { return it }
+                        canvasClipCompat(instruction)?.let { return it }
                         tlsProtocols(instruction)?.let { return it }
                         displayRotation(instruction)?.let { return it }
                         defaultDisplay(instruction)?.let { return it }
@@ -745,6 +772,9 @@ object GuestDex {
                              // pre-check hands to the game activity. See
                              // GuestLicense.skipUpdateCheck.
                             drmGate && isInstance && method.returnType == "V" &&
+                                isLegacyMasterFileCheck(method) ->
+                                "skipMasterFileCheck"
+                            drmGate && isInstance && method.returnType == "V" &&
                                 method.name == "k" && method.parameterTypes.isEmpty() &&
                                 isGandGameInstaller(method.definingClass) ->
                                 "skipUpdateCheck"
@@ -786,7 +816,7 @@ object GuestDex {
                                     carriedRegisterCount,
                                     ImmutableMethodReference(
                                         if (helper == "skipInstaller" || helper == "skipUpdateCheck" ||
-                                            helper == "skipInstallerDialog"
+                                            helper == "skipInstallerDialog" || helper == "skipMasterFileCheck"
                                         ) {
                                             GUEST_LICENSE
                                         } else {
@@ -1740,7 +1770,8 @@ object GuestDex {
      */
     internal fun isInstallScreen(method: Method): Boolean {
         val definingClass = method.definingClass
-        if (!definingClass.startsWith("Lcom/gameloft/android/ANMP/") ||
+        if ((!definingClass.startsWith("Lcom/gameloft/android/ANMP/") &&
+                !definingClass.startsWith("Lcom/gameloft/android/TBFV/")) ||
             !definingClass.endsWith("/installer/s;")
         ) {
             return false
@@ -2195,6 +2226,39 @@ object GuestDex {
             "get",
             listOf("Ljava/lang/Object;"),
             ACTION_BAR_CLASS,
+        )
+        return asStatic(instruction, target)
+    }
+
+    /**
+     * Redirects pre-Pie `Canvas.clipRect(..., Region.Op)` and `clipPath(..., Region.Op)`
+     * calls to [GuestCanvas] so Android 9+ does not throw `IllegalArgumentException`
+     * on `Region.Op.REPLACE` / `UNION` / `XOR` / `REVERSE_DIFFERENCE`.
+     */
+    private fun canvasClipCompat(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass != CANVAS_CLASS || reference.returnType != "Z") {
+            return null
+        }
+        val params = reference.parameterTypes
+        if (params.isEmpty() || params.last().toString() != REGION_OP_CLASS) {
+            return null
+        }
+        val valid = when (reference.name) {
+            "clipRect" -> params.size == 2 &&
+                (params[0].toString() == "Landroid/graphics/Rect;" ||
+                    params[0].toString() == "Landroid/graphics/RectF;") ||
+                params.size == 5 && params.subList(0, 4).all { it.toString() == "F" }
+            "clipPath" -> params.size == 2 && params[0].toString() == "Landroid/graphics/Path;"
+            else -> false
+        }
+        if (!valid) return null
+        val target = ImmutableMethodReference(
+            GUEST_CANVAS,
+            reference.name,
+            listOf(CANVAS_CLASS) + params.map { it.toString() },
+            "Z",
         )
         return asStatic(instruction, target)
     }

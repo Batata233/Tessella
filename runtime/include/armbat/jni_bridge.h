@@ -74,6 +74,7 @@ public:
     // without it the engine never gets a window to draw on -- so only the bridge
     // can turn it back into something the host can use.
     JNIEnv* HostEnvironment() const;
+    bool CanLoadGuestClass(JNIEnv* env, const char* internal_name) const;
     jobject ResolveGuestObject(std::uint32_t handle) const;
 
     // A handle the guest keeps for the life of the process, handed over outside

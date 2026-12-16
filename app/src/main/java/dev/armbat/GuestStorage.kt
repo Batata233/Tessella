@@ -32,9 +32,17 @@ object GuestStorage {
     /** The folder under the shared storage root. */
     private const val FOLDER = "Tessella"
 
-    /** Shared storage root, e.g. /storage/emulated/0. */
+    /** Shared storage root, preferring the shorter /sdcard symlink to avoid guest PATH buffer overflows. */
     @Suppress("DEPRECATION")
-    fun root(): File = File(Environment.getExternalStorageDirectory(), FOLDER)
+    fun root(): File {
+        val shortRoot = File("/sdcard")
+        val base = if (shortRoot.isDirectory && shortRoot.canRead()) {
+            shortRoot
+        } else {
+            Environment.getExternalStorageDirectory()
+        }
+        return File(base, FOLDER)
+    }
 
     fun isAvailable(): Boolean = Environment.isExternalStorageManager()
 
@@ -61,8 +69,15 @@ object GuestStorage {
      * holds unpacked shared-storage game assets (e.g. from an `Android/data/<pkg>/files`
      * archive).
      */
-    fun resolveExternalFilesDir(packageName: String): File =
-        resolveExternalFilesDir(externalFilesDir(packageName), File(dataDir(packageName), "files"))
+    fun resolveExternalFilesDir(packageName: String): File {
+        val legacyExternal = externalFilesDir(packageName)
+        if (hasVisibleEntries(legacyExternal)) return legacyExternal
+        val internal = File(dataDir(packageName), "files")
+        if (hasUnpackedGameData(internal)) return internal
+        val shortExt = File(dataDir(packageName), "ext")
+        shortExt.mkdirs()
+        return shortExt
+    }
 
     internal fun resolveExternalFilesDir(external: File, internal: File): File {
         if (hasVisibleEntries(external)) return external

@@ -67,8 +67,13 @@ object GuestLicense {
     fun enabled(context: Context, packageName: String): Boolean =
         enabled(prefs(context), packageName)
 
-    internal fun enabled(prefs: SharedPreferences, packageName: String): Boolean =
-        enabledOverride(prefs, packageName) ?: globalEnabled(prefs)
+    internal fun enabled(prefs: SharedPreferences, packageName: String): Boolean {
+        enabledOverride(prefs, packageName)?.let { return it }
+        if (globalEnabled(prefs)) return true
+        // Legacy Gameloft Android titles (GAND/TBFV/ANMP/AMAZ) query dead 2010–2016
+        // LVL/CDN servers and fail or delete unpacked game data without offline compat.
+        return packageName.startsWith("com.gameloft.android.")
+    }
 
     /** Launch manifest metadata supplied by the container for the active session. */
     @Volatile
@@ -154,6 +159,7 @@ object GuestLicense {
         nativeStartPatchedProbe = DEFAULT_NATIVE_START_PATCHED_PROBE
         installerBypassFired = false
         updateCheckSkipped = false
+        masterFileCheckSkipped = false
         lastLicenseCallback = null
         lastNativeStartLaunched = null
         lastNativeStartFlags = 0
@@ -758,24 +764,34 @@ object GuestLicense {
                 it,
             )
         }
+        var transitionedByStateMachine = false
         runCatching {
             // e(21) is a trap: case 21 re-switches to 23 unless .bl/.o say
             // otherwise (and .o true -- needed by the launch path -- is
             // exactly what triggers the redirect), so the screen code goes
             // in directly; run()'s pre-check reads .l before anything else.
             val screen = type.getDeclaredField("l")
-            screen.isAccessible = true
-            screen.setInt(installer, LAUNCH_SCREEN)
-            ArmbatLog.i(
-                "Armbat",
-                "offlineLicenseCompat: update check bypass set launch screen l=$LAUNCH_SCREEN",
-            )
+            if (screen.type == Integer.TYPE) {
+                screen.isAccessible = true
+                screen.setInt(installer, LAUNCH_SCREEN)
+                transitionedByStateMachine = true
+                ArmbatLog.i(
+                    "Armbat",
+                    "offlineLicenseCompat: update check bypass set launch screen l=$LAUNCH_SCREEN",
+                )
+            }
         }.onFailure {
             ArmbatLog.w(
                 "Armbat",
                 "offlineLicenseCompat: update check bypass transition failed",
                 it,
             )
+        }
+        if (!transitionedByStateMachine) {
+            // This Gameloft GameInstaller build does not use Avatar's integer state
+            // field `l` (e.g. BIA2 where `l` is WifiManager). Launch the game activity directly.
+            skipMasterFileCheck(installer)
+            return
         }
         // The launch path waits while .u (lost window focus) holds, and the
         // emulated window can drop focus again after the clear above: keep
@@ -837,6 +853,9 @@ object GuestLicense {
                     "Armbat",
                     "offlineLicenseCompat: launch state ${parts.joinToString(" ")}",
                 )
+                // If the installer is still alive after 3s (e.g. N.O.V.A. 1 HD where
+                // l=21 does not match its launch case), hand over directly to the game activity.
+                skipMasterFileCheck(current)
             }, 3000)
         }.onFailure {
             ArmbatLog.w(
@@ -867,8 +886,17 @@ object GuestLicense {
         if (installer == null || updateCheckSkipped) {
             return
         }
+        val screenField = runCatching { installer.javaClass.getDeclaredField("l") }.getOrNull()
+        if (screenField == null || screenField.type != Integer.TYPE) {
+            // Legacy Gameloft installer without integer screen state `l` (e.g. Gangstar Miami).
+            // Avoid stalling forever after suppressing its dead-server download dialog.
+            if (installer is android.app.Activity) {
+                skipMasterFileCheck(installer)
+            }
+            return
+        }
         val screenState = runCatching {
-            installer.javaClass.getDeclaredField("l").apply { isAccessible = true }.getInt(installer)
+            screenField.apply { isAccessible = true }.getInt(installer)
         }.getOrNull() ?: return
         if (screenState in STALLED_PROMPT_STATES || screenState in 23..30) {
             skipUpdateCheck(installer)
@@ -892,6 +920,107 @@ object GuestLicense {
                 )
             }
         }
+    }
+
+    @Volatile
+    private var masterFileCheckSkipped = false
+
+    /**
+     * Bypasses legacy Gameloft HD `GameInstaller` master-file / CDN checks
+     * (e.g. Shadow Guardian HD, N.O.V.A. 1 HD, Brothers in Arms 2, Gangstar WCH)
+     * when the dead Gameloft CDN would otherwise fail or delete local game packs.
+     * Marks the installer's static completion flags (`a` / `sbStarted`), launches
+     * the archive's real game activity on the UI thread, and finishes the installer.
+     */
+    @JvmStatic
+    fun skipMasterFileCheck(installer: Any?) {
+        if (installer == null || masterFileCheckSkipped) {
+            return
+        }
+        masterFileCheckSkipped = true
+        val type = installer.javaClass
+        // Mark installer-completed static booleans checked by Game.onCreate()
+        // (ShadowGuardian checks GameInstaller.a; ANMP/TBFV check sbStarted).
+        for (flagName in listOf("a", "sbStarted")) {
+            runCatching {
+                val f = type.getDeclaredField(flagName)
+                if (f.type == java.lang.Boolean.TYPE &&
+                    java.lang.reflect.Modifier.isStatic(f.modifiers)
+                ) {
+                    f.isAccessible = true
+                    f.setBoolean(null, true)
+                }
+            }
+        }
+        val launchRunnable = Runnable {
+            var finishedSafely = false
+            runCatching {
+                val pkg = type.getMethod("getPackageName").invoke(installer) as String
+                val declared = manifestActivities.ifEmpty {
+                    runCatching {
+                        val pm = type.getMethod("getPackageManager").invoke(installer) as? PackageManager
+                        @Suppress("DEPRECATION")
+                        pm?.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES)
+                            ?.activities
+                            ?.mapNotNull { it.name }
+                            .orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+                val target = resolveMasterFileTarget(
+                    packageName = pkg,
+                    declaredActivities = declared,
+                    installerClassName = type.name,
+                )
+                if (target != null) {
+                    if (activityAliveCheck?.invoke(target) == true) {
+                        setInstallerSuccessResultIfUnset(installer)
+                        finishedSafely = true
+                    } else {
+                        val intents = Class.forName("android.content.Intent", false, type.classLoader)
+                        val intent = intents.getConstructor().newInstance()
+                        intents.getMethod("setClassName", String::class.java, String::class.java)
+                            .invoke(intent, pkg, target)
+                        intents.getMethod("addFlags", Int::class.javaPrimitiveType)
+                            .invoke(intent, NATIVE_START_RELAUNCH_FLAGS)
+                        type.getMethod("startActivity", intents).invoke(installer, intent)
+                    }
+                    ArmbatLog.i("Armbat", "offlineLicenseCompat: master-file check skipped -> $target")
+                } else {
+                    ArmbatLog.w("Armbat", "offlineLicenseCompat: master-file check had no target for $pkg")
+                }
+            }.onFailure {
+                ArmbatLog.w("Armbat", "offlineLicenseCompat: master-file check bypass failed", it)
+            }
+            // Only finish the installer when the game activity is already alive below it:
+            // legacy Gameloft GameInstaller.onDestroy() calls Process.killProcess(myPid()),
+            // which would kill the newly launched game activity immediately.
+            if (finishedSafely) {
+                runCatching { type.getMethod("finish").invoke(installer) }
+            }
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).post(launchRunnable)
+    }
+
+    /**
+     * Resolves the real game activity behind a legacy Gameloft `GameInstaller`,
+     * excluding splash, installer, video, GLive, IGP, webview, and temp helper activities.
+     */
+    internal fun resolveMasterFileTarget(
+        packageName: String,
+        declaredActivities: List<String>,
+        installerClassName: String,
+    ): String? {
+        val ignoredTokens = listOf(
+            "gameinstaller", "installer", "splash", "videoview", "video",
+            "glive", "igp", "webview", "tempactivity", "inject", "billing", "dialog",
+        )
+        return declaredActivities
+            .map { normalizeActivityName(packageName, it) }
+            .firstOrNull { candidate ->
+                candidate.isNotBlank() &&
+                    candidate != installerClassName &&
+                    ignoredTokens.none { tok -> candidate.substringAfterLast('.').lowercase().contains(tok) }
+            }
     }
 
     /** The installer behind a screen: the receiver itself or one of its fields. */

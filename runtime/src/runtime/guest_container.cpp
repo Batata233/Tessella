@@ -2388,7 +2388,33 @@ GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& p
         *error = "no guest context for this thread";
         return LoadResult::Failed;
     }
-    const std::uint32_t handle = impl_->bionic->Dlopen(*here, path, 2 /*RTLD_NOW*/);
+    std::string dlopen_path = path;
+    std::uint32_t handle = impl_->bionic->Dlopen(*here, dlopen_path, 2 /*RTLD_NOW*/);
+    if (handle == 0 && !impl_->app_lib_dir.empty()) {
+        // Shared storage (/sdcard, /storage/emulated/0) is mounted noexec and
+        // mapped differently inside the guest kernel. Stage the validated ARM32
+        // ELF into the container's executable app-libs directory and retry.
+        const std::size_t slash_pos = path.find_last_of('/');
+        const std::string base_name =
+            slash_pos == std::string::npos ? path : path.substr(slash_pos + 1);
+        const std::string staged = impl_->app_lib_dir + "/" + base_name;
+        const int fd = ::open(staged.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0755);
+        if (fd >= 0) {
+            std::size_t written = 0;
+            while (written < image.size()) {
+                const ssize_t n = ::write(fd, image.data() + written, image.size() - written);
+                if (n <= 0) break;
+                written += static_cast<std::size_t>(n);
+            }
+            ::close(fd);
+            if (written == image.size()) {
+                ARMBAT_LOG_INFO("Armbat", "LoadGuestLibrary: staged %s -> %s", path.c_str(),
+                                staged.c_str());
+                dlopen_path = staged;
+                handle = impl_->bionic->Dlopen(*here, dlopen_path, 2 /*RTLD_NOW*/);
+            }
+        }
+    }
     if (handle == 0) {
         // Never empty: the caller reads "" as an image that is not the guest's.
         *error = impl_->bionic->LastError(*here);
@@ -2397,7 +2423,7 @@ GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& p
         }
         return LoadResult::Failed;
     }
-    TessellaLibraryLoaded(impl_->arena, here, impl_->hle.get(), path);
+    TessellaLibraryLoaded(impl_->arena, here, impl_->hle.get(), dlopen_path);
     const std::size_t slash = path.find_last_of('/');
     const std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
     const std::uint32_t on_load = impl_->bionic->Dlsym(*here, handle, "JNI_OnLoad");
@@ -2852,12 +2878,29 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
         // (e.g. libRealRacing3.so -> EA::Nimble::findClass in libNimble.so)
         // expects its dependency's cached JavaVM* to already be initialized.
         if (on_load != 0) {
-            std::uint32_t version = 0;
-            if (CallOnLoad(path, &version)) {
-                ARMBAT_LOG_INFO("Armbat", "startup: JNI_OnLoad %s=0x%08x",
-                                library.file.c_str(), version);
-                if (static_cast<std::int32_t>(version) <= 0) {
-                    impl_->jni->DropGuestException("after refusing startup JNI_OnLoad");
+            bool defer_onload = false;
+            // Packed APKs (e.g., Qihoo 360 Jiagu StubApp) decrypt classes.dex inside
+            // Application.attachBaseContext(); running libunity.so's JNI_OnLoad eagerly
+            // before UnityPlayer exists triggers JNI FatalError. Leave it in impl_->on_load
+            // so it runs when UnityPlayer calls System.loadLibrary("unity").
+            if (library.file == "libunity.so" && impl_->jni != nullptr) {
+                JNIEnv* env = impl_->jni->HostEnvironment();
+                if (env != nullptr &&
+                    !impl_->jni->CanLoadGuestClass(env, "com/unity3d/player/UnityPlayer")) {
+                    ARMBAT_LOG_INFO("Armbat",
+                                    "startup: deferring JNI_OnLoad for %s (UnityPlayer not yet loaded)",
+                                    library.file.c_str());
+                    defer_onload = true;
+                }
+            }
+            if (!defer_onload) {
+                std::uint32_t version = 0;
+                if (CallOnLoad(path, &version)) {
+                    ARMBAT_LOG_INFO("Armbat", "startup: JNI_OnLoad %s=0x%08x",
+                                    library.file.c_str(), version);
+                    if (static_cast<std::int32_t>(version) <= 0) {
+                        impl_->jni->DropGuestException("after refusing startup JNI_OnLoad");
+                    }
                 }
             }
         }
@@ -2973,6 +3016,18 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
     // looking for the JVM.
     const std::vector<PendingOnLoad> bulk_pending = impl_->on_load;
     for (const PendingOnLoad& entry : bulk_pending) {
+        // Packed APKs (e.g., Qihoo 360 Jiagu StubApp) decrypt the real classes.dex inside
+        // Application.attachBaseContext(); running libunity.so's JNI_OnLoad eagerly before
+        // UnityPlayer exists triggers JNI FatalError. Defer it until System.loadLibrary("unity").
+        if (entry.file == "libunity.so" && impl_->jni != nullptr) {
+            JNIEnv* env = impl_->jni->HostEnvironment();
+            if (env != nullptr && !impl_->jni->CanLoadGuestClass(env, "com/unity3d/player/UnityPlayer")) {
+                ARMBAT_LOG_INFO("Armbat",
+                                "startup: deferring JNI_OnLoad for %s (UnityPlayer not yet loaded)",
+                                entry.file.c_str());
+                continue;
+            }
+        }
         std::uint32_t version = 0;
         if (CallOnLoad(entry.path, &version)) {
             ARMBAT_LOG_INFO("Armbat", "startup: JNI_OnLoad %s=0x%08x", entry.file.c_str(),
