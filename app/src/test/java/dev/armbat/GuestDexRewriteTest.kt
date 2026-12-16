@@ -1121,6 +1121,116 @@ class GuestDexRewriteTest {
         )
     }
 
+    @Test
+    fun inputDeviceIdentityCallsAreRewrittenToGuestInputDevice() {
+        val idClass = "Landroid/view/InputDevice;"
+        val callerClass = ImmutableClassDef(
+            "Lcom/example/ControllerProbe;",
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null,
+            null,
+            null,
+            null,
+            listOf(
+                method(
+                    definingClass = "Lcom/example/ControllerProbe;",
+                    name = "probe",
+                    params = listOf(idClass),
+                    returnType = "V",
+                    registerCount = 4,
+                    instructions = listOf(
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL, 1, 2, 0, 0, 0, 0,
+                            ImmutableMethodReference(idClass, "getName", emptyList(), "Ljava/lang/String;"),
+                        ),
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL, 1, 2, 0, 0, 0, 0,
+                            ImmutableMethodReference(idClass, "getVendorId", emptyList(), "I"),
+                        ),
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL, 1, 2, 0, 0, 0, 0,
+                            ImmutableMethodReference(idClass, "getProductId", emptyList(), "I"),
+                        ),
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL, 1, 2, 0, 0, 0, 0,
+                            ImmutableMethodReference(idClass, "getSources", emptyList(), "I"),
+                        ),
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL, 2, 2, 3, 0, 0, 0,
+                            ImmutableMethodReference(idClass, "supportsSource", listOf("I"), "Z"),
+                        ),
+                        // Non-identity call stays on android.view.InputDevice.
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_VIRTUAL, 1, 2, 0, 0, 0, 0,
+                            ImmutableMethodReference(idClass, "getId", emptyList(), "I"),
+                        ),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+        val dexFile = writeDex("input_device.dex", listOf(callerClass))
+        rewriteDex(dexFile, offlineLicense = false, dataExists = false)
+
+        val loaded = DexFileFactory.loadDexFile(dexFile, Opcodes.getDefault())
+        val insns = instructionsOf(loaded, "Lcom/example/ControllerProbe;", "probe")
+        val names = listOf("getName", "getVendorId", "getProductId", "getSources", "supportsSource")
+        for ((index, expectedName) in names.withIndex()) {
+            val insn = insns[index] as Instruction35c
+            val ref = insn.reference as MethodReference
+            assertEquals(Opcode.INVOKE_STATIC, insn.opcode)
+            assertEquals("Ldev/armbat/GuestInputDevice;", ref.definingClass)
+            assertEquals(expectedName, ref.name)
+            assertEquals(idClass, ref.parameterTypes.first().toString())
+        }
+        val getIdInsn = insns[5] as Instruction35c
+        val getIdRef = getIdInsn.reference as MethodReference
+        assertEquals(Opcode.INVOKE_VIRTUAL, getIdInsn.opcode)
+        assertEquals(idClass, getIdRef.definingClass)
+        assertEquals("getId", getIdRef.name)
+    }
+
+    @Test
+    fun legacyAnmpGameInstallerRunWithHasSdCardIsBypassedToSkipMasterFileCheck() {
+        val r6Installer = "Lcom/gameloft/android/ANMP/GloftR6HP/installer/GameInstaller;"
+        val r6Run = method(
+            definingClass = r6Installer,
+            name = "run",
+            params = emptyList(),
+            returnType = "V",
+            registerCount = 2,
+            instructions = listOf(
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                    ImmutableMethodReference("Landroid/os/Looper;", "prepare", emptyList(), "V"),
+                ),
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                    ImmutableMethodReference(r6Installer, "hasSDCard", emptyList(), "I"),
+                ),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+        val modernInstaller = "Lcom/gameloft/android/ANMP/GloftM3HM/installer/GameInstaller;"
+        val modernRun = method(
+            definingClass = modernInstaller,
+            name = "run",
+            params = emptyList(),
+            returnType = "V",
+            registerCount = 2,
+            instructions = listOf(
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                    ImmutableMethodReference("Landroid/os/Looper;", "prepare", emptyList(), "V"),
+                ),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+        assertTrue(GuestDex.isLegacyMasterFileCheck(r6Run))
+        assertFalse(GuestDex.isLegacyMasterFileCheck(modernRun))
+    }
+
     private companion object {
         const val PUBLIC = 0x0001
     }

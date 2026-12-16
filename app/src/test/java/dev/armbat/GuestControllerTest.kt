@@ -1,6 +1,8 @@
 package dev.armbat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GuestControllerTest {
@@ -19,5 +21,14 @@ class GuestControllerTest {
         assertEquals(GuestController.DEFAULT_MODE, GuestController.normalizeMode(null))
         assertEquals(GuestController.DEFAULT_MODE, GuestController.normalizeMode(""))
         assertEquals(GuestController.DEFAULT_MODE, GuestController.normalizeMode("unknown"))
+    }
+
+    @Test
+    fun gamepadSourceMaskDistinguishesGamepadsFromPlainKeyboards() {
+        assertTrue(GuestInputDevice.isGamepadSources(GuestController.XBOX_SOURCES))
+        assertTrue(GuestInputDevice.isGamepadSources(0x00000401)) // SOURCE_GAMEPAD
+        assertTrue(GuestInputDevice.isGamepadSources(0x01000010)) // SOURCE_JOYSTICK
+        assertFalse(GuestInputDevice.isGamepadSources(0x00000101)) // SOURCE_KEYBOARD
+        assertFalse(GuestInputDevice.isGamepadSources(0x00001002)) // SOURCE_TOUCHSCREEN
     }
 }

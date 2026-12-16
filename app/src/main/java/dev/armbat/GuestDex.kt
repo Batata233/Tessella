@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 61
+    private const val CACHE_VERSION = 62
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -332,24 +332,51 @@ object GuestDex {
     private const val CANVAS_CLASS = "Landroid/graphics/Canvas;"
     private const val REGION_OP_CLASS = "Landroid/graphics/Region\$Op;"
     private const val GUEST_CANVAS = "Ldev/armbat/GuestCanvas;"
+    private const val INPUT_DEVICE_CLASS = "Landroid/view/InputDevice;"
+    private const val GUEST_INPUT_DEVICE = "Ldev/armbat/GuestInputDevice;"
 
     private fun isGandGameInstaller(definingClass: String): Boolean =
         (definingClass.startsWith(GAMELOFT_GAND_PREFIX) ||
             definingClass.startsWith(GAMELOFT_TBFV_PREFIX)) &&
             definingClass.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX)
 
-    private fun isLegacyMasterFileCheck(method: Method): Boolean {
+    internal fun isLegacyMasterFileCheck(method: Method): Boolean {
         val cls = method.definingClass
-        val isGameloftInstaller = (cls.startsWith(GAMELOFT_GAND_PREFIX) ||
+        val isLegacyGndInstaller = (cls.startsWith(GAMELOFT_GAND_PREFIX) ||
             cls.startsWith(GAMELOFT_TBFV_PREFIX)) &&
             (cls.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX) || cls.endsWith("/GameInstaller;"))
-        if (!isGameloftInstaller) return false
-        if (method.name == "checkMasterFile" && method.parameterTypes.isEmpty()) return true
-        if (method.name == "h" && method.parameterTypes.isEmpty()) {
+        if (isLegacyGndInstaller) {
+            if (method.name == "checkMasterFile" && method.parameterTypes.isEmpty()) return true
+            if (method.name == "h" && method.parameterTypes.isEmpty()) {
+                val insns = method.implementation?.instructions ?: return false
+                for (insn in insns) {
+                    val str = ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string
+                    if (str != null && str.contains("SUBSTATE_CHECK_MASTER_FILE")) {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+        // Legacy ANMP HD GameInstaller (e.g. Rainbow Six Shadow Vanguard): its
+        // background state-machine `run()` calls `Looper.prepare()` and static
+        // `hasSDCard()I` before hitting dead `droid06.gameloft.com` CDN zip URLs.
+        if (cls.startsWith(GAMELOFT_ANMP_PREFIX) &&
+            cls.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX) &&
+            method.name == "run" &&
+            method.parameterTypes.isEmpty()
+        ) {
             val insns = method.implementation?.instructions ?: return false
+            var callsLooperPrepare = false
+            var callsHasSdCard = false
             for (insn in insns) {
-                val str = ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string
-                if (str != null && str.contains("SUBSTATE_CHECK_MASTER_FILE")) {
+                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                if (ref.definingClass == "Landroid/os/Looper;" && ref.name == "prepare") {
+                    callsLooperPrepare = true
+                } else if (ref.definingClass == cls && ref.name == "hasSDCard" && ref.returnType == "I") {
+                    callsHasSdCard = true
+                }
+                if (callsLooperPrepare && callsHasSdCard) {
                     return true
                 }
             }
@@ -551,6 +578,7 @@ object GuestDex {
             INET_ADDRESS_CLASS,
             SSL_SOCKET_CLASS,
             REGION_OP_CLASS,
+            INPUT_DEVICE_CLASS,
         ) + HTTP_CONNECTION_CLASSES +
             WINDOW_MANAGER_CLASSES +
             LIBRARY_LISTER_PACKAGES +
@@ -692,6 +720,7 @@ object GuestDex {
                         shortcutManagerCompat(instruction)?.let { return it }
                         fileDeleteCompat(instruction)?.let { return it }
                         canvasClipCompat(instruction)?.let { return it }
+                        inputDeviceCompat(instruction)?.let { return it }
                         tlsProtocols(instruction)?.let { return it }
                         displayRotation(instruction)?.let { return it }
                         defaultDisplay(instruction)?.let { return it }
@@ -2259,6 +2288,37 @@ object GuestDex {
             reference.name,
             listOf(CANVAS_CLASS) + params.map { it.toString() },
             "Z",
+        )
+        return asStatic(instruction, target)
+    }
+
+    /**
+     * Redirects `InputDevice` identity queries to [GuestInputDevice] so Xbox
+     * controller spoofing works without shadowing `android.view.InputDevice`
+     * in `GuestClassLoader` (which otherwise triggers ART `VerifyError` on
+     * games calling `InputEvent.getDevice()` / `MotionEvent.getDevice()`).
+     */
+    internal fun inputDeviceCompat(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass != INPUT_DEVICE_CLASS) {
+            return null
+        }
+        val params = reference.parameterTypes
+        val matches = when (reference.name) {
+            "getName" -> params.isEmpty() && reference.returnType == "Ljava/lang/String;"
+            "getVendorId", "getProductId", "getSources" ->
+                params.isEmpty() && reference.returnType == "I"
+            "supportsSource" ->
+                params.size == 1 && params[0].toString() == "I" && reference.returnType == "Z"
+            else -> false
+        }
+        if (!matches) return null
+        val target = ImmutableMethodReference(
+            GUEST_INPUT_DEVICE,
+            reference.name,
+            listOf(INPUT_DEVICE_CLASS) + params.map { it.toString() },
+            reference.returnType,
         )
         return asStatic(instruction, target)
     }

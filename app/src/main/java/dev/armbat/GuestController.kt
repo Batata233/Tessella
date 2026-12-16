@@ -28,10 +28,12 @@ import java.util.concurrent.atomic.AtomicLong
  *   (default, avoids classloader split conflicts with `InputEvent.getDevice()`).
  * - `xbox`: the gamepad is forwarded to the archive's input queue -- keys as
  *   [android.view.KeyEvent], axes as motion events the AInputEvent family
- *   answers -- and the archive's `InputDevice` queries are answered by the
- *   container's stand-in (see platform/src/android/view/InputDevice.java),
- *   which presents the host's gamepad as a standard Xbox Wireless Controller
- *   ([XBOX_VENDOR_ID]/[XBOX_PRODUCT_ID], GAMEPAD | JOYSTICK | DPAD sources).
+ *   answers -- and the archive's `InputDevice` identity queries are redirected
+ *   through [GuestInputDevice] (via DEX rewriting, keeping a single
+ *   boot-classloader `InputDevice` type so `InputEvent.getDevice()` never hits
+ *   ART `VerifyError`), presenting the host's gamepad as a standard Xbox
+ *   Wireless Controller ([XBOX_VENDOR_ID]/[XBOX_PRODUCT_ID],
+ *   GAMEPAD | JOYSTICK | DPAD sources).
  * - `off`: no forwarding; only the Tessella remapping applies (the previous
  *   behaviour).
  *

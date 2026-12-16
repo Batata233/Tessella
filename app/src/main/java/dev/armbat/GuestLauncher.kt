@@ -143,16 +143,10 @@ class GuestLauncher(private val host: Activity) {
             if (name == NVSI_UTIL && !hostImage) {
                 loadStandInClass(name, resolve)?.let { return it }
             }
-            // The Xbox switch: while it is on for the archive, the gamepad
-            // queries land on the container's stand-in, which answers with
-            // the identity a standard Xbox Wireless Controller carries (the
-            // nested names resolve through the same loader, hence the
-            // prefix).
-            if (GuestController.spoofing &&
-                (name == INPUT_DEVICE || name.startsWith(INPUT_DEVICE + "$"))
-            ) {
-                loadStandInClass(name, resolve)?.let { return it }
-            }
+            // Xbox controller spoofing is handled via DEX rewriting into
+            // dev.armbat.GuestInputDevice so android.view.InputDevice always
+            // resolves to the single boot-classloader type (avoiding ART
+            // VerifyError when games call InputEvent.getDevice()).
             // The console-era archives build their shop, news and live screens
             // out of a WebView, and the installer reads the user agent off one
             // from whatever thread it runs on; the platform's WebView answers
@@ -1181,6 +1175,7 @@ class GuestLauncher(private val host: Activity) {
                         val ctor = type.getDeclaredConstructor()
                         ctor.isAccessible = true
                         val receiver = ctor.newInstance() as BroadcastReceiver
+                        attachUnregisteredPendingResult(receiver)
                         receiver.onReceive(this@GuestContext, Intent(copy))
                     }.onFailure {
                         ArmbatLog.w(TAG, "static receiver $className failed: $it")
@@ -5013,6 +5008,69 @@ class GuestLauncher(private val host: Activity) {
 
         /** The package the container's webkit stand-ins answer for (see GuestClassLoader). */
         const val WEBKIT_PACKAGE = "android.webkit."
+
+        private val setPendingResultMethod: java.lang.reflect.Method? by lazy {
+            runCatching {
+                BroadcastReceiver::class.java.getMethod(
+                    "setPendingResult",
+                    BroadcastReceiver.PendingResult::class.java,
+                )
+            }.getOrNull() ?: GuestNatives.platformMethod(
+                BroadcastReceiver::class.java,
+                "setPendingResult",
+                "(Landroid/content/BroadcastReceiver\$PendingResult;)V",
+            )
+        }
+
+        /**
+         * Creates an unregistered [BroadcastReceiver.PendingResult] (`TYPE_UNREGISTERED = 2`,
+         * `ordered = false`, `token = null`) so static guest receivers calling `goAsync()`
+         * (such as `FirebaseInstanceIdReceiver` or `GcmReceiver`) receive a non-null
+         * handle whose background `finish()` is a safe no-op instead of throwing NPE.
+         */
+        internal fun createUnregisteredPendingResult(): BroadcastReceiver.PendingResult? {
+            val cls = BroadcastReceiver.PendingResult::class.java
+            for (ctor in cls.declaredConstructors) {
+                val params = ctor.parameterTypes
+                if (params.size == 9 &&
+                    params[0] == Int::class.javaPrimitiveType &&
+                    params[1] == String::class.java &&
+                    params[2] == android.os.Bundle::class.java &&
+                    params[3] == Int::class.javaPrimitiveType &&
+                    params[4] == Boolean::class.javaPrimitiveType &&
+                    params[5] == Boolean::class.javaPrimitiveType &&
+                    params[7] == Int::class.javaPrimitiveType &&
+                    params[8] == Int::class.javaPrimitiveType
+                ) {
+                    ctor.isAccessible = true
+                    return runCatching {
+                        ctor.newInstance(
+                            0,
+                            null,
+                            null,
+                            2,
+                            false,
+                            false,
+                            null,
+                            0,
+                            0,
+                        ) as BroadcastReceiver.PendingResult
+                    }.getOrNull()
+                }
+            }
+            return null
+        }
+
+        private fun attachUnregisteredPendingResult(receiver: BroadcastReceiver) {
+            val pending = createUnregisteredPendingResult() ?: return
+            runCatching {
+                setPendingResultMethod?.invoke(receiver, pending)
+                    ?: BroadcastReceiver::class.java.getDeclaredField("mPendingResult").apply {
+                        isAccessible = true
+                        set(receiver, pending)
+                    }
+            }
+        }
 
         /** Framework optional library attached to the host PathClassLoader via `<uses-library>`. */
         const val APACHE_HTTP_PACKAGE = "org.apache.http."
