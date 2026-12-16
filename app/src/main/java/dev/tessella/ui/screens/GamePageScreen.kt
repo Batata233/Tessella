@@ -38,6 +38,7 @@ import dev.armbat.ApkInfo
 import dev.armbat.R
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.engine.InspectorAnalyzer
+import dev.tessella.engine.LastRunReport
 import dev.tessella.engine.SessionStats
 import dev.tessella.mods.ModManager
 import dev.tessella.ui.components.TessellaSwitchRow
@@ -88,6 +89,7 @@ fun GamePageScreen(
     onOpenAotMap: () -> Unit = onGameSettings,
     obbFiles: List<String> = emptyList(),
     onImportData: () -> Unit = {},
+    lastRunReport: LastRunReport? = null,
 ) {
     val tokens = LocalTessella.current
     val playFocus = remember { FocusRequester() }
@@ -140,6 +142,7 @@ fun GamePageScreen(
                 }
                 MapSection(mapState, mapPath, onMapGame, onOpenAotMap)
                 ModsSection(mods, modsPath, onToggleMod, onMoveMod, onRefreshMods)
+                LastRunReportSection(lastRunReport)
                 if (session != null) SessionSection(session)
                 DetailsSection(app, glApi)
             }

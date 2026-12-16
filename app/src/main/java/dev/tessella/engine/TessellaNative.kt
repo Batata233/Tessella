@@ -41,4 +41,10 @@ object TessellaNative {
     external fun loadPlugins(paths: Array<String>, packageName: String)
 
     external fun hooksReportJson(): String
+
+    /** Inicia o registrador leve da sessão (persiste last_run_report.json até em falha fatal). */
+    external fun beginSessionReport(packageName: String, executionMode: String, cacheDir: String)
+
+    /** Grava o relatório completo da sessão (saída limpa ou exceção Java) e devolve o JSON. */
+    external fun writeSessionReport(exitReason: String, javaException: String?): String
 }

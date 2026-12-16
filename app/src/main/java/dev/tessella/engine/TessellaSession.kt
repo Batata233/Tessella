@@ -42,6 +42,7 @@ object TessellaSession {
         val mode = EngineSettings.modeFor(context, packageName)
         lastMode = mode
         val cache = cacheDir(packageName).apply { mkdirs() }
+        LastRunReport.beginSession(packageName, mode, cache)
         TessellaNative.configure(mode.id, cache.absolutePath)
         ArmbatLog.i(TAG, "sessão: $packageName modo=${mode.key}")
 
@@ -86,6 +87,7 @@ object TessellaSession {
     fun flush(packageName: String?) {
         runCatching {
             TessellaNative.flush()
+            TessellaNative.writeSessionReport(LastRunReport.EXIT_CLEAN, null)
             if (!packageName.isNullOrEmpty()) {
                 File(cacheDir(packageName), "mods_report.json").writeText(TessellaNative.modsReportJson())
                 File(cacheDir(packageName), "hooks_report.json").writeText(TessellaNative.hooksReportJson())

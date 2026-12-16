@@ -25,6 +25,7 @@
 #include "armbat/hle.h"
 #include "armbat/handles.h"
 #include "armbat/image_enhance.h"
+#include "armbat/last_run_report.h"
 #include "armbat/tessella_tweaks.h"
 
 // GLES is forwarded to the host driver. The guest address space is the
@@ -2641,14 +2642,29 @@ std::string MatchPrecision(std::string source, const std::vector<UniformDecl>& d
 std::vector<unsigned char> DecodeCompressedTexture(unsigned int format, const void* data,
                                                    std::size_t size, int width, int height) {
     if (format == kEtc1Rgb8Oes) {
-        return DecodeEtc1(data, size, width, height);
+        auto decoded = DecodeEtc1(data, size, width, height);
+        if (!decoded.empty()) {
+            armbat::tessella::report::RecordSwDecode(
+                armbat::tessella::report::SwDecodeFormat::kEtc1);
+        }
+        return decoded;
     }
     if (IsPvrtcFormat(format)) {
-        return DecodePvrtc(format, data, size, width, height);
+        auto decoded = DecodePvrtc(format, data, size, width, height);
+        if (!decoded.empty()) {
+            armbat::tessella::report::RecordSwDecode(
+                armbat::tessella::report::SwDecodeFormat::kPvrtc1);
+        }
+        return decoded;
     }
     if (format == kS3tcRgbDxt1Ext || format == kS3tcRgbaDxt1Ext ||
         format == kS3tcRgbaDxt3Ext || format == kS3tcRgbaDxt5Ext) {
-        return DecodeS3tc(format, data, size, width, height);
+        auto decoded = DecodeS3tc(format, data, size, width, height);
+        if (!decoded.empty()) {
+            armbat::tessella::report::RecordSwDecode(
+                armbat::tessella::report::SwDecodeFormat::kS3tc);
+        }
+        return decoded;
     }
     return {};
 }
@@ -3223,7 +3239,11 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             unsigned int expected = 0;
             state->pending_error.value.compare_exchange_strong(expected, fresh);
         }
-        call.Return(state->pending_error.value.exchange(0));
+        const unsigned int reported = state->pending_error.value.exchange(0);
+        if (reported != 0) {
+            armbat::tessella::report::RecordGlesError();
+        }
+        call.Return(reported);
     });
     // The answers glGetIntegerv gives in place of the driver's, shared with
     // glGetInteger64v so that both widths agree. False for a name the driver

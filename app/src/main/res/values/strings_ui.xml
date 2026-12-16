@@ -233,4 +233,24 @@
     <string name="ui_game_data_title">Import .obb / .zip</string>
     <string name="ui_game_data_desc_empty">No .obb found. Import .obb or .zip (Android/obb, Android/data, or cache).</string>
     <string name="ui_game_data_desc_obbs">%1$d .obb installed · import or update .obb / .zip</string>
+    <string name="last_run_title">Last run</string>
+    <string name="last_run_empty">No recorded run yet. Launch the game once to generate a session report.</string>
+    <string name="last_run_exit_clean">Clean exit</string>
+    <string name="last_run_exit_signal">Native crash (%1$s)</string>
+    <string name="last_run_exit_java">Java exception</string>
+    <string name="last_run_fault_label">Fault</string>
+    <string name="last_run_pc_label">Last PC</string>
+    <string name="last_run_mode_label">Mode</string>
+    <string name="last_run_duration_label">Active time</string>
+    <string name="last_run_swaps_fps_label">Swaps / Avg FPS</string>
+    <string name="last_run_gles_errors_label">GLES errors</string>
+    <string name="last_run_sw_formats_label">SW texture decode</string>
+    <string name="last_run_sw_formats_none">None</string>
+    <string name="last_run_threads_label">Active threads (%1$d)</string>
+    <string name="last_run_view_json">View JSON</string>
+    <string name="last_run_copy_json">Copy JSON</string>
+    <string name="last_run_export_json">Export JSON</string>
+    <string name="last_run_copied">Report JSON copied to clipboard.</string>
+    <string name="last_run_exported">Report saved to %1$s</string>
+    <string name="last_run_export_failed">Could not export report JSON.</string>
 </resources>

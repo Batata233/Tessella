@@ -47,6 +47,7 @@ import dev.armbat.GuestImage
 import dev.armbat.GuestScreen
 import dev.armbat.R
 import dev.armbat.Silence
+import dev.tessella.engine.LastRunReport
 import dev.tessella.inspector.AotLibrarySummary
 import dev.tessella.inspector.AotMapSummary
 import dev.tessella.monitor.MonitorOrientation
@@ -116,6 +117,7 @@ fun GameSettingsScreen(
     aotMapError: String? = null,
     onAnalyzeAotMap: () -> Unit = {},
     onExportAotJson: (AotMapSummary) -> String? = { null },
+    lastRunReport: LastRunReport? = null,
 ) {
     val tokens = LocalTessella.current
     val context = LocalContext.current
@@ -293,6 +295,7 @@ fun GameSettingsScreen(
                             aotJsonOpen = true
                         },
                     )
+                    LastRunReportSection(lastRunReport)
                 }
             }
         }

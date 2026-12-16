@@ -21,6 +21,7 @@
 
 #include "armbat/a32_machine.h"
 #include "armbat/guest_modules.h"
+#include "armbat/last_run_report.h"
 
 namespace armbat {
 namespace {
@@ -37,7 +38,7 @@ struct SignalSlot {
     bool valid = false;
 };
 
-constexpr int kSignals[] = {SIGILL, SIGSEGV, SIGBUS, SIGFPE};
+constexpr int kSignals[] = {SIGILL, SIGSEGV, SIGBUS, SIGFPE, SIGABRT};
 constexpr std::size_t kSignalCount = sizeof(kSignals) / sizeof(kSignals[0]);
 SignalSlot g_slots[kSignalCount];
 
@@ -378,6 +379,8 @@ void Handler(int signal, siginfo_t* info, void* context) {
 
     (void)!::write(2, report.Begin(), static_cast<std::size_t>(report.End() - report.Begin()));
     armbat::LogPanic(report.Begin());
+    armbat::tessella::report::WriteFromSignalHandler(
+        signal, info != nullptr ? info->si_code : 0, address, CurrentMachine());
 
     if (repeats > 2) {
         struct sigaction action {};

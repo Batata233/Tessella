@@ -33,6 +33,7 @@ add_library(armbat_core STATIC
     src/loader/relocations.cpp
     src/jni/jni_bridge.cpp
     src/runtime/crash_handler.cpp
+    src/runtime/last_run_report.cpp
     src/runtime/handles.cpp
     src/runtime/log.cpp
     src/runtime/symbolizer.cpp

@@ -23,6 +23,7 @@
 -keep class dev.tessella.engine.TessellaSession** { *; }
 -keep class dev.tessella.engine.ExecutionMode** { *; }
 -keep class dev.tessella.engine.SessionStats** { *; }
+-keep class dev.tessella.engine.LastRunReport** { *; }
 -keep class dev.tessella.inspector.** { *; }
 -keep interface dev.tessella.inspector.** { *; }
 -keep class dev.tessella.input.ProfileJson** { *; }

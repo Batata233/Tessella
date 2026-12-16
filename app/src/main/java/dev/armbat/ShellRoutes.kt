@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.tessella.engine.EngineSettings
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.engine.InspectorAnalyzer
+import dev.tessella.engine.LastRunReport
 import dev.tessella.engine.SessionStats
 import dev.tessella.engine.TessellaSession
 import dev.tessella.inspector.GameInspector
@@ -65,6 +66,9 @@ internal fun GamePageRoute(
     }
     val session by produceState<SessionStats?>(null, pkg, launching) {
         value = withContext(Dispatchers.IO) { SessionStats.load(cacheDir) }
+    }
+    val lastRunReport by produceState<LastRunReport?>(null, pkg, launching) {
+        value = withContext(Dispatchers.IO) { LastRunReport.load(cacheDir) }
     }
     val obbFiles by produceState<List<String>>(emptyList(), pkg, launching, dataVersion) {
         value = withContext(Dispatchers.IO) {
@@ -132,6 +136,7 @@ internal fun GamePageRoute(
         onOpenAotMap = onGameSettings,
         obbFiles = obbFiles,
         onImportData = onImportData,
+        lastRunReport = lastRunReport,
     )
 }
 
@@ -167,6 +172,9 @@ internal fun GameSettingsRoute(
     var aotSummary by remember(pkg) { mutableStateOf<dev.tessella.inspector.AotMapSummary?>(null) }
     var aotBusy by remember(pkg) { mutableStateOf(false) }
     var aotError by remember(pkg) { mutableStateOf<String?>(null) }
+    val lastRunReport by produceState<LastRunReport?>(null, pkg) {
+        value = withContext(Dispatchers.IO) { LastRunReport.load(cacheDir) }
+    }
     LaunchedEffect(pkg) {
         aotSummary = withContext(Dispatchers.IO) {
             runCatching { InspectorAnalyzer.loadStructuredSummary(pkg, cacheDir) }.getOrNull()
@@ -303,6 +311,7 @@ internal fun GameSettingsRoute(
                 .onFailure { aotError = it.message ?: it.javaClass.simpleName }
                 .getOrNull()
         },
+        lastRunReport = lastRunReport,
     )
 }
 

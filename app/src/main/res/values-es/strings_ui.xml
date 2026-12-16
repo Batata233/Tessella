@@ -236,4 +236,24 @@
     <string name="ui_game_data_title">Importar .obb / .zip</string>
     <string name="ui_game_data_desc_empty">No se encontró .obb. Importa .obb o .zip (Android/obb, Android/data o caché).</string>
     <string name="ui_game_data_desc_obbs">%1$d .obb instalado(s) · importar o actualizar .obb / .zip</string>
+    <string name="last_run_title">Última ejecución</string>
+    <string name="last_run_empty">Aún no hay una ejecución registrada. Inicia el juego una vez para generar el informe de sesión.</string>
+    <string name="last_run_exit_clean">Salida limpia</string>
+    <string name="last_run_exit_signal">Fallo nativo (%1$s)</string>
+    <string name="last_run_exit_java">Excepción Java</string>
+    <string name="last_run_fault_label">Fallo</string>
+    <string name="last_run_pc_label">Último PC</string>
+    <string name="last_run_mode_label">Modo</string>
+    <string name="last_run_duration_label">Tiempo activo</string>
+    <string name="last_run_swaps_fps_label">Swaps / FPS medio</string>
+    <string name="last_run_gles_errors_label">Errores GLES</string>
+    <string name="last_run_sw_formats_label">Decodificación SW</string>
+    <string name="last_run_sw_formats_none">Ninguno</string>
+    <string name="last_run_threads_label">Hilos activos (%1$d)</string>
+    <string name="last_run_view_json">Ver JSON</string>
+    <string name="last_run_copy_json">Copiar JSON</string>
+    <string name="last_run_export_json">Exportar JSON</string>
+    <string name="last_run_copied">JSON del informe copiado.</string>
+    <string name="last_run_exported">Informe guardado en %1$s</string>
+    <string name="last_run_export_failed">No se pudo exportar el JSON.</string>
 </resources>

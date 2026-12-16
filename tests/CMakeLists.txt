@@ -54,3 +54,8 @@ target_compile_features(legacy_font_compat_test PRIVATE cxx_std_20)
 add_executable(signal_sleep_test signal_sleep_test.cpp)
 target_link_libraries(signal_sleep_test PRIVATE armbat_core armbat_warnings)
 target_compile_features(signal_sleep_test PRIVATE cxx_std_20)
+
+# Block 3: Last Run Report async-signal-safe formatter and session persistence.
+add_executable(last_run_report_test last_run_report_test.cpp)
+target_link_libraries(last_run_report_test PRIVATE armbat_core armbat_warnings)
+target_compile_features(last_run_report_test PRIVATE cxx_std_20)

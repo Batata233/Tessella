@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "armbat/last_run_report.h"
 #include "armbat/tessella_aot.h"
 #include "armbat/tessella_mods.h"
 #include "armbat/tessella_hooks.h"
@@ -156,4 +157,22 @@ Java_dev_tessella_engine_TessellaNative_loadPlugins(JNIEnv* env, jobject, jobjec
 extern "C" JNIEXPORT jstring JNICALL
 Java_dev_tessella_engine_TessellaNative_hooksReportJson(JNIEnv* env, jobject) {
     return env->NewStringUTF(armbat::tessella::hooks::ReportJson().c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_tessella_engine_TessellaNative_beginSessionReport(JNIEnv* env, jobject,
+                                                           jstring package_name,
+                                                           jstring execution_mode,
+                                                           jstring cache_dir) {
+    armbat::tessella::report::BeginSession(Utf(env, package_name), Utf(env, execution_mode),
+                                           Utf(env, cache_dir));
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_tessella_engine_TessellaNative_writeSessionReport(JNIEnv* env, jobject,
+                                                           jstring exit_reason,
+                                                           jstring java_exception) {
+    const std::string json =
+        armbat::tessella::report::WriteSessionReport(Utf(env, exit_reason), Utf(env, java_exception));
+    return env->NewStringUTF(json.c_str());
 }
