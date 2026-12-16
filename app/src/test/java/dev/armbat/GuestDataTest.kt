@@ -287,4 +287,126 @@ class GuestDataTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun resolvesObbVersionCodeAndLooseObbNamesForTargetGame() {
+        val mismatched = GuestData.resolveObbTarget(
+            fileName = "main.100.com.example.game.obb",
+            targetPackage = "com.example.game",
+            targetVersionCode = 205L,
+        )
+        assertNotNull(mismatched)
+        assertEquals("main", mismatched!!.kind)
+        assertEquals("205", mismatched.version)
+        assertEquals("com.example.game", mismatched.packageName)
+
+        val looseMain = GuestData.resolveObbTarget(
+            fileName = "game_assets.obb",
+            targetPackage = "com.example.game",
+            targetVersionCode = 42L,
+        )
+        assertNotNull(looseMain)
+        assertEquals("main", looseMain!!.kind)
+        assertEquals("42", looseMain.version)
+        assertEquals("com.example.game", looseMain.packageName)
+
+        val loosePatch = GuestData.resolveObbTarget(
+            fileName = "patch_hd.OBB",
+            targetPackage = "com.example.game",
+            targetVersionCode = 42L,
+        )
+        assertNotNull(loosePatch)
+        assertEquals("patch", loosePatch!!.kind)
+        assertEquals("42", loosePatch.version)
+
+        assertNull(GuestData.resolveObbTarget("loose.obb", targetPackage = null, targetVersionCode = null))
+        assertNull(GuestData.resolveObbTarget("archive.zip", targetPackage = "com.example.game", targetVersionCode = 42L))
+    }
+
+    @Test
+    fun validatesFreeSpaceWithSafetyMargin() {
+        assertEquals(true, GuestData.hasEnoughFreeSpace(availableBytes = 200L, requiredBytes = 100L, marginBytes = 50L))
+        assertFalse(GuestData.hasEnoughFreeSpace(availableBytes = 149L, requiredBytes = 100L, marginBytes = 50L))
+        assertFalse(GuestData.hasEnoughFreeSpace(availableBytes = 0L, requiredBytes = 10L, marginBytes = 0L))
+        assertEquals(true, GuestData.hasEnoughFreeSpace(availableBytes = 10L, requiredBytes = 0L, marginBytes = 50L))
+    }
+
+    @Test
+    fun atomicExtractRollsBackCompletelyOnCancellationAndLeavesNoTempFiles() {
+        val root = Files.createTempDirectory("tessella-atomic-cancel").toFile()
+        try {
+            val existing = File(root, "android/data/com.example/files/save.dat").apply {
+                parentFile!!.mkdirs()
+                writeText("original-save")
+            }
+            val archive = ByteArrayOutputStream()
+            ZipOutputStream(archive).use { zip ->
+                zip.putNextEntry(ZipEntry("Android/data/com.example/files/save.dat"))
+                zip.write("overwritten-save".toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("Android/obb/com.example/main.1.com.example.obb"))
+                zip.write(ByteArray(4096) { 0x5A })
+                zip.closeEntry()
+            }
+            val raw = archive.toByteArray()
+            var progressCalls = 0
+            val result = GuestData.extract(
+                input = ByteArrayInputStream(raw),
+                root = root,
+                expected = raw.size.toLong(),
+                cancelled = { progressCalls >= 1 },
+                place = GuestData::shared,
+                progress = { progressCalls++ },
+            )
+            assertEquals(0, result.files)
+            assertEquals("original-save", existing.readText())
+            assertFalse(File(root, "android/obb/com.example/main.1.com.example.obb").exists())
+            val leftovers = root.walkTopDown().filter {
+                it.name.endsWith(".part") || it.name.startsWith(".tessella-stage-")
+            }.toList()
+            assertEquals(emptyList<File>(), leftovers)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun atomicExtractRollsBackCompletelyOnCorruptedZipStream() {
+        val root = Files.createTempDirectory("tessella-atomic-corrupt").toFile()
+        try {
+            val archive = ByteArrayOutputStream()
+            ZipOutputStream(archive).use { zip ->
+                zip.putNextEntry(ZipEntry("Android/data/com.example/files/first.bin"))
+                zip.write("valid-first-file".toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("Android/data/com.example/files/second.bin"))
+                val rng = java.util.Random(42L)
+                val noisy = ByteArray(16 * 1024).also { rng.nextBytes(it) }
+                zip.write(noisy)
+                zip.closeEntry()
+            }
+            val raw = archive.toByteArray()
+            val truncated = raw.copyOf(raw.size / 2)
+            var failed = false
+            try {
+                GuestData.extract(
+                    input = ByteArrayInputStream(truncated),
+                    root = root,
+                    expected = truncated.size.toLong(),
+                    place = GuestData::shared,
+                )
+            } catch (_: Exception) {
+                failed = true
+            }
+            assertEquals(true, failed)
+            assertFalse(File(root, "android/data/com.example/files/first.bin").exists())
+            assertFalse(File(root, "android/data/com.example/files/second.bin").exists())
+            val leftovers = root.walkTopDown().filter {
+                it.name.endsWith(".part") || it.name.startsWith(".tessella-stage-")
+            }.toList()
+            assertEquals(emptyList<File>(), leftovers)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

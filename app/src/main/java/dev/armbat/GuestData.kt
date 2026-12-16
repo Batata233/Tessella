@@ -48,11 +48,86 @@ object GuestData {
         RegexOption.IGNORE_CASE,
     )
 
+    /** Default free-space safety margin before copying or extracting game data. */
+    const val DEFAULT_FREE_MARGIN = 64L * 1024 * 1024
+
     /** An archive that decompresses to more than this is not game data. */
     private const val MAX_BYTES = 8L * 1024 * 1024 * 1024
 
     /** Same reasoning: no game ships this many files. */
     private const val MAX_ENTRIES = 200_000
+
+    /**
+     * Validates available disk space against [requiredBytes] plus [marginBytes]
+     * before staging or extracting an `.obb` or `.zip`.
+     */
+    fun hasEnoughFreeSpace(
+        availableBytes: Long,
+        requiredBytes: Long,
+        marginBytes: Long = DEFAULT_FREE_MARGIN,
+    ): Boolean {
+        if (requiredBytes <= 0L) return true
+        if (availableBytes <= 0L) return false
+        val safeMargin = marginBytes.coerceAtLeast(0L)
+        if (requiredBytes > Long.MAX_VALUE - safeMargin) return false
+        return availableBytes >= requiredBytes + safeMargin
+    }
+
+    /**
+     * Resolves an `.obb` file name into the canonical `main.<versionCode>.<pkg>.obb`
+     * or `patch.<versionCode>.<pkg>.obb` target expected by the guest APK.
+     *
+     * When [targetPackage] and a positive [targetVersionCode] are known (e.g.
+     * importing from a game's page), loose `.obb` files (such as `main.obb`,
+     * `patch.obb`, or an expansion with an older version code) are automatically
+     * normalized to the installed APK's package and `versionCode`.
+     */
+    fun resolveObbTarget(
+        fileName: String,
+        targetPackage: String? = null,
+        targetVersionCode: Long? = null,
+    ): Expansion? {
+        val trimmed = fileName.trim()
+        if (!trimmed.endsWith(".obb", ignoreCase = true)) {
+            return null
+        }
+        val parsed = expansion(trimmed)
+        if (parsed != null) {
+            val useTargetVersion = targetVersionCode != null && targetVersionCode > 0L &&
+                (targetPackage == null || targetPackage == parsed.packageName)
+            val pkg = if (targetPackage != null && parsed.packageName != targetPackage) {
+                targetPackage
+            } else {
+                parsed.packageName
+            }
+            val version = if (useTargetVersion || (targetPackage != null && targetVersionCode != null && targetVersionCode > 0L)) {
+                targetVersionCode.toString()
+            } else {
+                parsed.version
+            }
+            return Expansion(kind = parsed.kind, version = version, packageName = pkg)
+        }
+        if (targetPackage.isNullOrBlank() || targetVersionCode == null || targetVersionCode <= 0L) {
+            return null
+        }
+        val lower = trimmed.lowercase()
+        val kind = if (lower.startsWith("patch")) "patch" else "main"
+        return Expansion(
+            kind = kind,
+            version = targetVersionCode.toString(),
+            packageName = targetPackage,
+        )
+    }
+
+    /** Canonical OBB file name (`main.<version>.<package>.obb` or `patch.<version>.<package>.obb`). */
+    fun Expansion.canonicalFileName(): String = "$kind.$version.$packageName.obb"
+
+    /** Lists installed `.obb` files for [packageName], sorted by name. */
+    fun listInstalledObbs(packageName: String): List<File> =
+        GuestStorage.obbDir(packageName)
+            .listFiles { f -> f.isFile && f.name.endsWith(".obb", ignoreCase = true) }
+            ?.sortedBy { it.name.lowercase() }
+            .orEmpty()
 
     /** A name the archive creator left behind, not something a game reads. */
     private fun isJunk(path: String): Boolean =
@@ -254,15 +329,14 @@ object GuestData {
     }
 
     /**
-     * Streams every regular file of [input] under [root].
+     * Atomically streams every regular file of [input] under [root].
      *
-     * Entries are written through a `.part` name and renamed, so a cancelled or
-     * failed extraction leaves whole files rather than a truncated one a game
-     * would try to read. [expected] is the size of the picked file, used only to
-     * report progress. [place] maps a safe entry name to the name it is written
-     * under; the shared tree uses [shared] because an archive is packed one
-     * folder above the paths a guest asks for, and a placement the user chose
-     * explicitly keeps the names as they are.
+     * All entries are first extracted into an isolated staging directory under
+     * [root] with strict zip-slip protection (`safePath` + `canonicalPath`
+     * containment on both staging and destination roots). Only after the entire
+     * archive finishes cleanly are staged files committed into [root]; any
+     * cancellation or I/O failure rolls back every modified path and removes
+     * the staging directory so zero partial files or `.part` leftovers remain.
      */
     fun extract(
         input: InputStream,
@@ -272,67 +346,110 @@ object GuestData {
         place: (String) -> String = { it },
         progress: (Int) -> Unit = {},
     ): Extract {
+        root.mkdirs()
         val source = Counting(input)
-        val rootPath = root.canonicalPath + File.separator
+        val rootCanonical = root.canonicalFile
+        val rootPath = rootCanonical.path + File.separator
+        val stageRoot = File(rootCanonical, ".tessella-stage-${System.nanoTime()}")
+        stageRoot.mkdirs()
+        val stagePath = stageRoot.canonicalPath + File.separator
+
         var files = 0
         var written = 0L
         var skipped = 0
+        val stagedEntries = ArrayList<Pair<File, File>>()
         val buffer = ByteArray(1 shl 16)
 
-        ZipInputStream(source.buffered(1 shl 16)).use { entries ->
-            while (true) {
-                if (cancelled()) {
-                    return Extract(files, written, skipped)
-                }
-                val entry = entries.nextEntry ?: break
-                val relative = safePath(entry.name)?.let(place)
-                if (entry.isDirectory || relative == null || isJunk(relative)) {
-                    skipped++
-                    continue
-                }
-                val target = File(root, relative)
-                if (!target.canonicalPath.startsWith(rootPath)) {
-                    skipped++
-                    continue
-                }
-                if (files >= MAX_ENTRIES) {
-                    throw IOException("archive has too many entries")
-                }
-                target.parentFile?.mkdirs()
-                val part = File(target.parentFile, target.name + ".part")
-                part.delete()
-                part.outputStream().buffered(1 shl 16).use { output ->
-                    while (true) {
-                        if (cancelled()) {
-                            part.delete()
-                            return Extract(files, written, skipped)
-                        }
-                        val read = entries.read(buffer)
-                        if (read < 0) {
-                            break
-                        }
-                        output.write(buffer, 0, read)
-                        written += read
-                        if (written > MAX_BYTES) {
-                            throw IOException("archive unpacks past the limit")
-                        }
-                        if (expected > 0) {
-                            progress(((source.read * 100) / expected).toInt().coerceIn(0, 99))
+        try {
+            ZipInputStream(source.buffered(1 shl 16)).use { entries ->
+                while (true) {
+                    if (cancelled()) {
+                        return Extract(0, 0L, skipped)
+                    }
+                    val entry = entries.nextEntry ?: break
+                    val relative = safePath(entry.name)?.let(place)
+                    if (entry.isDirectory || relative == null || isJunk(relative)) {
+                        skipped++
+                        continue
+                    }
+                    val destTarget = File(rootCanonical, relative)
+                    val stageTarget = File(stageRoot, relative)
+                    if (!destTarget.canonicalPath.startsWith(rootPath) ||
+                        !stageTarget.canonicalPath.startsWith(stagePath)
+                    ) {
+                        skipped++
+                        continue
+                    }
+                    if (files >= MAX_ENTRIES) {
+                        throw IOException("archive has too many entries")
+                    }
+                    stageTarget.parentFile?.mkdirs()
+                    stageTarget.outputStream().buffered(1 shl 16).use { output ->
+                        while (true) {
+                            if (cancelled()) {
+                                return Extract(0, 0L, skipped)
+                            }
+                            val read = entries.read(buffer)
+                            if (read < 0) {
+                                break
+                            }
+                            output.write(buffer, 0, read)
+                            written += read
+                            if (written > MAX_BYTES) {
+                                throw IOException("archive unpacks past the limit")
+                            }
+                            if (expected > 0) {
+                                progress(((source.read * 100) / expected).toInt().coerceIn(0, 99))
+                            }
                         }
                     }
+                    stagedEntries.add(stageTarget to destTarget)
+                    files++
                 }
-                target.delete()
-                if (!part.renameTo(target)) {
-                    part.delete()
+            }
+            if (cancelled()) {
+                return Extract(0, 0L, skipped)
+            }
+            commitStaged(stagedEntries)
+            if (expected > 0) {
+                progress(100)
+            }
+            return Extract(files, written, skipped)
+        } finally {
+            stageRoot.deleteRecursively()
+        }
+    }
+
+    private fun commitStaged(stagedEntries: List<Pair<File, File>>) {
+        val committed = ArrayList<Pair<File, File?>>(stagedEntries.size)
+        try {
+            for ((staged, target) in stagedEntries) {
+                target.parentFile?.mkdirs()
+                val backup: File? = if (target.exists()) {
+                    val bak = File(target.parentFile, "${target.name}.tessella-bak-${System.nanoTime()}")
+                    if (!target.renameTo(bak)) {
+                        throw IOException("could not back up ${target.name}")
+                    }
+                    bak
+                } else {
+                    null
+                }
+                if (!staged.renameTo(target)) {
+                    backup?.renameTo(target)
                     throw IOException("could not place ${target.name}")
                 }
-                files++
+                committed.add(target to backup)
             }
+            for ((_, backup) in committed) {
+                backup?.delete()
+            }
+        } catch (error: Throwable) {
+            for ((target, backup) in committed.asReversed()) {
+                target.delete()
+                backup?.renameTo(target)
+            }
+            throw error
         }
-        if (expected > 0) {
-            progress(100)
-        }
-        return Extract(files, written, skipped)
     }
 
     /** Counts the bytes the zip reader consumed, for the progress percentage. */

@@ -230,4 +230,7 @@
     <string name="device_title">Device reported to the game</string>
     <string name="device_real">This device</string>
     <string name="device_named">%1$s (Samsung)</string>
+    <string name="ui_game_data_title">Import .obb / .zip</string>
+    <string name="ui_game_data_desc_empty">No .obb found. Import .obb or .zip (Android/obb, Android/data, or cache).</string>
+    <string name="ui_game_data_desc_obbs">%1$d .obb installed · import or update .obb / .zip</string>
 </resources>

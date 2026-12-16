@@ -86,6 +86,8 @@ fun GamePageScreen(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenAotMap: () -> Unit = onGameSettings,
+    obbFiles: List<String> = emptyList(),
+    onImportData: () -> Unit = {},
 ) {
     val tokens = LocalTessella.current
     val playFocus = remember { FocusRequester() }
@@ -114,6 +116,16 @@ fun GamePageScreen(
                         onControls,
                         summary = stringResource(R.string.ui_controls_game_desc),
                         glyph = Glyph.Controller,
+                    )
+                    NavRow(
+                        stringResource(R.string.ui_game_data_title),
+                        onImportData,
+                        summary = if (obbFiles.isEmpty()) {
+                            stringResource(R.string.ui_game_data_desc_empty)
+                        } else {
+                            stringResource(R.string.ui_game_data_desc_obbs, obbFiles.size)
+                        },
+                        glyph = Glyph.Data,
                     )
                     NavRow(stringResource(R.string.ui_delete), onDelete, glyph = Glyph.Trash, danger = true, showChevron = false)
                 }

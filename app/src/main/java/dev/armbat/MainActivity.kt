@@ -772,6 +772,8 @@ class MainActivity : ComponentActivity() {
         var zipQueue by remember { mutableStateOf<List<Pair<Uri, String>>>(emptyList()) }
         var zipApp by remember { mutableStateOf<ApkInfo?>(null) }
         var zipTarget by remember { mutableStateOf(GuestData.Target.ROOT) }
+        var importTargetApp by remember { mutableStateOf<ApkInfo?>(null) }
+        var dataVersion by remember { mutableStateOf(0) }
         var dataName by remember { mutableStateOf("") }
         var dataDetail by remember { mutableStateOf("") }
         // -1 when nothing is being written; the panel reads it as a percentage.
@@ -1129,7 +1131,7 @@ class MainActivity : ComponentActivity() {
             val expected = GuestData.size(this@MainActivity, uri)
             val free = runCatching { StatFs(directory.absolutePath).availableBytes }
                 .getOrDefault(Long.MAX_VALUE)
-            if (expected > 0 && free < expected + FREE_MARGIN) {
+            if (!GuestData.hasEnoughFreeSpace(free, expected, FREE_MARGIN)) {
                 notice = Notice(context.getString(R.string.data_no_space, name))
                 return false
             }
@@ -1197,7 +1199,7 @@ class MainActivity : ComponentActivity() {
             // The packed size of a zip says little about what it holds; three
             // times is where a full volume stops being a surprise, and an
             // archive that is actually bigger still fails cleanly.
-            if (expected > 0 && free < expected * 3 + FREE_MARGIN) {
+            if (!GuestData.hasEnoughFreeSpace(free, if (expected > 0) expected * 3 else 0L, FREE_MARGIN)) {
                 notice = Notice(context.getString(R.string.data_no_space, name))
                 return
             }
@@ -1364,7 +1366,7 @@ class MainActivity : ComponentActivity() {
          * Universal entry point for any picked, viewed, or multi-selected files
          * (.apk, wrapper installer .apk, .xapk, .apks, .apkm, bundle/cache .zip, .obb).
          */
-        fun installSelection(uris: List<Uri>) {
+        fun installSelection(uris: List<Uri>, targetApp: ApkInfo? = null) {
             if (uris.isEmpty() || !requireStorage()) {
                 return
             }
@@ -1375,6 +1377,12 @@ class MainActivity : ComponentActivity() {
                 var totalExtras = 0
                 var singleResult: Pair<String, PackageInstaller.InstallSummary>? = null
                 var singleObbOk: String? = null
+                val targetVersionCode = targetApp?.let { target ->
+                    @Suppress("DEPRECATION")
+                    runCatching {
+                        this@MainActivity.packageManager.getPackageArchiveInfo(target.path, 0)?.versionCode?.toLong()
+                    }.getOrNull()
+                }
                 try {
                     val named = uris.map { uri ->
                         val fallbackName = uri.lastPathSegment?.substringAfterLast('/') ?: "package.bin"
@@ -1383,11 +1391,16 @@ class MainActivity : ComponentActivity() {
 
                     for ((uri, name) in named) {
                         if (!isActive) break
-                        val expansion = GuestData.expansion(name)
+                        val expansion = GuestData.resolveObbTarget(
+                            fileName = name,
+                            targetPackage = targetApp?.packageName,
+                            targetVersionCode = targetVersionCode,
+                        )
                         if (expansion != null) {
                             if (placeExpansion(expansion, name, uri)) {
                                 totalExtras++
                                 singleObbOk = name
+                                dataVersion++
                             }
                             continue
                         }
@@ -1465,11 +1478,14 @@ class MainActivity : ComponentActivity() {
 
                     if (fallbackZips.isNotEmpty()) {
                         val first = fallbackZips.first()
-                        zipApp = apps.firstOrNull {
+                        zipApp = targetApp ?: apps.firstOrNull {
                             first.second.contains(it.packageName, ignoreCase = true)
                         } ?: apps.singleOrNull()
                         zipTarget = GuestData.Target.ROOT
                         zipQueue = fallbackZips
+                    }
+                    if (totalExtras > 0) {
+                        dataVersion++
                     }
                 } finally {
                     dataPercent = -1
@@ -1484,6 +1500,7 @@ class MainActivity : ComponentActivity() {
             dataJob = scope.launch {
                 try {
                     unpack(uri, name)
+                    dataVersion++
                 } finally {
                     dataPercent = -1
                     dataDetail = ""
@@ -1495,7 +1512,11 @@ class MainActivity : ComponentActivity() {
 
         val dataPicker = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenMultipleDocuments(),
-        ) { uris -> installSelection(uris) }
+        ) { uris ->
+            val bound = importTargetApp
+            importTargetApp = null
+            installSelection(uris, targetApp = bound)
+        }
 
         val picker = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenMultipleDocuments(),
@@ -1633,6 +1654,11 @@ class MainActivity : ComponentActivity() {
                         onControls = { openControls(current.app.packageName) },
                         onDelete = { deleteApp = current.app },
                         onModeChanged = { modeVersion++ },
+                        dataVersion = dataVersion,
+                        onImportData = {
+                            importTargetApp = current.app
+                            dataPicker.launch(arrayOf("*/*"))
+                        },
                     )
 
                     is Screen.GameSettings -> GameSettingsRoute(

@@ -44,6 +44,8 @@ internal fun GamePageRoute(
     onControls: () -> Unit,
     onDelete: () -> Unit,
     onModeChanged: () -> Unit,
+    dataVersion: Int = 0,
+    onImportData: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -63,6 +65,11 @@ internal fun GamePageRoute(
     }
     val session by produceState<SessionStats?>(null, pkg, launching) {
         value = withContext(Dispatchers.IO) { SessionStats.load(cacheDir) }
+    }
+    val obbFiles by produceState<List<String>>(emptyList(), pkg, launching, dataVersion) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { GuestData.listInstalledObbs(pkg).map { it.name } }.getOrDefault(emptyList())
+        }
     }
     LaunchedEffect(pkg) {
         val mapped = withContext(Dispatchers.IO) { mapFile.takeIf { it.isFile }?.lastModified() }
@@ -123,6 +130,8 @@ internal fun GamePageRoute(
         onControls = onControls,
         onDelete = onDelete,
         onOpenAotMap = onGameSettings,
+        obbFiles = obbFiles,
+        onImportData = onImportData,
     )
 }
 
