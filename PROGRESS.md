@@ -1,18 +1,13 @@
 # PROGRESS
 
-- **HEAD ativo:** branch `master` após `5fbdcba` (auditoria multi-dispositivo + revalidação zero-trust das funcionalidades centrais fechadas).
-- **Marcos recentes:**
-  - `1f7f87d`: isolamento estrito de `GuestSysroot` contra libs do host, fix de data race em `GuestArena::Unmap`, normalização `GL_BGRA8_EXT` em `glTexStorage3D`, null-safety JNI e build limpa com `-ParmbatWerror=true`.
-  - `bcd1132`: preservação de `ActionBar` pós-reescrita DEX, `ACTION_MAIN`/`CATEGORY_LAUNCHER` (desbloqueou *AAAAXY*) e re-enfileiramento de `JNI_OnLoad <= 0`.
-  - `e7a5bf4`: tema ActionBar padrão desde `targetSdk >= 11` (desbloqueou *Scid on the go*) e exposição de `nativeLibraryDir` para Qt5 (`CACHE_VERSION = 56`).
-  - `03272e0`: correção do recorte vertical nos chips `"Em foco"` / `"Selecionado"` da `ThemePreview` em celulares retrato.
-  - `5948f26`: encaminhamento de `GenericMotionEvent` (analógicos/gatilhos `SOURCE_JOYSTICK`) e fallback de `KeyEvent` também para `hosted.activity` em jogos Java/Unity/SDL/Godot.
-  - `5fbdcba`: persistência incremental atômica de `.hot` e `recomp_stats.json` após `profile_scans` periódicos (sobrevive a fechamento pelo Recents / LMK).
-- **Validação zero-trust (Snapdragon 8 Elite 64-bit-only + POCO X6 Pro Mali-G615):**
-  - **3 Motores (40 runs via UI, 0 crashes):** `dynamic_jit`, `static_recomp_full` (reuso de `static_index.bin` + até `125.000` blocos pré-traduzidos) e `hybrid_auto` (aprendizado `.hot` Run 1 → até `125.000` blocos pré-traduzidos Run 2, reduzindo fallback JIT em até `-50.193` blocos).
-  - **Vídeo/Tela/FPS/Filtros (JIT e Estático):** Proporção (`era`, `panel`, `21:9`, `32:9`), Resolução (`Auto`, `720p`, `1080p`, `Nativa`), FPS Unlock (`eglSwapInterval(1) -> 0`), MSAA (`2x`/`4x` nativo + Java), Anisotrópico (`8x`/`16x`), Nitidez CAS e SMAA 1x comprovados por log + print nos dois modos.
-  - **Controles (4 frentes):** pass-through físico (teclas + eixos `SOURCE_JOYSTICK`), mapeador gamepad→toque, overlay virtual com toque livre e editor visual via `SELECT+START` com persistência pós-`force-stop` validados nos dois aparelhos.
-- **Gate técnico & APK final:**
-  - JVM (`:app:testDebugUnitTest`): **35 suítes, 244 testes, 0 falhas, 0 pulados**; `:app:lintDebug`, `:app:lintVitalRelease` e `:app:assembleRelease -ParmbatWerror=true`: **BUILD SUCCESSFUL**.
-  - APK final assinado: [APK/versao-jogavel/tessella-release-1.0.0.apk](file:///home/dfdx047/AndroidStudioProjects/Tessella/APK/versao-jogavel/tessella-release-1.0.0.apk) (`15.495.246 bytes`, SHA-256 `c39fc64326a89c3e6165e1bc5f3e43f984b62c4708662523ff90765108d0b203`).
-- **Relatório completo:** [REPORTS/NEON_AUDIT_MULTI_DEVICE.md](file:///home/dfdx047/AndroidStudioProjects/Tessella/REPORTS/NEON_AUDIT_MULTI_DEVICE.md).
+- **HEAD ativo (`master`):** Evolução arquitetural Blocos 1–5 concluída e validada no **AYN Thor (Adreno 740)** com APK Release R8.
+- **Commits dos 5 blocos:**
+  - `9f4ccec` — **Bloco 1 (Runtime/Services/GLES):** port cirúrgico Apache 2.0 do `armbat` (`Dlopen`/`Dlsym` na thread chamadora, queries UBO ES 3.0, `LiveGuestThreads`), resolução segura de intents implícitos de `Service` pré-Lollipop e entrega a `BroadcastReceiver` estáticos (`signal_sleep_test` + `GuestServiceResolutionTest`).
+  - `c05b49c` — **Bloco 2 (Importador `.obb`/`.zip`):** extração atômica em staging com rollback completo em erro/cancelamento, auto-renomeação por `versionCode`, validação de espaço livre e entrada direta em `GamePageScreen` (`GuestDataTest`).
+  - `08af94e` — **Bloco 3 (Last Run Report):** registrador `:guest` async-signal-safe (`last_run_report.json` em saída limpa, exceção Java e sinais fatais com PC/módulo/offset, threads e contadores GLES/SW) + seção **Última execução** com Ver/Copiar/Exportar JSON (`LastRunReportTest` + `last_run_report_test`).
+  - `a432595` — **Bloco 4 (Scanner de Memória In-Game):** motor `GuestArena` blindado com guarda `sigsetjmp` em leituras/escritas, `ReadAddresses`, freeze 120 ms limpo ao encerrar + painel compacto **Memória / Cheats** no `InGameDrawer` (`memory_scanner_test`).
+  - `e10ce8b` — **Bloco 5 (Silence JSON + `.hot` por thread + Estudo JIT):** silenciador declarativo JSON `tessella-silence/1` com precedência (`SilenceRulesTest`), segregação `.hot` por papel de thread com 0 overhead em áudio (`aot_hot_segregation_test`) e `REPORTS/jit_cache_feasibility.md`.
+- **Gate Final (Thor `192.168.1.198:5555`):**
+  - `:app:assembleDebug :app:assembleRelease :app:testDebugUnitTest --no-daemon`: **BUILD SUCCESSFUL** (0 erros, 0 falhas, 0 warnings novos/R8); APKs salvos em `APK/debug/tessella-debug.apk` e `APK/release/tessella-release.apk`.
+  - **11/11 suítes nativas no Thor:** 100% PASS (`guest_probe_test`, `gles_compressed_test`, `native_start_gate_test`, `legacy_font_compat_test`, `read_window_test`, `native_lookup_test`, `gles_precision_test`, `signal_sleep_test`, `last_run_report_test`, `memory_scanner_test`, `aot_hot_segregation_test`).
+  - **APK Release + Screenshots (`build/lab/evolution/`):** importador `.obb`/`.zip`, **Última execução** preenchida, scanner in-game ao vivo sobre Neon Shadow (306 MB, 90→86 hits, 0 crashes) e **0 regressões** em Neon Shadow, Dead Space, MC3, MC Sandstorm HD e Eisenhorn: XENOS.
