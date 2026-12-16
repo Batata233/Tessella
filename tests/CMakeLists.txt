@@ -49,3 +49,8 @@ target_compile_features(native_start_gate_test PRIVATE cxx_std_20)
 add_executable(legacy_font_compat_test legacy_font_compat_test.cpp)
 target_link_libraries(legacy_font_compat_test PRIVATE armbat_core armbat_warnings)
 target_compile_features(legacy_font_compat_test PRIVATE cxx_std_20)
+
+# Block 1: sleeping-thread guest signal delivery, chdir/getcwd, /proc/self/maps, ES3 UBO HLE.
+add_executable(signal_sleep_test signal_sleep_test.cpp)
+target_link_libraries(signal_sleep_test PRIVATE armbat_core armbat_warnings)
+target_compile_features(signal_sleep_test PRIVATE cxx_std_20)

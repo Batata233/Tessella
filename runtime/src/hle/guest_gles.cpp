@@ -4578,6 +4578,78 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
         call.Return(function(call.Arg(0), name.c_str()));
     });
+    registry.Add("glGetActiveUniformBlockiv", [](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, unsigned int, unsigned int, int*)>(
+                "glGetActiveUniformBlockiv");
+        const unsigned int program = call.Arg(0);
+        const unsigned int index = call.Arg(1);
+        const unsigned int pname = call.Arg(2);
+        // GL_UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES writes one entry per active
+        // uniform of the block; every other name writes a single value.
+        std::size_t count = 1;
+        if (pname == 0x8a43 && function != nullptr) {
+            int active = 0;
+            function(program, index, 0x8a42 /* GL_UNIFORM_BLOCK_ACTIVE_UNIFORMS */, &active);
+            if (active < 0) {
+                return;
+            }
+            count = active > 0 ? static_cast<std::size_t>(active) : 1;
+        }
+        const std::size_t bytes = count * sizeof(int);
+        const Buffer params = GuestBuffer(call, call.Arg(3), bytes);
+        if (params.bytes == nullptr) {
+            RejectBuffer("glGetActiveUniformBlockiv", call.Arg(3), bytes);
+            return;
+        }
+        if (function == nullptr) {
+            return;
+        }
+        function(program, index, pname, static_cast<int*>(params.bytes));
+    });
+    registry.Add("glGetActiveUniformBlockName", [](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, unsigned int, int, int*, char*)>(
+                "glGetActiveUniformBlockName");
+        const int size = static_cast<int>(call.Arg(2));
+        if (size < 0) {
+            return;
+        }
+        int* length = call.Arg(3) != 0 ? reinterpret_cast<int*>(call.Mapped(call.Arg(3), sizeof(int)))
+                                       : nullptr;
+        const Buffer name = GuestBuffer(call, call.Arg(4), static_cast<std::size_t>(size));
+        if ((call.Arg(3) != 0 && length == nullptr) ||
+            !CheckBuffer("glGetActiveUniformBlockName", call.Arg(4), name,
+                         static_cast<std::size_t>(size))) {
+            return;
+        }
+        if (function == nullptr) {
+            return;
+        }
+        function(call.Arg(0), call.Arg(1), size, length, static_cast<char*>(name.bytes));
+    });
+    registry.Add("glGetActiveUniformsiv", [](HleCall& call) {
+        static const auto function =
+            Gl<void (*)(unsigned int, int, const unsigned int*, unsigned int, int*)>(
+                "glGetActiveUniformsiv");
+        const int count = static_cast<int>(call.Arg(1));
+        if (count < 0 || count > 65536) {
+            return;
+        }
+        const std::size_t bytes = static_cast<std::size_t>(count) * sizeof(int);
+        const Buffer indices = GuestBuffer(call, call.Arg(2), bytes);
+        const Buffer params = GuestBuffer(call, call.Arg(4), bytes);
+        if (!CheckBuffer("glGetActiveUniformsiv", call.Arg(2), indices, bytes) ||
+            !CheckBuffer("glGetActiveUniformsiv", call.Arg(4), params, bytes)) {
+            return;
+        }
+        if (function == nullptr ||
+            (count > 0 && (indices.bytes == nullptr || params.bytes == nullptr))) {
+            return;
+        }
+        function(call.Arg(0), count, static_cast<const unsigned int*>(indices.bytes), call.Arg(3),
+                 static_cast<int*>(params.bytes));
+    });
     registry.Add("glGetUniformLocation", [](HleCall& call) {
         static const auto function =
             Gl<int (*)(unsigned int, const char*)>("glGetUniformLocation");

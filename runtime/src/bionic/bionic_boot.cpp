@@ -419,6 +419,61 @@ std::uint32_t BionicBoot::Dlsym(std::uint32_t handle, const std::string& name) {
     return Call(api_.dlsym, {handle, address});
 }
 
+namespace {
+
+// Runs `function` on `machine`: nested when this thread is already inside a
+// guest call there, as a call of its own otherwise.
+std::uint32_t CallOn(A32Machine& machine, std::uint32_t function,
+                     std::initializer_list<std::uint32_t> args) {
+    if (function == 0) {
+        return 0;
+    }
+    machine.ClearError();
+    return machine.Executing() ? machine.CallNested(function, args)
+                               : machine.CallFunction(function, args);
+}
+
+}  // namespace
+
+std::uint32_t BionicBoot::HeapString(A32Machine& machine, const std::string& text) {
+    if (text.size() + 1 > kScratchSize) {
+        return 0;
+    }
+    const auto size = static_cast<std::uint32_t>(text.size() + 1);
+    const std::uint32_t address = CallOn(machine, api_.malloc, {size});
+    if (address == 0) {
+        return 0;
+    }
+    if (!arena_.IsMapped(address, size)) {
+        CallOn(machine, api_.free, {address});
+        return 0;
+    }
+    std::memcpy(arena_.Ptr(address), text.c_str(), size);
+    return address;
+}
+
+std::uint32_t BionicBoot::Dlopen(A32Machine& machine, const std::string& guest_path, int flags) {
+    const std::uint32_t path = HeapString(machine, guest_path);
+    if (path == 0) {
+        return 0;
+    }
+    const std::uint32_t handle =
+        CallOn(machine, api_.dlopen, {path, static_cast<std::uint32_t>(flags)});
+    CallOn(machine, api_.free, {path});
+    return handle;
+}
+
+std::uint32_t BionicBoot::Dlsym(A32Machine& machine, std::uint32_t handle,
+                                const std::string& name) {
+    const std::uint32_t symbol = HeapString(machine, name);
+    if (symbol == 0) {
+        return 0;
+    }
+    const std::uint32_t address = CallOn(machine, api_.dlsym, {handle, symbol});
+    CallOn(machine, api_.free, {symbol});
+    return address;
+}
+
 std::uint32_t BionicBoot::Malloc(std::uint32_t size) { return Call(api_.malloc, {size}); }
 
 void BionicBoot::Free(std::uint32_t address) { Call(api_.free, {address}); }
@@ -446,13 +501,7 @@ void BionicBoot::SetTargetSdk(std::uint32_t target_sdk) {
                         static_cast<unsigned>(target_sdk));
 }
 
-std::string BionicBoot::LastError() const {
-    if (api_.dlerror == 0) {
-        return {};
-    }
-    // dlerror clears itself when read, so a missing message is not an error.
-    auto* self = const_cast<BionicBoot*>(this);
-    const std::uint32_t message = self->Call(api_.dlerror, {});
+std::string BionicBoot::MessageAt(std::uint32_t message) const {
     if (message == 0 || !arena_.IsMapped(message, 1)) {
         return {};
     }
@@ -468,6 +517,22 @@ std::string BionicBoot::LastError() const {
         text.push_back(ch);
     }
     return text;
+}
+
+std::string BionicBoot::LastError() const {
+    if (api_.dlerror == 0) {
+        return {};
+    }
+    // dlerror clears itself when read, so a missing message is not an error.
+    auto* self = const_cast<BionicBoot*>(this);
+    return MessageAt(self->Call(api_.dlerror, {}));
+}
+
+std::string BionicBoot::LastError(A32Machine& machine) const {
+    if (api_.dlerror == 0) {
+        return {};
+    }
+    return MessageAt(CallOn(machine, api_.dlerror, {}));
 }
 
 std::string BionicBoot::Describe() const {

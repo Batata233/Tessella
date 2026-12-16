@@ -41,6 +41,7 @@ class GuestServices(
     private val loader: ClassLoader,
     private val packageName: String,
     private val application: () -> Application?,
+    private val resolveImplicit: (Intent) -> ComponentName? = { null },
 ) {
     private class Instance(val name: String, val service: Service, val binder: IBinder?) {
         /** Started once and not stopped yet: a bind alone does not keep it alive. */
@@ -60,20 +61,45 @@ class GuestServices(
     private var nextStartId = 1
 
     /**
-     * Whether the intent names a service of this guest.
+     * Resolves an explicit or pre-Lollipop implicit [Intent] to an explicit
+     * [Intent] targeting a service of this guest, or null when none matches.
      *
-     * Only an explicit component can be answered: an implicit intent names no
-     * class to instantiate, and the platform would have resolved it through the
-     * package manager, which does not list an archive.
+     * Pre-Lollipop APKs routinely pass implicit intents (action only, without
+     * a ComponentName) to startService / bindService. Converting a manifest
+     * match into an explicit ComponentName keeps those services working in
+     * process instead of refusing them or throwing IllegalArgumentException.
      */
-    fun handles(intent: Intent): Boolean = intent.component?.packageName == packageName
+    fun resolveIntent(intent: Intent): Intent? {
+        val explicit = intent.component
+        if (explicit != null) {
+            return if (explicit.packageName == packageName && explicit.className.isNotEmpty()) {
+                intent
+            } else {
+                null
+            }
+        }
+        val targetPackage = intent.`package`
+        if (targetPackage != null && targetPackage != packageName) {
+            return null
+        }
+        val resolved = runCatching { resolveImplicit(intent) }.getOrNull() ?: return null
+        if (resolved.packageName != packageName || resolved.className.isEmpty()) {
+            return null
+        }
+        return Intent(intent).setComponent(resolved)
+    }
+
+    /** Whether the intent targets a service of this guest (explicit or manifest-resolved). */
+    fun handles(intent: Intent): Boolean = resolveIntent(intent) != null
 
     /** Answers a bind, or false when the guest has no such service. */
     fun bind(intent: Intent, connection: ServiceConnection, flags: Int): Boolean {
-        val name = intent.component?.className ?: return false
+        val resolved = resolveIntent(intent) ?: return false
+        val name = resolved.component?.className ?: return false
         if (!isService(name)) {
             return false
         }
+        val bindIntent = Intent(resolved)
         // Registered now, not when the post runs: the caller may unbind before
         // the main thread gets to it (an activity stopped on the launch thread
         // right after it bound), and a device accepts that unbind.
@@ -87,7 +113,7 @@ class GuestServices(
             if (synchronized(lock) { bindings[connection] != name }) {
                 return@post
             }
-            val instance = obtain(name) ?: return@post
+            val instance = obtain(name, bindIntent) ?: return@post
             val added = synchronized(lock) { instance.connections.add(connection) }
             if (!added) {
                 return@post
@@ -104,16 +130,18 @@ class GuestServices(
 
     /** Answers a start, or null when the guest has no such service. */
     fun start(intent: Intent): ComponentName? {
-        val name = intent.component?.className ?: return null
+        val resolved = resolveIntent(intent) ?: return null
+        val name = resolved.component?.className ?: return null
         if (!isService(name)) {
             return null
         }
+        val startIntent = Intent(resolved)
         val startId = synchronized(lock) { nextStartId++ }
         main.post {
-            val instance = obtain(name) ?: return@post
+            val instance = obtain(name, null) ?: return@post
             instance.started = true
             instance.lastStartId = startId
-            runCatching { instance.service.onStartCommand(Intent(intent), 0, startId) }
+            runCatching { instance.service.onStartCommand(startIntent, 0, startId) }
                 .onFailure {
                     ArmbatLog.e(TAG, "guest service $name did not start", it)
                     end(instance)
@@ -123,7 +151,8 @@ class GuestServices(
     }
 
     fun stop(intent: Intent): Boolean {
-        val name = intent.component?.className ?: return false
+        val resolved = resolveIntent(intent) ?: return false
+        val name = resolved.component?.className ?: return false
         val instance = synchronized(lock) { instances[name] } ?: return false
         main.post { end(instance) }
         return true
@@ -237,7 +266,7 @@ class GuestServices(
      * to receive the binder in the same main-loop turn the connection is
      * published in.
      */
-    private fun obtain(name: String): Instance? {
+    private fun obtain(name: String, bindIntent: Intent?): Instance? {
         synchronized(lock) { instances[name] }?.let { return it }
         if (!isService(name)) {
             return null
@@ -255,7 +284,7 @@ class GuestServices(
         val binder = runCatching {
             attach(service, name)
             service.onCreate()
-            service.onBind(Intent().setClassName(packageName, name))
+            service.onBind(bindIntent ?: Intent().setClassName(packageName, name))
         }.getOrElse {
             ArmbatLog.e(TAG, "guest service $name failed", it)
             remember(name, false)
@@ -333,7 +362,102 @@ class GuestServices(
         synchronized(lock) { usable[name] = result }
     }
 
-    private companion object {
-        const val TAG = "Armbat"
+    /**
+     * Pure manifest component description used to resolve pre-Lollipop implicit
+     * service and broadcast intents without touching Android framework singletons.
+     */
+    data class ComponentCandidate(
+        val packageName: String,
+        val className: String,
+        val actions: Set<String> = emptySet(),
+        val categories: Set<String> = emptySet(),
+        val priority: Int = 0,
+        val enabled: Boolean = true,
+    )
+
+    /** Result of resolving an explicit or implicit guest service intent. */
+    data class ResolvedTarget(
+        val packageName: String,
+        val className: String,
+        val wasImplicit: Boolean,
+    )
+
+    companion object {
+        private const val TAG = "Armbat"
+
+        /**
+         * Safely resolves a service request for [guestPackage], converting
+         * matching pre-Lollipop implicit intents into an explicit target
+         * (`packageName`, `className`) instead of failing with
+         * `IllegalArgumentException`.
+         */
+        fun resolveServiceTarget(
+            guestPackage: String,
+            explicitPackage: String?,
+            explicitClass: String?,
+            intentPackage: String?,
+            action: String?,
+            categories: Set<String> = emptySet(),
+            declaredServices: List<ComponentCandidate>,
+        ): ResolvedTarget? {
+            if (!explicitPackage.isNullOrBlank() && !explicitClass.isNullOrBlank()) {
+                return if (explicitPackage == guestPackage) {
+                    ResolvedTarget(explicitPackage, explicitClass, wasImplicit = false)
+                } else {
+                    null
+                }
+            }
+            if (!intentPackage.isNullOrBlank() && intentPackage != guestPackage) {
+                return null
+            }
+            if (action.isNullOrBlank()) {
+                return null
+            }
+            val matched = declaredServices
+                .asSequence()
+                .filter { it.enabled && it.packageName == guestPackage && it.className.isNotBlank() }
+                .filter { action in it.actions }
+                .filter { candidate -> categories.isEmpty() || categories.all { it in candidate.categories } }
+                .sortedByDescending { it.priority }
+                .firstOrNull() ?: return null
+            return ResolvedTarget(matched.packageName, matched.className, wasImplicit = true)
+        }
+
+        /**
+         * Resolves manifest-declared [BroadcastReceiver] targets for [guestPackage]
+         * in priority order, deduplicated by class name.
+         */
+        fun resolveBroadcastReceivers(
+            guestPackage: String,
+            explicitPackage: String?,
+            explicitClass: String?,
+            intentPackage: String?,
+            action: String?,
+            categories: Set<String> = emptySet(),
+            declaredReceivers: List<ComponentCandidate>,
+        ): List<String> {
+            if (!explicitPackage.isNullOrBlank() && !explicitClass.isNullOrBlank()) {
+                if (explicitPackage != guestPackage) return emptyList()
+                val explicitMatch = declaredReceivers.firstOrNull {
+                    it.enabled && it.packageName == guestPackage && it.className == explicitClass
+                }
+                return listOfNotNull(explicitMatch?.className ?: explicitClass)
+            }
+            if (!intentPackage.isNullOrBlank() && intentPackage != guestPackage) {
+                return emptyList()
+            }
+            if (action.isNullOrBlank()) {
+                return emptyList()
+            }
+            return declaredReceivers
+                .asSequence()
+                .filter { it.enabled && it.packageName == guestPackage && it.className.isNotBlank() }
+                .filter { action in it.actions }
+                .filter { candidate -> categories.isEmpty() || categories.all { it in candidate.categories } }
+                .sortedByDescending { it.priority }
+                .map { it.className }
+                .distinct()
+                .toList()
+        }
     }
 }

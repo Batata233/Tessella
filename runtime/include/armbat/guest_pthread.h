@@ -63,6 +63,24 @@ private:
 // the call trail; this shows the program counter and the host call it is in.
 std::vector<std::string> GuestThreadLocations();
 
+struct GuestThreadState {
+    std::int32_t tid = 0;
+    A32Machine* machine = nullptr;
+    std::uint32_t pc = 0;
+    std::uint32_t sp = 0;
+    std::uint32_t lr = 0;
+    std::uint32_t cpsr = 0;
+    std::uint32_t thread_pointer = 0;
+    const char* hle = nullptr;
+    std::uint64_t hle_millis = 0;
+    bool busy = false;
+    bool blocked = false;
+    std::uint32_t syscall = 0;
+};
+
+// Snapshot of every currently live guest thread (thread-safe).
+std::vector<GuestThreadState> LiveGuestThreads();
+
 // Diagnostics: return addresses on the stack of the live guest thread with this
 // host tid, as " lib+0x... lib+0x...". Empty when the thread is not in the
 // table. The lookup and the walk happen with the table locked, so a thread that

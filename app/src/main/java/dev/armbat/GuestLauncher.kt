@@ -357,7 +357,34 @@ class GuestLauncher(private val host: Activity) {
                 this,
                 guestLoader,
                 guestPackage,
-            ) { guestApplication }.also { guestServicesHosted = it }
+                application = { guestApplication },
+                resolveImplicit = { intent -> resolveImplicitGuestService(intent) },
+            ).also { guestServicesHosted = it }
+
+        /**
+         * Resolves an implicit Service intent (common in pre-Lollipop APKs)
+         * against the guest manifest without hitting Android's API 21+
+         * IllegalArgumentException ("Service Intent must be explicit").
+         */
+        private fun resolveImplicitGuestService(intent: Intent): ComponentName? {
+            if (intent.component != null) return null
+            val targetPackage = intent.`package`
+            if (targetPackage != null && targetPackage != guestPackage) return null
+            if (intent.action.isNullOrBlank() && intent.data == null) return null
+            val probe = Intent(intent).setPackage(guestPackage)
+            val resolved = runCatching {
+                guestPackageManager.queryIntentServices(probe, 0)
+            }.getOrNull().orEmpty()
+            val match = resolved.firstOrNull {
+                val info = it.serviceInfo
+                info != null && info.packageName == guestPackage && !info.name.isNullOrBlank()
+            }?.serviceInfo ?: return null
+            ArmbatLog.i(
+                TAG,
+                "implicit service resolved: action=${intent.action} -> $guestPackage/${match.name}",
+            )
+            return ComponentName(guestPackage, match.name)
+        }
 
         /** Ends the services the guest left running, before its world goes. */
         fun destroyGuestServices() {
@@ -1039,13 +1066,63 @@ class GuestLauncher(private val host: Activity) {
             return copy
         }
 
-        override fun sendBroadcast(intent: Intent) = super.sendBroadcast(addressed(intent))
+        private val mainLooperHandler by lazy { android.os.Handler(Looper.getMainLooper()) }
 
-        override fun sendBroadcast(intent: Intent, receiverPermission: String?) =
+        /**
+         * Delivers broadcasts to static manifest-declared `<receiver>` classes
+         * of the guest archive: the platform never installs the archive, so
+         * `super.sendBroadcast` only reaches dynamically registered receivers.
+         */
+        private fun dispatchStaticReceivers(intent: Intent) {
+            val explicit = intent.component
+            if (explicit != null && explicit.packageName != guestPackage) return
+            val targetPackage = intent.`package`
+            if (targetPackage != null && targetPackage != guestPackage) return
+            val probe = if (explicit != null) {
+                Intent(intent)
+            } else {
+                if (intent.action.isNullOrBlank() && intent.data == null) return
+                Intent(intent).setPackage(guestPackage)
+            }
+            val matches = runCatching {
+                guestPackageManager.queryBroadcastReceivers(probe, 0)
+            }.getOrNull().orEmpty()
+                .mapNotNull { it.activityInfo }
+                .filter { it.packageName == guestPackage && !it.name.isNullOrBlank() }
+                .map { it.name }
+                .distinct()
+            if (matches.isEmpty()) return
+            val copy = Intent(intent)
+            mainLooperHandler.post {
+                for (className in matches) {
+                    runCatching {
+                        val type = Class.forName(className, true, guestLoader)
+                        if (!BroadcastReceiver::class.java.isAssignableFrom(type)) return@runCatching
+                        val ctor = type.getDeclaredConstructor()
+                        ctor.isAccessible = true
+                        val receiver = ctor.newInstance() as BroadcastReceiver
+                        receiver.onReceive(this@GuestContext, Intent(copy))
+                    }.onFailure {
+                        ArmbatLog.w(TAG, "static receiver $className failed: $it")
+                    }
+                }
+            }
+        }
+
+        override fun sendBroadcast(intent: Intent) {
+            super.sendBroadcast(addressed(intent))
+            dispatchStaticReceivers(intent)
+        }
+
+        override fun sendBroadcast(intent: Intent, receiverPermission: String?) {
             super.sendBroadcast(addressed(intent), receiverPermission)
+            dispatchStaticReceivers(intent)
+        }
 
-        override fun sendOrderedBroadcast(intent: Intent, receiverPermission: String?) =
+        override fun sendOrderedBroadcast(intent: Intent, receiverPermission: String?) {
             super.sendOrderedBroadcast(addressed(intent), receiverPermission)
+            dispatchStaticReceivers(intent)
+        }
 
         override fun getTheme(): Resources.Theme {
             var current = guestTheme
