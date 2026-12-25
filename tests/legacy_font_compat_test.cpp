@@ -1,4 +1,4 @@
-// Contract tests for legacy FreeType font compatibility in armbat::font_compat.
+// Contract tests for legacy FreeType font compatibility in tessella::font_compat.
 // Exercises real SFNT binary header/table parsing on synthetic font fixtures and
 // on-device /system/fonts/, verifying VF detection, static TTF fallback
 // selection, and read-only ENOENT font fallback rules.
@@ -13,7 +13,7 @@
 #include <unistd.h>
 #include <vector>
 
-#include "armbat/legacy_font_compat.h"
+#include "tessella/legacy_font_compat.h"
 
 namespace {
 
@@ -130,43 +130,43 @@ void TestSyntheticSfntClassification(const std::string& dir) {
                                       {Tag('h', 'e', 'a', 'd'), MakeHeadTable(2048)},
                                       {Tag('l', 'o', 'c', 'a'), {0, 0}}})),
           "writes synthetic static TTF");
-    const auto static_info = armbat::font_compat::InspectSfntFile(static_ttf);
+    const auto static_info = tessella::font_compat::InspectSfntFile(static_ttf);
     Check(static_info.valid && static_info.is_truetype && !static_info.is_variable &&
               !static_info.is_cff_or_ttc && static_info.units_per_em == 2048,
           "static TTF reports valid TrueType with unitsPerEm=2048 (STAT alone not VF)");
-    Check(armbat::font_compat::IsStaticTrueTypeFont(static_ttf), "IsStaticTrueTypeFont accepts static TTF");
+    Check(tessella::font_compat::IsStaticTrueTypeFont(static_ttf), "IsStaticTrueTypeFont accepts static TTF");
 
     Check(WriteFileBytes(
               vf_ttf,
               BuildSfnt(0x00010000U, {{Tag('f', 'v', 'a', 'r'), {0, 1, 0, 0}},
                                       {Tag('h', 'e', 'a', 'd'), MakeHeadTable(2048)}})),
           "writes synthetic Variable Font TTF (fvar)");
-    const auto vf_info = armbat::font_compat::InspectSfntFile(vf_ttf);
+    const auto vf_info = tessella::font_compat::InspectSfntFile(vf_ttf);
     Check(vf_info.valid && vf_info.is_variable, "InspectSfntFile flags fvar as variable");
-    Check(!armbat::font_compat::IsStaticTrueTypeFont(vf_ttf), "IsStaticTrueTypeFont rejects fvar VF");
+    Check(!tessella::font_compat::IsStaticTrueTypeFont(vf_ttf), "IsStaticTrueTypeFont rejects fvar VF");
 
     Check(WriteFileBytes(
               gvar_ttf,
               BuildSfnt(0x00010000U, {{Tag('g', 'v', 'a', 'r'), {0, 1, 0, 0}},
                                       {Tag('h', 'e', 'a', 'd'), MakeHeadTable(1000)}})),
           "writes synthetic Variable Font TTF (gvar)");
-    Check(!armbat::font_compat::IsStaticTrueTypeFont(gvar_ttf), "IsStaticTrueTypeFont rejects gvar VF");
+    Check(!tessella::font_compat::IsStaticTrueTypeFont(gvar_ttf), "IsStaticTrueTypeFont rejects gvar VF");
 
     Check(WriteFileBytes(otf_cff, BuildSfnt(Tag('O', 'T', 'T', 'O'), {{Tag('C', 'F', 'F', ' '), {0}}})),
           "writes synthetic CFF OTF");
-    Check(!armbat::font_compat::IsStaticTrueTypeFont(otf_cff), "IsStaticTrueTypeFont rejects OTTO CFF");
+    Check(!tessella::font_compat::IsStaticTrueTypeFont(otf_cff), "IsStaticTrueTypeFont rejects OTTO CFF");
 
     Check(WriteFileBytes(ttc_file, {0x74, 0x74, 0x63, 0x66, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02}),
           "writes synthetic TTC collection");
-    Check(!armbat::font_compat::IsStaticTrueTypeFont(ttc_file), "IsStaticTrueTypeFont rejects ttcf");
+    Check(!tessella::font_compat::IsStaticTrueTypeFont(ttc_file), "IsStaticTrueTypeFont rejects ttcf");
 
     Check(WriteFileBytes(
               zero_upem,
               BuildSfnt(0x00010000U, {{Tag('h', 'e', 'a', 'd'), MakeHeadTable(0)}})),
           "writes corrupt TTF with unitsPerEm=0");
-    Check(!armbat::font_compat::IsStaticTrueTypeFont(zero_upem), "IsStaticTrueTypeFont rejects unitsPerEm=0");
+    Check(!tessella::font_compat::IsStaticTrueTypeFont(zero_upem), "IsStaticTrueTypeFont rejects unitsPerEm=0");
 
-    Check(!armbat::font_compat::IsStaticTrueTypeFont(dir + "/missing.ttf"),
+    Check(!tessella::font_compat::IsStaticTrueTypeFont(dir + "/missing.ttf"),
           "IsStaticTrueTypeFont rejects missing path");
 }
 
@@ -184,7 +184,7 @@ void TestSystemRedirectionAndBoundary(const std::string& dir) {
     WriteFileBytes(custom_static,
                    BuildSfnt(0x00010000U, {{Tag('h', 'e', 'a', 'd'), MakeHeadTable(1024)}}));
 
-    const std::string custom_redirect = armbat::font_compat::MaybeRedirectSystemFontPath(
+    const std::string custom_redirect = tessella::font_compat::MaybeRedirectSystemFontPath(
         "/system/fonts/NonExistent-Var.ttf", custom_candidates);
     Check(custom_redirect == custom_static,
           "MaybeRedirectSystemFontPath skips custom VF candidate and returns static TTF");
@@ -192,37 +192,37 @@ void TestSystemRedirectionAndBoundary(const std::string& dir) {
     // Non-system paths must NEVER be touched by MaybeRedirectSystemFontPath.
     const std::string game_ttf = "/sdcard/gameloft/games/GloftBPHP/data/2d/fonts/ATROX.ttf";
     const std::string bin_path = "/sdcard/gameloft/games/GloftBPHP/data/config.bin";
-    Check(armbat::font_compat::MaybeRedirectSystemFontPath(game_ttf, custom_candidates) == game_ttf,
+    Check(tessella::font_compat::MaybeRedirectSystemFontPath(game_ttf, custom_candidates) == game_ttf,
           "MaybeRedirectSystemFontPath leaves non-system .ttf untouched");
-    Check(armbat::font_compat::MaybeRedirectSystemFontPath(bin_path, custom_candidates) == bin_path,
+    Check(tessella::font_compat::MaybeRedirectSystemFontPath(bin_path, custom_candidates) == bin_path,
           "MaybeRedirectSystemFontPath leaves non-font path untouched");
 
     // Device /system/fonts/ check on real Android hardware.
     const std::string times_redirect =
-        armbat::font_compat::MaybeRedirectSystemFontPath("/usr/share/fonts/truetype/times.ttf");
+        tessella::font_compat::MaybeRedirectSystemFontPath("/usr/share/fonts/truetype/times.ttf");
     Check(times_redirect != "/usr/share/fonts/truetype/times.ttf" &&
-              armbat::font_compat::IsStaticTrueTypeFont(times_redirect),
+              tessella::font_compat::IsStaticTrueTypeFont(times_redirect),
           "missing /usr/share/fonts/... redirects to real static TTF with unitsPerEm > 0");
 
     if (::access("/system/fonts/Roboto-Regular.ttf", R_OK) == 0) {
         const auto roboto_info =
-            armbat::font_compat::InspectSfntFile("/system/fonts/Roboto-Regular.ttf");
+            tessella::font_compat::InspectSfntFile("/system/fonts/Roboto-Regular.ttf");
         const std::string roboto_redirect =
-            armbat::font_compat::MaybeRedirectSystemFontPath("/system/fonts/Roboto-Regular.ttf");
+            tessella::font_compat::MaybeRedirectSystemFontPath("/system/fonts/Roboto-Regular.ttf");
         if (roboto_info.is_variable) {
             Check(roboto_redirect != "/system/fonts/Roboto-Regular.ttf" &&
-                      armbat::font_compat::IsStaticTrueTypeFont(roboto_redirect),
+                      tessella::font_compat::IsStaticTrueTypeFont(roboto_redirect),
                   "device variable /system/fonts/Roboto-Regular.ttf redirects to real static TTF");
         } else {
-            Check(armbat::font_compat::IsStaticTrueTypeFont(roboto_redirect),
+            Check(tessella::font_compat::IsStaticTrueTypeFont(roboto_redirect),
                   "device static /system/fonts/Roboto-Regular.ttf remains valid static TTF");
         }
     }
 
     if (::access("/system/fonts/DroidSans.ttf", R_OK) == 0) {
         const std::string droid_redirect =
-            armbat::font_compat::MaybeRedirectSystemFontPath("/system/fonts/DroidSans.ttf");
-        const auto redirected_info = armbat::font_compat::InspectSfntFile(droid_redirect);
+            tessella::font_compat::MaybeRedirectSystemFontPath("/system/fonts/DroidSans.ttf");
+        const auto redirected_info = tessella::font_compat::InspectSfntFile(droid_redirect);
         Check(redirected_info.valid && redirected_info.is_truetype &&
                   !redirected_info.is_variable && redirected_info.units_per_em > 0,
               "device /system/fonts/DroidSans.ttf resolves to static TTF with unitsPerEm > 0");
@@ -235,20 +235,20 @@ void TestMissingReadOnlyFallback() {
     const std::string missing_game_font =
         "/sdcard/gameloft/games/GloftBPHP//data/2d/fonts/CODE2000.ttf";
     const std::string ro_fallback =
-        armbat::font_compat::ResolveMissingReadOnlyFontFallback(missing_game_font, O_RDONLY);
-    Check(!ro_fallback.empty() && armbat::font_compat::IsStaticTrueTypeFont(ro_fallback),
+        tessella::font_compat::ResolveMissingReadOnlyFontFallback(missing_game_font, O_RDONLY);
+    Check(!ro_fallback.empty() && tessella::font_compat::IsStaticTrueTypeFont(ro_fallback),
           "O_RDONLY missing font path falls back to real static TTF (unitsPerEm > 0)");
 
-    Check(armbat::font_compat::ResolveMissingReadOnlyFontFallback(missing_game_font, O_WRONLY)
+    Check(tessella::font_compat::ResolveMissingReadOnlyFontFallback(missing_game_font, O_WRONLY)
               .empty(),
           "O_WRONLY does not trigger font fallback");
-    Check(armbat::font_compat::ResolveMissingReadOnlyFontFallback(missing_game_font, O_RDWR).empty(),
+    Check(tessella::font_compat::ResolveMissingReadOnlyFontFallback(missing_game_font, O_RDWR).empty(),
           "O_RDWR does not trigger font fallback");
-    Check(armbat::font_compat::ResolveMissingReadOnlyFontFallback(missing_game_font,
+    Check(tessella::font_compat::ResolveMissingReadOnlyFontFallback(missing_game_font,
                                                                   O_RDONLY | O_CREAT)
               .empty(),
           "O_RDONLY | O_CREAT does not trigger font fallback");
-    Check(armbat::font_compat::ResolveMissingReadOnlyFontFallback("/sdcard/game/save.dat", O_RDONLY)
+    Check(tessella::font_compat::ResolveMissingReadOnlyFontFallback("/sdcard/game/save.dat", O_RDONLY)
               .empty(),
           "non-font extension does not trigger font fallback");
 }

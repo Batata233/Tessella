@@ -103,7 +103,7 @@ def main():
             "",
             "#include <cstdint>",
             "",
-            "namespace armbat::generated {",
+            "namespace tessella::generated {",
             "",
             "inline constexpr std::uint32_t kGuestLoadAddress = {:#x}u;".format(GUEST_BASE),
             "inline constexpr std::uint32_t kGuestBlobSize = {}u;".format(len(data)),
@@ -124,7 +124,7 @@ def main():
             lines.append("inline constexpr std::uint32_t {} = {:#x}u;".format(name, address))
         lines.append("}  // namespace sym")
         lines.append("")
-        lines.append("}  // namespace armbat::generated")
+        lines.append("}  // namespace tessella::generated")
         lines.append("")
 
         out.write_text("\n".join(lines), encoding="utf-8")

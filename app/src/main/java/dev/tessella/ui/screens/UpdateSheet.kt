@@ -35,8 +35,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.armbat.R
-import dev.armbat.Updates
+import dev.tessella.runtime.R
+import dev.tessella.runtime.Updates
 import dev.tessella.ui.components.tessellaFocusRing
 import dev.tessella.ui.glass.GlassPanel
 import dev.tessella.ui.glass.tessellaClickable

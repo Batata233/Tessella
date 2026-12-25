@@ -1,6 +1,6 @@
 // Tessella — overlay de arquivos e patches binários. Ver tessella_mods.h.
 
-#include "armbat/tessella_mods.h"
+#include "tessella/tessella_mods.h"
 
 #include <algorithm>
 #include <atomic>
@@ -11,10 +11,10 @@
 #include <shared_mutex>
 #include <unordered_map>
 
-#include "armbat/guest_modules.h"
-#include "armbat/log.h"
+#include "tessella/guest_modules.h"
+#include "tessella/log.h"
 
-namespace armbat::tessella::mods {
+namespace tessella::engine::mods {
 namespace {
 
 constexpr const char* kTag = "Tessella";
@@ -82,7 +82,7 @@ void SetFileOverlay(std::vector<std::pair<std::string, std::string>> mapping) {
     for (auto& [original, replacement] : mapping) {
         state.overlay[std::move(original)] = std::move(replacement);
     }
-    ARMBAT_LOG_INFO(kTag, "mods: overlay de arquivos com %zu entradas", state.overlay.size());
+    TESSELLA_LOG_INFO(kTag, "mods: overlay de arquivos com %zu entradas", state.overlay.size());
 }
 
 std::string Redirect(const std::string& host_path) {
@@ -98,7 +98,7 @@ std::string Redirect(const std::string& host_path) {
     // Contador só informativo; o primeiro desvio de cada sessão vai para o log,
     // para dar para conferir a camada sem inundar o logcat.
     if (state.redirects++ == 0) {
-        ARMBAT_LOG_INFO(kTag, "mods: arquivo sobreposto %s -> %s", host_path.c_str(),
+        TESSELLA_LOG_INFO(kTag, "mods: arquivo sobreposto %s -> %s", host_path.c_str(),
                         found->second.c_str());
     }
     return found->second;
@@ -109,7 +109,7 @@ void SetPatches(std::vector<Patch> patches) {
     const std::lock_guard lock(state.patch_mutex);
     state.patches = std::move(patches);
     state.results.clear();
-    ARMBAT_LOG_INFO(kTag, "mods: %zu patches binários configurados", state.patches.size());
+    TESSELLA_LOG_INFO(kTag, "mods: %zu patches binários configurados", state.patches.size());
 }
 
 bool ReadSegments(const std::string& path, std::vector<Segment>* segments) {
@@ -267,11 +267,11 @@ void ApplyPatches(const std::string& host_path, const GuestMemoryAccess& memory)
         if (result.status == "aplicado") {
             ++applied;
         }
-        ARMBAT_LOG_INFO(kTag, "mods: patch %s em %s @0x%08x (%zu bytes): %s", result.mod.c_str(),
+        TESSELLA_LOG_INFO(kTag, "mods: patch %s em %s @0x%08x (%zu bytes): %s", result.mod.c_str(),
                         result.library.c_str(), result.guest_address, result.length,
                         result.status.c_str());
     }
-    ARMBAT_LOG_INFO(kTag, "mods: %s — %zu de %zu patches aplicados", file.c_str(), applied,
+    TESSELLA_LOG_INFO(kTag, "mods: %s — %zu de %zu patches aplicados", file.c_str(), applied,
                     results.size());
     const std::lock_guard lock(state.patch_mutex);
     state.results.insert(state.results.end(), results.begin(), results.end());
@@ -301,4 +301,4 @@ std::string ReportJson() {
     return out;
 }
 
-}  // namespace armbat::tessella::mods
+}  // namespace tessella::engine::mods

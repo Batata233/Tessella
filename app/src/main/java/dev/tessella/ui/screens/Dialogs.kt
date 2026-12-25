@@ -44,9 +44,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import dev.armbat.ApkInfo
-import dev.armbat.GuestData
-import dev.armbat.R
+import dev.tessella.runtime.ApkInfo
+import dev.tessella.runtime.GuestData
+import dev.tessella.runtime.R
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.ui.glass.GlassPanel
 import dev.tessella.ui.glass.LocalBackdrop

@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.res.Resources
 import android.content.res.loader.ResourcesLoader
 import android.content.res.loader.ResourcesProvider
-import dev.armbat.ArmbatLog
-import dev.armbat.GuestStorage
+import dev.tessella.runtime.TessellaLog
+import dev.tessella.runtime.GuestStorage
 import java.io.File
 
 /**
@@ -91,7 +91,7 @@ object ModManager {
                     file.copyTo(copy, overwrite = true)
                     copy.setReadOnly()
                     out += copy
-                }.onFailure { ArmbatLog.w(TAG, "mods: plugin ${file.name} de ${entry.info.id} não copiado: $it") }
+                }.onFailure { TessellaLog.w(TAG, "mods: plugin ${file.name} de ${entry.info.id} não copiado: $it") }
             }
         }
         return out
@@ -150,10 +150,10 @@ object ModManager {
                 loader.addProvider(ResourcesProvider.loadFromDirectory(entry.folder.absolutePath, null))
                 resources.addLoaders(loader)
                 attached++
-            }.onFailure { ArmbatLog.w(TAG, "mods: assets de ${entry.info.id} não anexados: $it") }
+            }.onFailure { TessellaLog.w(TAG, "mods: assets de ${entry.info.id} não anexados: $it") }
         }
         if (attached > 0) {
-            ArmbatLog.i(TAG, "mods: $attached overlay(s) de assets anexado(s)")
+            TessellaLog.i(TAG, "mods: $attached overlay(s) de assets anexado(s)")
             verifyOverlay(context, resources, packageName)
         }
         return attached
@@ -182,7 +182,7 @@ object ModManager {
         val expected = sample.inputStream().use { readUpTo(it, 256) }
         val seen = runCatching { resources.assets.open(relative).use { readUpTo(it, 256) } }
         val ok = seen.getOrNull()?.contentEquals(expected) == true
-        ArmbatLog.i(
+        TessellaLog.i(
             TAG,
             "mods: verificação do overlay ${last.info.id}:$relative -> " +
                 if (ok) "OK (AssetManager do jogo devolve o arquivo do mod)" else "FALHOU (${seen.exceptionOrNull() ?: "conteúdo do APK"})",

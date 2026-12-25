@@ -1,8 +1,8 @@
-#include "armbat/guest_container.h"
-#include "armbat/tessella_aot.h"
-#include "armbat/tessella_mods.h"
-#include "armbat/tessella_cheats.h"
-#include "armbat/tessella_hooks.h"
+#include "tessella/guest_container.h"
+#include "tessella/tessella_aot.h"
+#include "tessella/tessella_mods.h"
+#include "tessella/tessella_cheats.h"
+#include "tessella/tessella_hooks.h"
 
 #include <elf.h>
 #include <fcntl.h>
@@ -30,8 +30,8 @@
 
 #include <android/log.h>
 
-#include "armbat/log.h"
-#include "armbat/kernel_helpers.h"
+#include "tessella/log.h"
+#include "tessella/kernel_helpers.h"
 #include <dynarmic/interface/exclusive_monitor.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -44,29 +44,29 @@
 #include <utility>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/bionic_boot.h"
-#include "armbat/dynamic_loader.h"
-#include "armbat/elf32_loader.h"
-#include "armbat/guest_apk.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_cpu.h"
-#include "armbat/native_lookup.h"
-#include "armbat/guest_heap.h"
-#include "armbat/guest_sysroot.h"
-#include "armbat/handles.h"
-#include "armbat/guest_kernel.h"
-#include "armbat/guest_libc.h"
-#include "armbat/guest_modules.h"
-#include "armbat/guest_pthread.h"
-#include "armbat/guest_signal.h"
-#include "armbat/guest_stdio.h"
-#include "armbat/crash_handler.h"
-#include "armbat/hle.h"
+#include "tessella/a32_machine.h"
+#include "tessella/bionic_boot.h"
+#include "tessella/dynamic_loader.h"
+#include "tessella/elf32_loader.h"
+#include "tessella/guest_apk.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_cpu.h"
+#include "tessella/native_lookup.h"
+#include "tessella/guest_heap.h"
+#include "tessella/guest_sysroot.h"
+#include "tessella/handles.h"
+#include "tessella/guest_kernel.h"
+#include "tessella/guest_libc.h"
+#include "tessella/guest_modules.h"
+#include "tessella/guest_pthread.h"
+#include "tessella/guest_signal.h"
+#include "tessella/guest_stdio.h"
+#include "tessella/crash_handler.h"
+#include "tessella/hle.h"
 #include "guest_unwind.h"
 #include "guest_attach.h"
-#include "armbat/jni_bridge.h"
-#include "armbat/trace.h"
+#include "tessella/jni_bridge.h"
+#include "tessella/trace.h"
 
 
 namespace {
@@ -74,9 +74,9 @@ namespace {
 // guest. Os patches binários dos mods entram agora (antes do JNI_OnLoad e antes
 // de qualquer bloco dela ser traduzido) e o plano de tradução antecipada recebe
 // as entradas dela.
-void TessellaLibraryLoaded(armbat::GuestArena& arena, armbat::A32Machine* machine,
-                           armbat::HleRegistry* hle, const std::string& host_path) {
-    armbat::tessella::mods::GuestMemoryAccess access;
+void TessellaLibraryLoaded(tessella::GuestArena& arena, tessella::A32Machine* machine,
+                           tessella::HleRegistry* hle, const std::string& host_path) {
+    tessella::engine::mods::GuestMemoryAccess access;
     access.read = [&arena](std::uint32_t address, void* out, std::size_t length) {
         if (!arena.IsMapped(address, length)) {
             return false;
@@ -92,15 +92,15 @@ void TessellaLibraryLoaded(armbat::GuestArena& arena, armbat::A32Machine* machin
             machine->InvalidateCacheRange(address, length);
         }
     };
-    armbat::tessella::mods::ApplyPatches(host_path, access);
-    armbat::tessella::hooks::InstallForLibrary(host_path, access, [hle](std::uint32_t size) {
+    tessella::engine::mods::ApplyPatches(host_path, access);
+    tessella::engine::hooks::InstallForLibrary(host_path, access, [hle](std::uint32_t size) {
         return hle != nullptr ? hle->AllocateData(size) : 0u;
     });
-    armbat::tessella::OnLibraryLoaded(host_path);
+    tessella::engine::OnLibraryLoaded(host_path);
 }
 }  // namespace
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // The archive's own network switch. Set from Java before the container boots;
@@ -161,7 +161,7 @@ constexpr auto kWorkerSlotWait = std::chrono::seconds(1);
 // slot and joins the pool whenever it reports.
 constexpr auto kLenderReadyWait = std::chrono::seconds(10);
 
-// Mirror of `struct armbat_context` in runtime/guest/attach.c: the two sides
+// Mirror of `struct tessella_context` in runtime/guest/attach.c: the two sides
 // talk through one page, so the layout is a contract, not an implementation
 // detail.
 struct WorkerContext {
@@ -327,9 +327,9 @@ struct GuestContainer::Impl {
 
         // Tessella: o tratador dos hooks de plugin entra antes de qualquer thread
         // do guest existir (as threads copiam os tratadores da máquina principal).
-        tessella::hooks::SetArena(&arena);
-        tessella::cheats::SetArena(&arena);
-        machine->AddSvcHandler(&tessella::hooks::HandleSvc);
+        tessella::engine::hooks::SetArena(&arena);
+        tessella::engine::cheats::SetArena(&arena);
+        machine->AddSvcHandler(&tessella::engine::hooks::HandleSvc);
         hle = std::make_unique<HleRegistry>(*machine, arena, kStubAddr);
         RegisterStandardFunctions(*hle);
         heap->RegisterFunctions(*hle);
@@ -386,7 +386,7 @@ struct GuestContainer::Impl {
         // is mapped, and the only implementation available is this one.
         std::string unwind_error;
         if (dynamic->OpenEmbedded(guest_unwind::kUnwindImage,
-                                  sizeof(guest_unwind::kUnwindImage), "libarmbat_unwind.so",
+                                  sizeof(guest_unwind::kUnwindImage), "libtessella_unwind.so",
                                   &unwind_error) == 0) {
             *error = "unwind: " + unwind_error;
             return false;
@@ -401,7 +401,7 @@ struct GuestContainer::Impl {
         kernel = std::make_unique<GuestKernel>(
             *machine, arena, KernelConfig{kMmapBase, kMmapEnd, kBrkBase, kBrkEnd});
         kernel->SetNetworkEnabled(g_guest_network_enabled.load(std::memory_order_relaxed));
-        ARMBAT_LOG_INFO("Armbat", "network: guest sockets %s",
+        TESSELLA_LOG_INFO("Tessella", "network: guest sockets %s",
                         kernel->network_enabled() ? "allowed" : "blocked");
         std::string kernel_error;
         if (!kernel->Prepare(&kernel_error)) {
@@ -424,7 +424,7 @@ struct GuestContainer::Impl {
                 } else {
                     processor = next_processor_id.fetch_add(1);
                     if (processor >= A32Machine::Config::kProcessorLimit) {
-                        ARMBAT_LOG_ERROR("Armbat",
+                        TESSELLA_LOG_ERROR("Tessella",
                                             "clone: refused, %u guest threads already exist",
                                             processor);
                         return 0;
@@ -448,7 +448,7 @@ struct GuestContainer::Impl {
             } else {
                 // See AttachMachine: a cold build here means the pool was empty
                 // when a guest thread needed one.
-                ARMBAT_LOG_INFO("Armbat", "machine: built for slot %u (pool miss)", processor);
+                TESSELLA_LOG_INFO("Tessella", "machine: built for slot %u (pool miss)", processor);
                 child = std::make_shared<A32Machine>(arena, config);
             }
             child->SetTickBudget(kUnlimitedTicks);
@@ -478,18 +478,18 @@ struct GuestContainer::Impl {
                 tid_ready->set_value(self);
                 kernel->PrepareThread(start.clear_tid);
                 kernel->AttachCloneToken(start.token);
-                ARMBAT_LOG_INFO("Armbat",
+                TESSELLA_LOG_INFO("Tessella",
                                     "clone: tid=%u entry=0x%08x sp=0x%08x tls=0x%08x thumb=%d",
                                     self, start.entry, start.sp, start.tls, start.thumb ? 1 : 0);
-                armbat::RegisterLiveGuestThread(*child);
+                tessella::RegisterLiveGuestThread(*child);
                 child->EnterClonedThread(start.regs, start.entry, start.sp, start.tls,
                                          start.thumb);
-                armbat::UnregisterLiveGuestThread(*child);
+                tessella::UnregisterLiveGuestThread(*child);
                 if (!child->LastError().empty()) {
-                    ARMBAT_LOG_ERROR("Armbat", "thread %u: %s", self,
+                    TESSELLA_LOG_ERROR("Tessella", "thread %u: %s", self,
                                         child->LastError().c_str());
                 } else {
-                    ARMBAT_LOG_INFO("Armbat", "thread %u: exited", self);
+                    TESSELLA_LOG_INFO("Tessella", "thread %u: exited", self);
                 }
                 kernel->FinishThread();
                 // The thread is gone: hand its exclusive-monitor slot back and
@@ -543,7 +543,7 @@ struct GuestContainer::Impl {
             return false;
         }
 
-        ARMBAT_LOG_INFO("Armbat", "arena: base=%p size=0x%llx heap=0x%08x",
+        TESSELLA_LOG_INFO("Tessella", "arena: base=%p size=0x%llx heap=0x%08x",
                             static_cast<void*>(arena.Base()),
                             static_cast<unsigned long long>(arena.Size()), kHeapBase);
         // A fault report names the platform calls that led to it; the registry
@@ -588,7 +588,7 @@ struct GuestContainer::Impl {
                 // per-process quota is hit. Keep the full dump for quiet ticks
                 // and for the once-a-minute tick.
                 const bool verbose = !progressed || ticks % 12 == 0;
-                ARMBAT_LOG_INFO("Armbat", "guest: calls=%llu syscall=%llu imports: %s",
+                TESSELLA_LOG_INFO("Tessella", "guest: calls=%llu syscall=%llu imports: %s",
                                     dispatches,
                                     static_cast<unsigned long long>(kernel->LastNumber()),
                                     trail.c_str());
@@ -597,13 +597,13 @@ struct GuestContainer::Impl {
                 if (!progressed) {
                     const std::string paths = kernel->RecentPaths();
                     if (!paths.empty()) {
-                        ARMBAT_LOG_INFO("Armbat", "guest paths:%s",
+                        TESSELLA_LOG_INFO("Tessella", "guest paths:%s",
                                             paths.c_str());
                     }
                 }
                 const std::string graphics = GraphicsCallSummary();
                 if (!graphics.empty()) {
-                    ARMBAT_LOG_INFO("Armbat", "gfx counts: %s",
+                    TESSELLA_LOG_INFO("Tessella", "gfx counts: %s",
                                         graphics.c_str());
                 }
                 // Frames without a new texture are worth one line: an engine
@@ -634,8 +634,8 @@ struct GuestContainer::Impl {
                     // waits for a server would otherwise fill the log.
                     if (quiet_ticks >= 4 && quiet_ticks - reported_at >= 12) {
                         reported_at = quiet_ticks;
-                        ARMBAT_LOG_WARN(
-                            "Armbat",
+                        TESSELLA_LOG_WARN(
+                            "Tessella",
                             "guest draws (draws=%u) with no new texture for %d s: "
                             "either it waits on content the platform never delivered "
                             "or it draws a scene it already has",
@@ -648,7 +648,7 @@ struct GuestContainer::Impl {
                 kernel->NetTraceSummary();
                 if (verbose) {
                     for (const std::string& tail : hle->ThreadTails(6)) {
-                        ARMBAT_LOG_INFO("Armbat", "thread %s", tail.c_str());
+                        TESSELLA_LOG_INFO("Tessella", "thread %s", tail.c_str());
                     }
                 }
                 const char* main_hle = machine->HleCallName();
@@ -663,7 +663,7 @@ struct GuestContainer::Impl {
                                   static_cast<double>(main_hle_ms) / 1000.0,
                                   main_hle_ms >= 3000 ? ", slow" : "");
                 }
-                ARMBAT_LOG_INFO("Armbat",
+                TESSELLA_LOG_INFO("Tessella",
                                     "guest pc=0x%08x hle=%s%s busy=%d halt=%s syscall=%u calls=%llu",
                                     machine->Reg(15),
                                     main_hle != nullptr ? main_hle : "-", main_elapsed,
@@ -678,17 +678,17 @@ struct GuestContainer::Impl {
                     std::string frames;
                     int named = 0;
                     for (std::uint32_t address : machine->GuestReturnAddresses(sp, 0x1000)) {
-                        frames += " " + armbat::DescribeGuestAddress(address);
+                        frames += " " + tessella::DescribeGuestAddress(address);
                         if (++named == 16) {
                             break;
                         }
                     }
-                    ARMBAT_LOG_INFO("Armbat", "main frames:%s",
+                    TESSELLA_LOG_INFO("Tessella", "main frames:%s",
                                         frames.c_str());
                 }
                 if (verbose) {
                     for (const std::string& location : GuestThreadLocations()) {
-                        ARMBAT_LOG_INFO("Armbat", "guest %s", location.c_str());
+                        TESSELLA_LOG_INFO("Tessella", "guest %s", location.c_str());
                     }
                 }
                 RequestGuestSample();
@@ -713,12 +713,12 @@ struct GuestContainer::Impl {
                 }
                 const int signal = kernel->ExitSignal();
                 if (signal != 0) {
-                    ARMBAT_LOG_WARN("Armbat", "guest process: ended by signal %d", signal);
+                    TESSELLA_LOG_WARN("Tessella", "guest process: ended by signal %d", signal);
                 } else {
-                    ARMBAT_LOG_INFO("Armbat", "guest process: exited with code %d",
+                    TESSELLA_LOG_INFO("Tessella", "guest process: exited with code %d",
                                         kernel->ExitCode());
                 }
-                armbat::LogFlush();
+                tessella::LogFlush();
                 ::_exit(signal != 0 ? 128 + signal : kernel->ExitCode());
             }
         }).detach();
@@ -776,13 +776,13 @@ struct GuestContainer::Impl {
         }
         std::string error;
         const std::uint32_t base = dynamic->OpenEmbedded(
-            guest_attach::kAttachImage, sizeof(guest_attach::kAttachImage), "libarmbat_attach.so",
+            guest_attach::kAttachImage, sizeof(guest_attach::kAttachImage), "libtessella_attach.so",
             &error);
         if (base == 0) {
-            ARMBAT_LOG_ERROR("Armbat", "contexts: %s", error.c_str());
+            TESSELLA_LOG_ERROR("Tessella", "contexts: %s", error.c_str());
             return;
         }
-        const std::uint32_t lender = dynamic->Resolve("armbat_lender");
+        const std::uint32_t lender = dynamic->Resolve("tessella_lender");
         const std::uint32_t libc = bionic->Dlopen("libc.so", 2 /*RTLD_NOW*/);
         const std::uint32_t create =
             libc != 0 ? bionic->Dlsym(libc, "pthread_create") : 0;
@@ -791,12 +791,12 @@ struct GuestContainer::Impl {
         const std::uint32_t attr_setstack =
             libc != 0 ? bionic->Dlsym(libc, "pthread_attr_setstacksize") : 0;
         if (lender == 0 || create == 0) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "contexts: lender=0x%08x pthread_create=0x%08x", lender, create);
             return;
         }
         if (!arena.Map(kWorkerJobsAddr, 0x1000)) {
-            ARMBAT_LOG_ERROR("Armbat", "contexts: cannot map the slots");
+            TESSELLA_LOG_ERROR("Tessella", "contexts: cannot map the slots");
             return;
         }
         // The whole page, not just boot's slots: a stale `ready` in a slot growth
@@ -823,12 +823,12 @@ struct GuestContainer::Impl {
             if (sized == 0) {
                 attr = attr_address;
             } else {
-                ARMBAT_LOG_WARN("Armbat", "contexts: bionic refused a %u MiB stack, %d",
+                TESSELLA_LOG_WARN("Tessella", "contexts: bionic refused a %u MiB stack, %d",
                                     kLenderStackSize >> 20, sized);
             }
         }
         if (attr == 0) {
-            ARMBAT_LOG_WARN("Armbat", "contexts: lending bionic's default thread stack");
+            TESSELLA_LOG_WARN("Tessella", "contexts: lending bionic's default thread stack");
         }
         // Growth creates lenders the way boot does, so a slot's stack never
         // depends on when it appeared. The attribute block stays on its page: a
@@ -845,7 +845,7 @@ struct GuestContainer::Impl {
         // Threads that took slots while boot waited never claimed growth, so boot
         // tops the pool up itself; this also ends its claim.
         GrowContexts(machine.get());
-        ARMBAT_LOG_INFO("Armbat", "contexts: %d guest threads at 0x%08x, up to %u",
+        TESSELLA_LOG_INFO("Tessella", "contexts: %d guest threads at 0x%08x, up to %u",
                             context_count.load(), contexts_addr, kWorkerSlotLimit);
     }
 
@@ -898,7 +898,7 @@ struct GuestContainer::Impl {
             const std::uint32_t answer = InvokeOn(
                 on, lender_create, {thread_ids + slot * 4, lender_attr, lender_entry, context});
             if (static_cast<std::int32_t>(answer) != 0) {
-                ARMBAT_LOG_ERROR("Armbat", "contexts: pthread_create failed, %d",
+                TESSELLA_LOG_ERROR("Tessella", "contexts: pthread_create failed, %d",
                                     static_cast<int>(answer));
                 break;
             }
@@ -955,7 +955,7 @@ struct GuestContainer::Impl {
         context_cv.notify_all();
         const int now = context_count.load(std::memory_order_relaxed);
         if (now != before) {
-            ARMBAT_LOG_INFO("Armbat", "contexts: grew to %d in %lld ms", now,
+            TESSELLA_LOG_INFO("Tessella", "contexts: grew to %d in %lld ms", now,
                                 static_cast<long long>(
                                     std::chrono::duration_cast<std::chrono::milliseconds>(
                                         std::chrono::steady_clock::now() - started)
@@ -1070,7 +1070,7 @@ struct GuestContainer::Impl {
         // call. A platform thread that cannot get a slot is reported, not run.
         const std::uint32_t processor = TakeProcessor();
         if (processor >= A32Machine::Config::kProcessorLimit) {
-            ARMBAT_LOG_ERROR("Armbat", "contexts: no exclusive-monitor slot for tid=%d",
+            TESSELLA_LOG_ERROR("Tessella", "contexts: no exclusive-monitor slot for tid=%d",
                                 ::gettid());
             return nullptr;
         }
@@ -1096,7 +1096,7 @@ struct GuestContainer::Impl {
             // A miss is the number the pool is judged by, and it is rare enough
             // to name: a run that builds nothing on this path means the spares
             // arrived before the guest asked.
-            ARMBAT_LOG_INFO("Armbat", "machine: built for slot %u (pool miss)", processor);
+            TESSELLA_LOG_INFO("Tessella", "machine: built for slot %u (pool miss)", processor);
             attached_machine = std::make_shared<A32Machine>(arena, config);
         }
         attached_machine->SetTickBudget(kUnlimitedTicks);
@@ -1150,7 +1150,7 @@ struct GuestContainer::Impl {
             }
         }
         if (index < 0) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "contexts: tid=%d needs one and all %d are taken", ::gettid(),
                                 context_count.load(std::memory_order_relaxed));
             return nullptr;
@@ -1181,7 +1181,7 @@ struct GuestContainer::Impl {
         // crash with no guest state at all.
         SetCrashMachine(attached_machine);
         *slot = index;
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                             "contexts: tid=%d took slot %d tls=0x%08x sp=0x%08x", ::gettid(),
                             index, context.tls, context.sp);
         if (grow) {
@@ -1209,7 +1209,7 @@ struct GuestContainer::Impl {
     // a moment later.
     void ReleaseContext(int index, A32Machine* attached_machine) {
         SetCrashMachine(nullptr);
-        armbat::UnregisterLiveGuestThread(*attached_machine);
+        tessella::UnregisterLiveGuestThread(*attached_machine);
         const std::uint32_t processor = attached_machine->ProcessorId();
         if (const auto monitor = attached_machine->Settings().exclusive_monitor) {
             monitor->ClearProcessor(processor);
@@ -1265,8 +1265,8 @@ struct GuestContainer::Impl {
             return false;
         }
 
-        armbat_root = cache_dir + "/armbat";
-        app_lib_dir = armbat_root + "/app-libs";
+        tessella_root = cache_dir + "/tessella";
+        app_lib_dir = tessella_root + "/app-libs";
         std::error_code library_error;
         std::filesystem::create_directories(app_lib_dir, library_error);
         // The guest asks the kernel what CPU it runs on, and the host's answers
@@ -1437,7 +1437,7 @@ struct GuestContainer::Impl {
                     log_now = fallback_logged.insert(mapped).second;
                 }
                 if (log_now) {
-                    ARMBAT_LOG_INFO("Armbat", "obb fallback: %s -> %s",
+                    TESSELLA_LOG_INFO("Tessella", "obb fallback: %s -> %s",
                                     file.c_str(),
                                     std::filesystem::path(best_path).filename().string().c_str());
                 }
@@ -1536,16 +1536,16 @@ struct GuestContainer::Impl {
             if (const auto host = sysroot->HostPath(path)) {
                 return *host;
             }
-            // The guest's /armbat tree, one host directory: the class loader
+            // The guest's /tessella tree, one host directory: the class loader
             // library path and LD_LIBRARY_PATH both name it, and the linker
             // resolves those through realpath(), which needs every component of
             // the path -- including the parent directory -- to exist.
-            if (path == "/armbat") {
-                return armbat_root;
+            if (path == "/tessella") {
+                return tessella_root;
             }
-            constexpr std::string_view prefix = "/armbat/";
+            constexpr std::string_view prefix = "/tessella/";
             if (path.compare(0, prefix.size(), prefix) == 0) {
-                return armbat_root + "/" + path.substr(prefix.size());
+                return tessella_root + "/" + path.substr(prefix.size());
             }
             // An installed application keeps its native libraries in a
             // versioned directory of /data/app, and that is the path the
@@ -1635,13 +1635,13 @@ struct GuestContainer::Impl {
             return resolve_obb_fallback(path);
         });
         bionic = std::make_unique<BionicBoot>(*machine, arena);
-        kernel->SetExecutablePath("/system/bin/armbat_boot");
+        kernel->SetExecutablePath("/system/bin/tessella_boot");
         kernel->SetBootReadyHandler([this](std::uint32_t api) { bionic->OnReady(api); });
         const auto started = std::chrono::steady_clock::now();
         auto stamp = [&started](const char* what) {
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - started);
-            ARMBAT_LOG_INFO("Armbat", "startup: %s at %lld ms", what,
+            TESSELLA_LOG_INFO("Tessella", "startup: %s at %lld ms", what,
                                 static_cast<long long>(elapsed.count()));
         };
         if (!bionic->Boot(error)) {
@@ -1654,7 +1654,7 @@ struct GuestContainer::Impl {
             const std::string bytes(reinterpret_cast<const char*>(words.data()),
                                     words.size() * sizeof(std::uint32_t));
             if (!WriteTextFile(cache_dir + "/auxv", bytes)) {
-                ARMBAT_LOG_WARN("Armbat", "auxv: cannot write the guest's copy");
+                TESSELLA_LOG_WARN("Tessella", "auxv: cannot write the guest's copy");
             }
         }
         stamp("boot");
@@ -1709,9 +1709,9 @@ struct GuestContainer::Impl {
     std::unique_ptr<JniBridge> jni;
     std::unique_ptr<GuestSysroot> sysroot;
     std::unique_ptr<BionicBoot> bionic;
-    // The host directory behind the guest's /armbat: its libraries and nothing
+    // The host directory behind the guest's /tessella: its libraries and nothing
     // else, so the guest tree is the only thing the link path reveals.
-    std::string armbat_root;
+    std::string tessella_root;
     std::string app_lib_dir;
     // Libraries exporting JNI_OnLoad, in load order, waiting for the guest's
     // Java side to load them. The file name is what System.loadLibrary asks
@@ -1734,7 +1734,7 @@ struct GuestContainer::Impl {
     // alive for as long as their thread runs, and the entry is dropped when the
     // thread exits so that the JIT code cache of a dead thread is released with
     // it.
-    ARMBAT_LOCKABLE(std::mutex, spawned_mutex);
+    TESSELLA_LOCKABLE(std::mutex, spawned_mutex);
     std::vector<std::shared_ptr<A32Machine>> spawned;
     std::atomic<std::uint32_t> next_processor_id{1};
     // Exclusive-monitor slots of threads that have exited. Every guest thread
@@ -1778,7 +1778,7 @@ struct GuestContainer::Impl {
             return;
         }
         if (processor_owner[processor] != 0) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                              "monitor: slot %u handed to tid=%d while tid=%d holds it",
                              processor, ::gettid(), processor_owner[processor]);
         }
@@ -1806,13 +1806,13 @@ struct GuestContainer::Impl {
     std::uint32_t lender_entry = 0;
     std::uint32_t lender_create = 0;
     std::uint32_t lender_attr = 0;
-    ARMBAT_LOCKABLE(std::mutex, context_mutex);
+    TESSELLA_LOCKABLE(std::mutex, context_mutex);
     // Guarded by context_mutex. Slots below slots_created have had a lender and
     // are never reused; slot_adopted marks those whose lender joined the pool.
     int slots_created = 0;
     std::array<bool, kWorkerSlotLimit> slot_adopted{};
     // One thread grows the pool at a time; context_cv wakes threads waiting on
-    // it. The _any variant because ARMBAT_LOCKABLE wraps the mutex under Tracy.
+    // it. The _any variant because TESSELLA_LOCKABLE wraps the mutex under Tracy.
     bool growing = false;
     std::condition_variable_any context_cv;
     // Slots that are free to lend. A platform thread takes one on its first
@@ -2054,7 +2054,7 @@ std::string GuestContainer::NotifyNative(int index, std::uint32_t argument, bool
     if (callback == 0) {
         return std::string();
     }
-    ARMBAT_LOG_INFO("Armbat", "native activity: callback %d enter 0x%08x",
+    TESSELLA_LOG_INFO("Tessella", "native activity: callback %d enter 0x%08x",
                         index, callback);
     // The platform may deliver a callback while guest code is still on this
     // thread (a Java method the guest called reaches the host activity
@@ -2063,7 +2063,7 @@ std::string GuestContainer::NotifyNative(int index, std::uint32_t argument, bool
     A32Machine& target =
         CurrentGuestMachine() != nullptr ? *CurrentGuestMachine() : *impl_->machine;
     const bool nested = target.Executing();
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                         "native activity: callback %d %s tid=%d current=%p machine=%p busy=%d owner=%d",
                         index, nested ? "nested" : "top level", ::gettid(),
                         static_cast<const void*>(CurrentGuestMachine()), static_cast<void*>(&target),
@@ -2207,7 +2207,7 @@ std::string GuestContainer::StartNativeActivity(const std::string& data_path) {
         : !impl_->data_root.empty()
             ? impl_->data_root
             : std::string("/data/data/") +
-                  (impl_->package_name.empty() ? "dev.armbat" : impl_->package_name);
+                  (impl_->package_name.empty() ? "dev.tessella.runtime" : impl_->package_name);
     const std::uint32_t internal_path = write_string(root + "/files");
     const std::uint32_t external_path = write_string(root + "/files");
     // The platform never leaves obbPath null: it points at the app's expansion
@@ -2240,7 +2240,7 @@ std::string GuestContainer::StartNativeActivity(const std::string& data_path) {
     // The platform never starts a native activity without one. The guest still
     // starts, but every asset it opens through the activity will fail.
     if (assets == 0) {
-        ARMBAT_LOG_ERROR("Armbat", "native activity: no asset manager from getAssets");
+        TESSELLA_LOG_ERROR("Tessella", "native activity: no asset manager from getAssets");
     }
 
     write_word(activity + 0, callbacks);
@@ -2254,7 +2254,7 @@ std::string GuestContainer::StartNativeActivity(const std::string& data_path) {
     write_word(activity + 32, assets);
     write_word(activity + 36, obb_path);
 
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                         "native activity struct: callbacks=0x%08x vm=0x%08x env=0x%08x clazz=0x%08x "
                         "sdk=%d instance=0x%08x assets=0x%08x",
                         callbacks, impl_->jni->GuestVm(), impl_->jni->GuestEnv(),
@@ -2272,7 +2272,7 @@ std::string GuestContainer::StartNativeActivity(const std::string& data_path) {
         std::memcpy(&vm, impl_->arena.Ptr(activity + 4), sizeof(vm));
         std::memcpy(&env, impl_->arena.Ptr(activity + 8), sizeof(env));
         std::memcpy(&instance, impl_->arena.Ptr(activity + 28), sizeof(instance));
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                             "native activity after on_create: vm=0x%08x env=0x%08x instance=0x%08x",
                             vm, env, instance);
 
@@ -2286,7 +2286,7 @@ std::string GuestContainer::StartNativeActivity(const std::string& data_path) {
         std::snprintf(cell, sizeof(cell), " %08x", value);
         table += cell;
     }
-    ARMBAT_LOG_INFO("Armbat", "%s", table.c_str());
+    TESSELLA_LOG_INFO("Tessella", "%s", table.c_str());
 
     // The platform hands a native activity its input queue: the glue keeps the
     // pointer and drives it from its own loop. It is delivered with the window,
@@ -2393,7 +2393,7 @@ bool GuestContainer::CallOnLoad(const std::string& library, std::uint32_t* versi
 
 GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& path,
                                                             std::string* error) {
-#if ARMBAT_GUEST_RUNTIME_BIONIC
+#if TESSELLA_GUEST_RUNTIME_BIONIC
     // The archive hands over a host path: its Java half runs in this process
     // and built the name from the context's own directory. Only an ELF32 ARM
     // image belongs to the guest; a 64-bit image, or a file the unpacker wrote
@@ -2447,7 +2447,7 @@ GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& p
             }
             ::close(fd);
             if (written == image.size()) {
-                ARMBAT_LOG_INFO("Armbat", "LoadGuestLibrary: staged %s -> %s", path.c_str(),
+                TESSELLA_LOG_INFO("Tessella", "LoadGuestLibrary: staged %s -> %s", path.c_str(),
                                 staged.c_str());
                 dlopen_path = staged;
                 handle = impl_->bionic->Dlopen(*here, dlopen_path, 2 /*RTLD_NOW*/);
@@ -2498,7 +2498,7 @@ GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& p
 int GuestContainer::RunProgram(const std::string& path, const std::vector<std::string>& argv,
                                const std::vector<std::string>& envp, const std::string& cache_dir,
                                std::uint32_t target_sdk, std::string* error) {
-#if ARMBAT_GUEST_RUNTIME_BIONIC
+#if TESSELLA_GUEST_RUNTIME_BIONIC
     auto fail = [error](std::string message) {
         *error = std::move(message);
         return -1;
@@ -2556,8 +2556,8 @@ int GuestContainer::RunProgram(const std::string& path, const std::vector<std::s
     }
     // The same global shims an archive's libraries get (see LoadApk): name
     // lookups and system properties answer like they do on a device.
-    impl_->bionic->Dlopen("/system/lib/libarmbat_net.so", 2 /*RTLD_NOW*/);
-    impl_->bionic->Dlopen("/system/lib/libarmbat_props.so", 2 /*RTLD_NOW*/);
+    impl_->bionic->Dlopen("/system/lib/libtessella_net.so", 2 /*RTLD_NOW*/);
+    impl_->bionic->Dlopen("/system/lib/libtessella_props.so", 2 /*RTLD_NOW*/);
 
     // dlopen does what the kernel and the linker do for a program, short of
     // starting it: maps the image, loads and links what it needs and runs its
@@ -2659,7 +2659,7 @@ int GuestContainer::RunProgram(const std::string& path, const std::vector<std::s
         std::memcpy(arena.Ptr(environ_address), &env_array, 4);
     }
 
-    ARMBAT_LOG_INFO("Armbat", "exec: %s entry=0x%08x argc=%zu", path.c_str(), entry,
+    TESSELLA_LOG_INFO("Tessella", "exec: %s entry=0x%08x argc=%zu", path.c_str(), entry,
                     argv.size());
     quiet.Restore();
     machine.SetSp(block);
@@ -2702,7 +2702,7 @@ std::string GuestContainer::TakeDeferredLibrary(const std::string& name) {
 }
 
 void GuestContainer::RearmOnLoad() {
-#if ARMBAT_GUEST_RUNTIME_BIONIC
+#if TESSELLA_GUEST_RUNTIME_BIONIC
     impl_->on_load.clear();
     const std::lock_guard lock(impl_->exports_mutex);
     for (const Impl::LoadedLibrary& library : impl_->loaded_libraries) {
@@ -2741,7 +2741,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
 
     impl_->apk = std::move(apk_holder);
 
-#if ARMBAT_GUEST_RUNTIME_BIONIC
+#if TESSELLA_GUEST_RUNTIME_BIONIC
     if (!impl_->StartBionic(cache_dir, target_sdk, error)) {
         char line[192];
         std::snprintf(line, sizeof(line), "bionic: syscalls=%llu last=0x%x unimplemented=0x%x\n",
@@ -2759,7 +2759,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
     auto launch_stamp = [&launch_started](const char* what) {
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - launch_started);
-        ARMBAT_LOG_INFO("Armbat", "startup: %s at %lld ms", what,
+        TESSELLA_LOG_INFO("Tessella", "startup: %s at %lld ms", what,
                             static_cast<long long>(elapsed.count()));
     };
     launch_stamp("booted");
@@ -2770,14 +2770,14 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
     // server address a player typed resolves like it does on a phone. A missing
     // shim is not fatal -- it costs name lookups only.
     const std::uint32_t net_handle =
-        impl_->bionic->Dlopen("/system/lib/libarmbat_net.so", 2 /*RTLD_NOW*/);
+        impl_->bionic->Dlopen("/system/lib/libtessella_net.so", 2 /*RTLD_NOW*/);
     if (net_handle == 0) {
-        ARMBAT_LOG_WARN("Armbat", "resolve shim not loaded: %s",
+        TESSELLA_LOG_WARN("Tessella", "resolve shim not loaded: %s",
                         impl_->bionic->LastError().c_str());
     } else if (impl_->bionic->Dlsym(net_handle, "getaddrinfo") == 0) {
-        ARMBAT_LOG_WARN("Armbat", "network: resolver loaded but getaddrinfo is not exported");
+        TESSELLA_LOG_WARN("Tessella", "network: resolver loaded but getaddrinfo is not exported");
     } else {
-        ARMBAT_LOG_INFO("Armbat", "network: guest DNS resolver loaded and exported");
+        TESSELLA_LOG_INFO("Tessella", "network: guest DNS resolver loaded and exported");
     }
 
     // bionic reads properties from /dev/__properties__, which this container
@@ -2786,15 +2786,15 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
     // the global symbol group before the application for the same reason the
     // resolver does -- a library mapped later binds its property reads to it.
     const std::uint32_t props_handle =
-        impl_->bionic->Dlopen("/system/lib/libarmbat_props.so", 2 /*RTLD_NOW*/);
+        impl_->bionic->Dlopen("/system/lib/libtessella_props.so", 2 /*RTLD_NOW*/);
     if (props_handle == 0) {
-        ARMBAT_LOG_WARN("Armbat", "property shim not loaded: %s",
+        TESSELLA_LOG_WARN("Tessella", "property shim not loaded: %s",
                         impl_->bionic->LastError().c_str());
     } else if (impl_->bionic->Dlsym(props_handle, "__system_property_get") == 0) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                         "property shim loaded but __system_property_get is not exported");
     } else {
-        ARMBAT_LOG_INFO("Armbat", "platform properties: guest profile loaded and exported");
+        TESSELLA_LOG_INFO("Tessella", "platform properties: guest profile loaded and exported");
     }
 
     std::vector<GuestApk::ExtractedNative> extracted;
@@ -2856,9 +2856,9 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
         // The offline flow never sets the engine's licence flag; seed it the
         // way a passed check leaves it so GL init's zero path -- the writes
         // through the lock pointers only the server flow fills -- is skipped.
-        if (armbat::LicenseCompatEnabled()) {
+        if (tessella::LicenseCompatEnabled()) {
             const std::uint32_t flag = impl_->bionic->Dlsym(handle, "isCheckLicence");
-            armbat::SeedLicenseCompatWord(impl_->arena, flag, "isCheckLicence", 1);
+            tessella::SeedLicenseCompatWord(impl_->arena, flag, "isCheckLicence", 1);
         }
         const std::uint32_t on_load = impl_->bionic->Dlsym(handle, "JNI_OnLoad");
         if (on_load != 0) {
@@ -2894,8 +2894,8 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
                 // offline. The archive's libraries come through this bulk
                 // load, not the loader's dlopen path, so the patch has to
                 // land here as well.
-                if (armbat::LicenseCompatEnabled()) {
-                    armbat::PatchNativeStartGateAt(address, name, library.soname,
+                if (tessella::LicenseCompatEnabled()) {
+                    tessella::PatchNativeStartGateAt(address, name, library.soname,
                                                    impl_->arena, impl_->machine.get());
                 }
             }
@@ -2910,7 +2910,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
         report += line;
         const auto library_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - library_started);
-        ARMBAT_LOG_INFO("Armbat", "startup: %s linked in %lld ms",
+        TESSELLA_LOG_INFO("Tessella", "startup: %s linked in %lld ms",
                             label.c_str(), static_cast<long long>(library_ms.count()));
         // Run this library's JNI_OnLoad immediately in dependency order before
         // opening dependents: a dependent library's DT_INIT_ARRAY constructor
@@ -2926,7 +2926,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
                 JNIEnv* env = impl_->jni->HostEnvironment();
                 if (env != nullptr &&
                     !impl_->jni->CanLoadGuestClass(env, "com/unity3d/player/UnityPlayer")) {
-                    ARMBAT_LOG_INFO("Armbat",
+                    TESSELLA_LOG_INFO("Tessella",
                                     "startup: deferring JNI_OnLoad for %s (UnityPlayer not yet loaded)",
                                     library.file.c_str());
                     defer_onload = true;
@@ -2935,7 +2935,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
             if (!defer_onload) {
                 std::uint32_t version = 0;
                 if (CallOnLoad(path, &version)) {
-                    ARMBAT_LOG_INFO("Armbat", "startup: JNI_OnLoad %s=0x%08x",
+                    TESSELLA_LOG_INFO("Tessella", "startup: JNI_OnLoad %s=0x%08x",
                                     library.file.c_str(), version);
                     if (static_cast<std::int32_t>(version) <= 0) {
                         impl_->jni->DropGuestException("after refusing startup JNI_OnLoad");
@@ -3004,7 +3004,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
         for (std::size_t index = 0; index < extracted.size(); ++index) {
             if (!deferred[index]) continue;
             impl_->deferred_libraries.push_back(impl_->app_lib_dir + "/" + extracted[index].file);
-            ARMBAT_LOG_INFO("Tessella", "startup: %s aberta só no System.loadLibrary do jogo",
+            TESSELLA_LOG_INFO("Tessella", "startup: %s aberta só no System.loadLibrary do jogo",
                             extracted[index].file.c_str());
             report += "  " + extracted[index].file + "  deferred to System.loadLibrary\n";
         }
@@ -3061,7 +3061,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
         if (entry.file == "libunity.so" && impl_->jni != nullptr) {
             JNIEnv* env = impl_->jni->HostEnvironment();
             if (env != nullptr && !impl_->jni->CanLoadGuestClass(env, "com/unity3d/player/UnityPlayer")) {
-                ARMBAT_LOG_INFO("Armbat",
+                TESSELLA_LOG_INFO("Tessella",
                                 "startup: deferring JNI_OnLoad for %s (UnityPlayer not yet loaded)",
                                 entry.file.c_str());
                 continue;
@@ -3069,7 +3069,7 @@ std::string GuestContainer::LoadApk(const std::string& apk_path, const std::stri
         }
         std::uint32_t version = 0;
         if (CallOnLoad(entry.path, &version)) {
-            ARMBAT_LOG_INFO("Armbat", "startup: JNI_OnLoad %s=0x%08x", entry.file.c_str(),
+            TESSELLA_LOG_INFO("Tessella", "startup: JNI_OnLoad %s=0x%08x", entry.file.c_str(),
                             version);
             if (static_cast<std::int32_t>(version) <= 0) {
                 impl_->jni->DropGuestException("after refusing startup JNI_OnLoad");
@@ -3160,4 +3160,4 @@ std::uint32_t BorrowingThreadForLender(std::uint32_t tid) {
     return tid;
 }
 
-}  // namespace armbat
+}  // namespace tessella

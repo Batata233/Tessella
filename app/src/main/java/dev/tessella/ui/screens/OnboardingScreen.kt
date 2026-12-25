@@ -37,7 +37,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.armbat.R
+import dev.tessella.runtime.R
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.ui.components.ThemeCustomizer
 import dev.tessella.ui.glass.GlassPanel

@@ -1,13 +1,13 @@
-#include "armbat/kernel_helpers.h"
+#include "tessella/kernel_helpers.h"
 
 #include <cstring>
 #include <initializer_list>
 #include <vector>
 
-#include "armbat/guest_arena.h"
-#include "armbat/log.h"
+#include "tessella/guest_arena.h"
+#include "tessella/log.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 void Put(std::vector<std::uint32_t>& page, std::uint32_t address,
@@ -51,9 +51,9 @@ bool InstallKernelHelpers(GuestArena& arena) {
     // __kuser_helper_version: the highest helper this page implements.
     Put(page, 0xffff0ff0, {5});
     std::memcpy(arena.Ptr(kKernelHelpersAddress), page.data(), page.size() * sizeof(std::uint32_t));
-    ARMBAT_LOG_INFO("Armbat", "kernel helpers: barrier, cmpxchg and tls at 0x%08x",
+    TESSELLA_LOG_INFO("Tessella", "kernel helpers: barrier, cmpxchg and tls at 0x%08x",
                     kKernelHelpersAddress);
     return true;
 }
 
-}  // namespace armbat
+}  // namespace tessella

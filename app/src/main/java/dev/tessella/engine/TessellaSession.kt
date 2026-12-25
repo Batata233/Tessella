@@ -1,8 +1,8 @@
 package dev.tessella.engine
 
 import android.content.Context
-import dev.armbat.ArmbatLog
-import dev.armbat.GuestStorage
+import dev.tessella.runtime.TessellaLog
+import dev.tessella.runtime.GuestStorage
 import dev.tessella.mods.ModManager
 import java.io.File
 
@@ -52,11 +52,11 @@ object TessellaSession {
         val cache = cacheDir(packageName).apply { mkdirs() }
         LastRunReport.beginSession(packageName, mode, cache)
         TessellaNative.configure(mode.id, cache.absolutePath)
-        ArmbatLog.i(TAG, "sessão: $packageName modo=${mode.key}")
+        TessellaLog.i(TAG, "sessão: $packageName modo=${mode.key}")
 
         if (mode == ExecutionMode.STATIC_RECOMP_FULL) {
             val analysis = runCatching { analyzer?.analyze(context, File(apkPath), packageName, mode, cache) }
-                .onFailure { ArmbatLog.e(TAG, "inspector falhou", it) }
+                .onFailure { TessellaLog.e(TAG, "inspector falhou", it) }
                 .getOrNull().orEmpty()
             for (library in analysis) {
                 TessellaNative.setStaticEntries(library.fileName, library.fileSize, library.entries)
@@ -66,7 +66,7 @@ object TessellaSession {
         val overlay = ModManager.fileOverlay(context, packageName)
         TessellaNative.setFileOverlay(overlay.keys.toTypedArray(), overlay.values.toTypedArray())
         val (patches, problems) = ModManager.patches(context, packageName)
-        problems.forEach { ArmbatLog.w(TAG, "mods: $it") }
+        problems.forEach { TessellaLog.w(TAG, "mods: $it") }
         TessellaNative.setPatches(
             patches.map { it.mod }.toTypedArray(),
             patches.map { it.library }.toTypedArray(),
@@ -81,7 +81,7 @@ object TessellaSession {
             pluginsLoaded = true
             TessellaNative.loadPlugins(plugins.map { it.absolutePath }.toTypedArray(), packageName)
         }
-        ArmbatLog.i(
+        TessellaLog.i(
             TAG,
             "sessão pronta em ${(System.nanoTime() - started) / 1_000_000} ms " +
                 "(overlay=${overlay.size} patches=${patches.size} plugins=${plugins.size})",
@@ -105,6 +105,6 @@ object TessellaSession {
                     EnhancementDiagnostics.save(dir, notices)
                 }
             }
-        }.onFailure { ArmbatLog.w(TAG, "flush falhou: $it") }
+        }.onFailure { TessellaLog.w(TAG, "flush falhou: $it") }
     }
 }

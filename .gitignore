@@ -13,8 +13,6 @@ local.properties
 .kotlin/
 
 /docs/*
-# F-Droid metadata draft belongs to the repository.
-!/docs/fdroiddata-dev.armbat.yml
 # Tessella: documentação e exemplos versionados.
 !/docs/*.md
 !/docs/examples/

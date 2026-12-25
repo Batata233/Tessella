@@ -1,9 +1,9 @@
-#include "armbat/jni_bridge.h"
+#include "tessella/jni_bridge.h"
 
 #include <android/log.h>
 
-#include "armbat/log.h"
-#include "armbat/tessella_tweaks.h"
+#include "tessella/log.h"
+#include "tessella/tessella_tweaks.h"
 #include <unistd.h>
 
 #include <atomic>
@@ -31,19 +31,19 @@
 #include <unordered_map>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/dynamic_loader.h"
-#include "armbat/elf32_loader.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_container.h"
-#include "armbat/guest_heap.h"
-#include "armbat/guest_kernel.h"
-#include "armbat/guest_modules.h"
-#include "armbat/guest_pthread.h"
-#include "armbat/hle.h"
-#include "armbat/trace.h"
+#include "tessella/a32_machine.h"
+#include "tessella/dynamic_loader.h"
+#include "tessella/elf32_loader.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_container.h"
+#include "tessella/guest_heap.h"
+#include "tessella/guest_kernel.h"
+#include "tessella/guest_modules.h"
+#include "tessella/guest_pthread.h"
+#include "tessella/hle.h"
+#include "tessella/trace.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // Trap numbers used by the guest-side JNI tables. The HLE registry owns the low
@@ -110,7 +110,7 @@ constexpr std::size_t kDeferredDeleteWindow = 1024;
 thread_local std::vector<std::uint32_t> g_thread_refs;
 
 void Log(const std::string& line) {
-    ARMBAT_LOG_TEXT(LogLevel::Info, "Armbat", line);
+    TESSELLA_LOG_TEXT(LogLevel::Info, "Tessella", line);
 }
 
 JNIEnv* HostEnv() {
@@ -136,7 +136,7 @@ JNIEnv* HostEnv() {
 // buffering the archive asked for and restores the position notifications that
 // refill it.
 //
-// Both the search for the track and the correction live in dev.armbat.GuestAudio:
+// Both the search for the track and the correction live in dev.tessella.runtime.GuestAudio:
 // finding a field by type is ordinary reflection there, while a hand-built JNI
 // walk of java.lang.reflect is slower and easy to get wrong. This file only hands
 // the object the guest just called, right after the call returned.
@@ -301,7 +301,7 @@ bool RepairMediaFormatGetter(JNIEnv* env, jobject receiver, jmethodID method, jv
             env->ExceptionClear();
         }
         if (repaired && LogAllowed("mediaformat-type", 4)) {
-            ARMBAT_LOG_INFO("Armbat", "jni: MediaFormat.%s answered the key's other type",
+            TESSELLA_LOG_INFO("Tessella", "jni: MediaFormat.%s answered the key's other type",
                             method == getters->get_float ? "getFloat" : "getInteger");
         }
     }
@@ -524,7 +524,7 @@ ForeignCopy CopyForeign(void* here, void* there, std::size_t length, bool from_t
         const int failure = moved < 0 ? errno : 0;
         result.unreachable = failure == EFAULT;
         if (!result.unreachable && LogAllowed("jni-foreign-copy", 4)) {
-            LogWrite(LogLevel::Error, "Armbat",
+            LogWrite(LogLevel::Error, "Tessella",
                      "jni: %s of %zu bytes stopped after %zu with errno %d, which says "
                      "nothing about whether the range is mapped",
                      from_there ? "read" : "write", length, result.moved, failure);
@@ -1077,7 +1077,7 @@ struct JniBridge::Impl {
     // Handed out by this thread and not yet written back.
     static inline thread_local std::size_t mirror_pending = 0;
     std::vector<DirectMirror> mirrors;
-    ARMBAT_LOCKABLE(std::mutex, mirrors_mutex);
+    TESSELLA_LOCKABLE(std::mutex, mirrors_mutex);
     // Buffers are pinned, so every one of them holds its memory until the world
     // ends: the table is capped rather than grown without limit. A guest that
     // asks for more distinct buffers than this is doing something the mirror
@@ -1095,12 +1095,12 @@ struct JniBridge::Impl {
     // into the bridge from the same thread, through libraryLoaded and the
     // library's own JNIEnv->RegisterNatives. A plain mutex parks that thread on
     // itself, which is what a Marmalade title did at its first class initializer.
-    ARMBAT_LOCKABLE(std::recursive_mutex, mutex);
+    TESSELLA_LOCKABLE(std::recursive_mutex, mutex);
 
     // Guest threads call JNI concurrently: the reference tables are shared, and
     // an unsynchronized push_back here reallocates host memory under another
     // thread's feet (that is how a guest pointer ended up inside the loader).
-    mutable ARMBAT_LOCKABLE(std::recursive_mutex, refs_mutex);
+    mutable TESSELLA_LOCKABLE(std::recursive_mutex, refs_mutex);
 
     // java.io.File, resolved once. A guest path entering a File is the one
     // place where the Java half and the native half of an application have to
@@ -1190,7 +1190,7 @@ struct JniBridge::Impl {
             env->DeleteLocalRef(type);
         }
         if (LogAllowed("jni-pending", 16)) {
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                                 "jni: dropped %s%s%s from the guest's native side %s",
                                 type_name.c_str(), message.empty() ? "" : ": ", message.c_str(),
                                 context);
@@ -1288,7 +1288,7 @@ struct JniBridge::Impl {
             if (current_env_index != 0 && current_env_index != JNI_IDX(ExceptionOccurred)) {
                 const bool legal = NullIsAJavaValue(current_env_index);
                 if (LogAllowed(legal ? "jni-null-value" : "jni-null", 40)) {
-                    LogWrite(legal ? LogLevel::Debug : LogLevel::Error, "Armbat",
+                    LogWrite(legal ? LogLevel::Debug : LogLevel::Error, "Tessella",
                              "jni: #%zu at 0x%08x produced a null object%s%s",
                              current_env_index, current_env_lr,
                              current_call.empty() ? "" : " from ", current_call.c_str());
@@ -1321,7 +1321,7 @@ struct JniBridge::Impl {
         // dead in both cases.
         jobject kept = env->NewGlobalRef(object);
         if (kept == nullptr) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "jni: #%zu could not make a ref of %p (refs=%zu)",
                                 current_env_index, static_cast<void*>(object), refs.size());
             return 0;
@@ -1537,7 +1537,7 @@ struct JniBridge::Impl {
         const std::uint32_t guest = container.Heap().Allocate(static_cast<std::uint32_t>(bytes));
         if (guest == 0) {
             if (LogAllowed("jni-mirror-room", 4)) {
-                ARMBAT_LOG_ERROR("Armbat", "jni: no guest room for a %llu-byte array copy",
+                TESSELLA_LOG_ERROR("Tessella", "jni: no guest room for a %llu-byte array copy",
                                  static_cast<unsigned long long>(bytes));
             }
             return false;
@@ -1841,7 +1841,7 @@ struct JniBridge::Impl {
             }
         }
         if (dropped_count != 0 && LogAllowed("jni-budget", 8)) {
-            ARMBAT_LOG_INFO("Armbat",
+            TESSELLA_LOG_INFO("Tessella",
                             "jni: released %zu local references the guest never deleted (%zu "
                             "kept, %zu KiB of objects still held)",
                             dropped_count, kept_count,
@@ -1919,7 +1919,7 @@ struct JniBridge::Impl {
         std::uint32_t index = 0;
         if (!IndexLocked(handle, &index)) {
             if (handle != 0) {
-                ARMBAT_LOG_ERROR("Armbat",
+                TESSELLA_LOG_ERROR("Tessella",
                                     "jni: #%zu at 0x%08x has a bad handle %u (refs=%zu)",
                                     current_env_index, current_env_lr, handle, refs.size());
             }
@@ -2052,7 +2052,7 @@ struct JniBridge::Impl {
         }
         static std::atomic<int> big{0};
         if (bytes_needed >= 65536 && big.fetch_add(1, std::memory_order_relaxed) < 8) {
-            ARMBAT_LOG_INFO("Armbat", "jni: direct buffer mirror %llu bytes",
+            TESSELLA_LOG_INFO("Tessella", "jni: direct buffer mirror %llu bytes",
                             static_cast<unsigned long long>(bytes_needed));
         }
         const std::uintptr_t thread = MirrorThread();
@@ -2087,7 +2087,7 @@ struct JniBridge::Impl {
                     return 0;
                 }
                 if (LogAllowed("mirror-reuse", 8)) {
-                    ARMBAT_LOG_INFO("Armbat",
+                    TESSELLA_LOG_INFO("Tessella",
                                     "jni: reusing a spent %llu-byte direct buffer mirror",
                                     static_cast<unsigned long long>(bytes_needed));
                 }
@@ -2112,7 +2112,7 @@ struct JniBridge::Impl {
             // the guest dereferences it; there is nothing better to hand out.
             if (!mirror_refused) {
                 mirror_refused = true;
-                ARMBAT_LOG_WARN("Armbat",
+                TESSELLA_LOG_WARN("Tessella",
                                 at_limit ? "jni: %lld-byte direct buffer: the mirror table is full"
                                          : "jni: no arena room to mirror a %lld-byte direct buffer",
                                 static_cast<long long>(bytes_needed));
@@ -2177,7 +2177,7 @@ struct JniBridge::Impl {
     // it had past that point, and the next refresh asks again.
     void NoteRefreshShort(const DirectMirror& mirror, std::size_t moved, std::size_t wanted) {
         if (LogAllowed("jni-mirror-refresh", 8)) {
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                             "jni: refresh of a %llu-byte direct buffer mirror stopped at %zu "
                             "of %zu",
                             static_cast<unsigned long long>(mirror.capacity), moved, wanted);
@@ -2223,7 +2223,7 @@ struct JniBridge::Impl {
             }
             const bool gone = look.unreachable && NothingReachable(mirror.host, capacity);
             if (LogAllowed("jni-mirror-writeback", 8)) {
-                ARMBAT_LOG_WARN("Armbat",
+                TESSELLA_LOG_WARN("Tessella",
                                 "jni: write back of a %llu-byte direct buffer mirror stopped at "
                                 "%llu, %s",
                                 static_cast<unsigned long long>(mirror.capacity),
@@ -2321,7 +2321,7 @@ struct JniBridge::Impl {
             return false;
         }
         trampolines = static_cast<std::uint8_t*>(code);
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                             "jni: trampolines at %p (%zu x %zu bytes)", code,
                             static_cast<std::size_t>(kTrampolineCount),
                             static_cast<std::size_t>(kTrampolineStride));
@@ -2350,8 +2350,8 @@ struct JniBridge::Impl {
             const std::string name = ArgString(call, call.Arg(1));
             const jclass type = GuestClass(name);
             if (type == nullptr) {
-                ARMBAT_LOG_INFO("Armbat", "jni: no class %s from %s", name.c_str(),
-                                    armbat::DescribeGuestAddress(current_env_lr).c_str());
+                TESSELLA_LOG_INFO("Tessella", "jni: no class %s from %s", name.c_str(),
+                                    tessella::DescribeGuestAddress(current_env_lr).c_str());
             }
             call.Return(Handle(HostEnv(), type));
         });
@@ -2364,7 +2364,7 @@ struct JniBridge::Impl {
         add(JNI_IDX(DefineClass), [](HleCall& call) {
             static std::atomic<bool> reported{false};
             if (!reported.exchange(true)) {
-                ARMBAT_LOG_WARN("Armbat", "jni: DefineClass is not supported, answering null");
+                TESSELLA_LOG_WARN("Tessella", "jni: DefineClass is not supported, answering null");
             }
             call.Return(0);
         });
@@ -2374,7 +2374,7 @@ struct JniBridge::Impl {
         // from continuing on top of whatever it corrupted.
         add(JNI_IDX(FatalError), [](HleCall& call) {
             const std::string message = ArgString(call, call.Arg(1));
-            ARMBAT_LOG_ERROR("Armbat", "jni: FatalError: %s", message.c_str());
+            TESSELLA_LOG_ERROR("Tessella", "jni: FatalError: %s", message.c_str());
             std::abort();
         });
 
@@ -2566,7 +2566,7 @@ struct JniBridge::Impl {
                 const std::string mapped = TranslatedText(text);
                 if (mapped != text) {
                     if (LogAllowed("jni-file", 64)) {
-                        ARMBAT_LOG_INFO("Armbat", "jni: string path %s -> %s", text.c_str(),
+                        TESSELLA_LOG_INFO("Tessella", "jni: string path %s -> %s", text.c_str(),
                                         mapped.c_str());
                     }
                     text = mapped;
@@ -2602,7 +2602,7 @@ struct JniBridge::Impl {
                 // A pointer is only null on failure, so the empty string is the
                 // honest answer to a caller that lost its reference: the copy it
                 // makes is empty, and it stays alive to finish its work.
-                ARMBAT_LOG_WARN("Armbat",
+                TESSELLA_LOG_WARN("Tessella",
                                     "jni: GetStringUTFChars on a null string (handle=%u, at 0x%08x)",
                                     handle, current_env_lr);
                 const std::uint32_t empty = imports.AllocateData(1);
@@ -2623,12 +2623,12 @@ struct JniBridge::Impl {
             // Every string the guest reads is this call, so the line is capped
             // rather than printed per call.
             if (LogAllowed("jni-string", 40)) {
-                ARMBAT_LOG_INFO("Armbat",
+                TESSELLA_LOG_INFO("Tessella",
                                     "jni: GetStringUTFChars \"%s\" len=%zu -> 0x%08x", chars,
                                     length, cell);
             }
             if (cell == 0) {
-                ARMBAT_LOG_ERROR("Armbat",
+                TESSELLA_LOG_ERROR("Tessella",
                                     "jni: no room for a %zu byte string", length);
             } else {
                 std::memcpy(arena.Ptr(cell), chars, length);
@@ -2639,7 +2639,7 @@ struct JniBridge::Impl {
         });
         add(JNI_IDX(ReleaseStringUTFChars), [this](HleCall& call) {
             if (LogAllowed("jni-release-string", 8)) {
-                ARMBAT_LOG_INFO("Armbat",
+                TESSELLA_LOG_INFO("Tessella",
                                     "jni: ReleaseStringUTFChars 0x%08x", call.Arg(2));
             }
             // The pointer GetStringUTFChars handed out is a block of the HLE
@@ -2756,7 +2756,7 @@ struct JniBridge::Impl {
                 static_cast<std::uint64_t>(env->GetStringUTFLength(text));
             if (bytes > 0 && !arena.IsMapped(call.Arg(4), bytes)) {
                 if (LogAllowed("jni-utfregion-short", 4)) {
-                    ARMBAT_LOG_ERROR("Armbat",
+                    TESSELLA_LOG_ERROR("Tessella",
                                      "jni: GetStringUTFRegion needs %llu bytes at 0x%08x, the "
                                      "mapping does not hold them",
                                      static_cast<unsigned long long>(bytes), call.Arg(4));
@@ -2912,7 +2912,7 @@ struct JniBridge::Impl {
                 // A null field id reads as 0 and writes nowhere, and the guest
                 // rarely checks it: name it once.
                 if (LogAllowed("jni-missing-field", 32)) {
-                    ARMBAT_LOG_WARN("Armbat", "jni: GetFieldID(%s %s) not found", name.c_str(),
+                    TESSELLA_LOG_WARN("Tessella", "jni: GetFieldID(%s %s) not found", name.c_str(),
                                     signature.c_str());
                 }
                 call.Return(0);
@@ -2937,7 +2937,7 @@ struct JniBridge::Impl {
                 // A null field id reads as 0 and writes nowhere, and the guest
                 // rarely checks it: name it once.
                 if (LogAllowed("jni-missing-field", 32)) {
-                    ARMBAT_LOG_WARN("Armbat", "jni: GetStaticFieldID(%s %s) not found", name.c_str(),
+                    TESSELLA_LOG_WARN("Tessella", "jni: GetStaticFieldID(%s %s) not found", name.c_str(),
                                     signature.c_str());
                 }
                 call.Return(0);
@@ -2977,7 +2977,7 @@ struct JniBridge::Impl {
                 // "Throw nothing" is not a throw. ART treats a null throwable as
                 // a fatal JNI misuse and aborts the process, which for a
                 // container means the whole app dies with the guest's mistake.
-                ARMBAT_LOG_WARN("Armbat",
+                TESSELLA_LOG_WARN("Tessella",
                                     "jni: Throw of a null throwable ignored at 0x%08x",
                                     current_env_lr);
                 call.Return(0);
@@ -2990,7 +2990,7 @@ struct JniBridge::Impl {
             JNIEnv* env = HostEnv();
             jclass type = static_cast<jclass>(Resolve(call.Arg(1)));
             if (type == nullptr) {
-                ARMBAT_LOG_WARN("Armbat",
+                TESSELLA_LOG_WARN("Tessella",
                                     "jni: ThrowNew of a null class ignored at 0x%08x",
                                     current_env_lr);
                 call.Return(0);
@@ -3107,14 +3107,14 @@ struct JniBridge::Impl {
             const std::uint32_t address = call.Arg(1);
             const std::uint64_t capacity = static_cast<std::uint64_t>(call.Arg(2));
             if (capacity != 0 && !arena.IsMapped(address, capacity)) {
-                ARMBAT_LOG_ERROR("Armbat", "jni: direct buffer 0x%08x %llu bytes is not mapped",
+                TESSELLA_LOG_ERROR("Tessella", "jni: direct buffer 0x%08x %llu bytes is not mapped",
                                  address, static_cast<unsigned long long>(capacity));
                 call.Return(0);
                 return;
             }
             static std::atomic<int> big{0};
             if (capacity >= 65536 && big.fetch_add(1, std::memory_order_relaxed) < 8) {
-                ARMBAT_LOG_INFO("Armbat", "jni: guest direct buffer 0x%08x %llu bytes", address,
+                TESSELLA_LOG_INFO("Tessella", "jni: guest direct buffer 0x%08x %llu bytes", address,
                                 static_cast<unsigned long long>(capacity));
             }
             call.Return(Handle(env, env->NewDirectByteBuffer(arena.Ptr(address),
@@ -3274,7 +3274,7 @@ struct JniBridge::Impl {
         if (count >= kMaxMethods) {
             static std::atomic<int> reported{0};
             if (reported.fetch_add(1, std::memory_order_relaxed) < 4) {
-                ARMBAT_LOG_ERROR("Armbat", "jni: method table is full, %s%s is not callable",
+                TESSELLA_LOG_ERROR("Tessella", "jni: method table is full, %s%s is not callable",
                                  name.c_str(), signature.c_str());
             }
             return 0;
@@ -3297,7 +3297,7 @@ struct JniBridge::Impl {
         if (count >= kMaxFields) {
             static std::atomic<int> reported{0};
             if (reported.fetch_add(1, std::memory_order_relaxed) < 4) {
-                ARMBAT_LOG_ERROR("Armbat", "jni: field table is full, %s is not readable",
+                TESSELLA_LOG_ERROR("Tessella", "jni: field table is full, %s is not readable",
                                  signature.c_str());
             }
             return 0;
@@ -3508,7 +3508,7 @@ struct JniBridge::Impl {
     ArrayKind ArrayKindOf(JNIEnv* env, jobject object) {
         if (object == nullptr) {
             if (LogAllowed("jni-array-null", 4)) {
-                ARMBAT_LOG_ERROR("Armbat", "jni: %s got a null array",
+                TESSELLA_LOG_ERROR("Tessella", "jni: %s got a null array",
                                     EnvName(current_env_index));
             }
             return ArrayKind::kNone;
@@ -3556,7 +3556,7 @@ struct JniBridge::Impl {
             }
         }
         if (LogAllowed("jni-array-kind", 4)) {
-            ARMBAT_LOG_ERROR("Armbat", "jni: cannot tell the element type of %s",
+            TESSELLA_LOG_ERROR("Tessella", "jni: cannot tell the element type of %s",
                                 name.empty() ? "an object that is not an array" : name.c_str());
         }
         return ArrayKind::kNone;
@@ -3675,7 +3675,7 @@ struct JniBridge::Impl {
             imports.AllocateData(bytes == 0 ? 1 : static_cast<std::uint32_t>(bytes));
         if (block == 0) {
             if (LogAllowed("jni-noarray-block", 4)) {
-                ARMBAT_LOG_ERROR("Armbat", "jni: no guest block for %d array elements", length);
+                TESSELLA_LOG_ERROR("Tessella", "jni: no guest block for %d array elements", length);
             }
             call.Return(0);
             return;
@@ -3759,7 +3759,7 @@ struct JniBridge::Impl {
             // destination or a length that cannot be served turns into a body
             // the guest parses as garbage with nothing in the log to say why.
             if (array != nullptr && LogAllowed("jni-region-empty", 16)) {
-                ARMBAT_LOG_WARN("Armbat",
+                TESSELLA_LOG_WARN("Tessella",
                                 "jni: region skipped dest=0x%08x start=%d len=%d handle=%u",
                                 block, static_cast<int>(start), static_cast<int>(length),
                                 call.Arg(1));
@@ -3768,7 +3768,7 @@ struct JniBridge::Impl {
         }
         const jsize elements = static_cast<jsize>(MappedSpan(arena, block, bytes) / sizeof(T));
         if (elements < length && LogAllowed("jni-region-short", 8)) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                              "jni: GetArrayRegion of %d elements, %d fit the mapping", length,
                              elements);
         }
@@ -3779,7 +3779,7 @@ struct JniBridge::Impl {
             // guest may still hold is older and must not be flushed back.
             MarkMirrorClean(call.Arg(1));
             if (env->ExceptionCheck() && LogAllowed("jni-region-threw", 8)) {
-                ARMBAT_LOG_ERROR("Armbat", "jni: GetArrayRegion of %d elements threw", length);
+                TESSELLA_LOG_ERROR("Tessella", "jni: GetArrayRegion of %d elements threw", length);
             }
         }
     }
@@ -3797,7 +3797,7 @@ struct JniBridge::Impl {
         }
         const jsize elements = static_cast<jsize>(MappedSpan(arena, block, bytes) / sizeof(T));
         if (elements < length && LogAllowed("jni-setregion-short", 8)) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                              "jni: SetArrayRegion of %d elements, %d fit the mapping", length,
                              elements);
         }
@@ -3844,7 +3844,7 @@ struct JniBridge::Impl {
             !logged.insert(std::string(entry) + " " + name + signature).second) {
             return;
         }
-        ARMBAT_LOG_INFO("Armbat", "jni: %s on a null class: %s%s", entry, name.c_str(),
+        TESSELLA_LOG_INFO("Tessella", "jni: %s on a null class: %s%s", entry, name.c_str(),
                             signature.c_str());
     }
 
@@ -3855,8 +3855,8 @@ struct JniBridge::Impl {
         // Descriptors arrive from the registration pass, binary names from
         // FindClass; both spell the same class.
         if (name == "dalvik/system/DexClassLoader" || name == "Ldalvik/system/DexClassLoader;") {
-            return name.front() == 'L' ? "Ldev/armbat/GuestDexClassLoader;"
-                                       : "dev/armbat/GuestDexClassLoader";
+            return name.front() == 'L' ? "Ldev/tessella/runtime/GuestDexClassLoader;"
+                                       : "dev/tessella/runtime/GuestDexClassLoader";
         }
         return name;
     }
@@ -3947,7 +3947,7 @@ struct JniBridge::Impl {
                 // and the log says which one and that the pool is the reason.
                 static std::atomic<bool> reported{false};
                 if (!reported.exchange(true)) {
-                    ARMBAT_LOG_ERROR("Armbat", "jni: trampoline pool exhausted (%zu), dropped %s",
+                    TESSELLA_LOG_ERROR("Tessella", "jni: trampoline pool exhausted (%zu), dropped %s",
                                      kTrampolineCount, names[i].c_str());
                 }
                 natives.pop_back();
@@ -3987,7 +3987,7 @@ struct JniBridge::Impl {
         auto* code = reinterpret_cast<std::uint32_t*>(slot);
         ++trampolines_used;
         if (mprotect(slot, kTrampolineStride, PROT_READ | PROT_WRITE) != 0) {
-            ARMBAT_LOG_ERROR("Armbat", "jni: trampoline slot is not writable (%d)", errno);
+            TESSELLA_LOG_ERROR("Tessella", "jni: trampoline slot is not writable (%d)", errno);
             return nullptr;
         }
 
@@ -4013,7 +4013,7 @@ struct JniBridge::Impl {
         // The dispatcher address is materialised, not loaded from a literal: a
         // literal after `blr` would sit on the return address and the trampoline
         // would resume in the middle of it (SIGILL).
-        const std::uint64_t dispatcher = reinterpret_cast<std::uint64_t>(&ArmBatNativeDispatch);
+        const std::uint64_t dispatcher = reinterpret_cast<std::uint64_t>(&TessellaNativeDispatch);
         code[13] = 0xD2800000u | (static_cast<std::uint32_t>(dispatcher & 0xFFFFu) << 5) | 16u;
         code[14] = 0xF2800000u | (1u << 21) |
                    (static_cast<std::uint32_t>((dispatcher >> 16) & 0xFFFFu) << 5) | 16u;
@@ -4034,13 +4034,13 @@ struct JniBridge::Impl {
         __builtin___clear_cache(reinterpret_cast<char*>(slot),
                                 reinterpret_cast<char*>(slot) + kTrampolineStride);
         if (mprotect(slot, kTrampolineStride, PROT_READ | PROT_EXEC) != 0) {
-            ARMBAT_LOG_ERROR("Armbat", "jni: trampoline slot is not executable (%d)", errno);
+            TESSELLA_LOG_ERROR("Tessella", "jni: trampoline slot is not executable (%d)", errno);
             return nullptr;
         }
         return slot;
     }
 
-    static std::uint64_t ArmBatNativeDispatch(std::uint64_t* frame, std::uint64_t* stack_args,
+    static std::uint64_t TessellaNativeDispatch(std::uint64_t* frame, std::uint64_t* stack_args,
                                               std::uint32_t id);
     std::uint64_t Dispatch(std::uint64_t* frame, std::uint64_t* stack_args, std::uint32_t id);
 
@@ -4310,7 +4310,7 @@ struct JniBridge::Impl {
                         display_rr_resolved.store(true, std::memory_order_release);
                     }
                     if (display_get_refresh_rate != nullptr && method == display_get_refresh_rate) {
-                        const float hz = armbat::tessella::DisplayRefreshRate();
+                        const float hz = tessella::engine::DisplayRefreshRate();
                         std::uint32_t bits = 0;
                         std::memcpy(&bits, &hz, sizeof(bits));
                         call.Return(bits);
@@ -4387,14 +4387,14 @@ struct JniBridge::Impl {
         }
         const MethodRef* found = MethodAt(method_id);
         if (found == nullptr) {
-            ARMBAT_LOG_ERROR("Armbat", "jni: call with method id %u of %u", method_id,
+            TESSELLA_LOG_ERROR("Tessella", "jni: call with method id %u of %u", method_id,
                              method_count.load(std::memory_order_relaxed));
             call.Return(0);
             return;
         }
         const MethodRef& ref = *found;
         if (ref.method == nullptr || (family == 2 ? type == nullptr : object == nullptr)) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "jni: call %s on null receiver (family=%d)", ref.signature.c_str(),
                                 family);
             call.Return(0);
@@ -4426,11 +4426,11 @@ struct JniBridge::Impl {
             if (values.size() == 1 && values[0].l != nullptr) {
                 if (LogAllowed("getfiledata", 80)) {
                     const std::string path = StringOf(env, static_cast<jstring>(values[0].l));
-                    ARMBAT_LOG_INFO("Armbat",
+                    TESSELLA_LOG_INFO("Tessella",
                                         "jni: getFileDataBytes \"%s\"", path.c_str());
                 }
             } else if (LogAllowed("getfiledata-null", 8)) {
-                ARMBAT_LOG_INFO("Armbat",
+                TESSELLA_LOG_INFO("Tessella",
                                     "jni: getFileDataBytes with a null name: lr=0x%08x r0=0x%08x "
                                     "r1=0x%08x r2=0x%08x r3=0x%08x",
                                     current_env_lr, call.Machine().Reg(0), call.Machine().Reg(1),
@@ -4557,7 +4557,7 @@ struct JniBridge::Impl {
             return nullptr;
         }
         if (LogAllowed("jni-file", 64)) {
-            ARMBAT_LOG_INFO("Armbat", "jni: file path %s -> %s", original.c_str(),
+            TESSELLA_LOG_INFO("Tessella", "jni: file path %s -> %s", original.c_str(),
                             mapped.c_str());
         }
         return translated;
@@ -4587,7 +4587,7 @@ struct JniBridge::Impl {
             if (platform == nullptr) {
                 env->ExceptionClear();
             }
-            jclass guest = GuestClass("dev/armbat/GuestDexClassLoader");
+            jclass guest = GuestClass("dev/tessella/runtime/GuestDexClassLoader");
             if (platform != nullptr && guest != nullptr) {
                 found.constructor = env->GetMethodID(guest, "<init>", kSignature);
                 if (found.constructor == nullptr) {
@@ -4616,7 +4616,7 @@ struct JniBridge::Impl {
         const std::uint32_t method_id = call.Arg(2);
         const MethodRef* found = MethodAt(method_id);
         if (type == nullptr || found == nullptr) {
-            ARMBAT_LOG_ERROR("Armbat", "jni: NewObject with constructor id %u of %u", method_id,
+            TESSELLA_LOG_ERROR("Tessella", "jni: NewObject with constructor id %u of %u", method_id,
                              method_count.load(std::memory_order_relaxed));
             call.Return(0);
             return;
@@ -4678,7 +4678,7 @@ struct JniBridge::Impl {
         }
         const FieldRef& ref = *found;
         if (ref.field == nullptr || (is_static ? type == nullptr : object == nullptr)) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "jni: field %s on null receiver (static=%d)", ref.signature.c_str(),
                                 is_static ? 1 : 0);
             call.Return(0);
@@ -4882,7 +4882,7 @@ struct JniBridge::Impl {
         }
         HleCall call(machine_ref, arena);
         if (index < jni_calls.size() && !seen[index].exchange(true, std::memory_order_relaxed)) {
-            ARMBAT_LOG_INFO("Armbat",
+            TESSELLA_LOG_INFO("Tessella",
                                 "env call #%zu tid=%d r0=0x%08x r1=0x%08x r2=0x%08x r3=0x%08x", index,
                                 ::gettid(), machine_ref.Reg(0), machine_ref.Reg(1),
                                 machine_ref.Reg(2), machine_ref.Reg(3));
@@ -5159,7 +5159,7 @@ JniBridge::Impl* JniBridge::Impl::current = nullptr;
 thread_local std::vector<JniBridge::Impl::LateCritical> JniBridge::Impl::late_critical;
 thread_local int JniBridge::Impl::native_depth = 0;
 
-std::uint64_t JniBridge::Impl::ArmBatNativeDispatch(std::uint64_t* frame,
+std::uint64_t JniBridge::Impl::TessellaNativeDispatch(std::uint64_t* frame,
                                                     std::uint64_t* stack_args, std::uint32_t id) {
     Impl* bridge = current;
     if (bridge == nullptr) {
@@ -5187,7 +5187,7 @@ bool JniBridge::Impl::AnswersInstead(NativeMethod& method) {
         }
         method.answered = match ? 1 : 0;
         if (match) {
-            ARMBAT_LOG_INFO("Armbat", "jni: %s%s answered, not run (%s)", method.name.c_str(),
+            TESSELLA_LOG_INFO("Tessella", "jni: %s%s answered, not run (%s)", method.name.c_str(),
                             method.signature.c_str(), where.c_str());
         }
     }
@@ -5218,11 +5218,11 @@ std::uint64_t JniBridge::Impl::Dispatch(std::uint64_t* frame, std::uint64_t* sta
         return 0;
     }
     NativeMethod& method = natives[id];
-#if defined(ARMBAT_TRACY)
+#if defined(TESSELLA_TRACY)
     // The guest leaves for the platform here: a native that blocks shows up on
     // the timeline by its own name.
-    ARMBAT_ZONE("jni");
-    ARMBAT_ZONE_RENAME(method.name.c_str(), method.name.size());
+    TESSELLA_ZONE("jni");
+    TESSELLA_ZONE_RENAME(method.name.c_str(), method.name.size());
 #endif
     if (silencing.load(std::memory_order_relaxed) && AnswersInstead(method)) {
         // The method's caller gets a zero: an int or a boolean answer of "no",
@@ -5435,7 +5435,7 @@ std::uint64_t JniBridge::Impl::Dispatch(std::uint64_t* frame, std::uint64_t* sta
         // sees the null/zero answer a native that ran out of threads would give.
         static std::atomic<int> refused{0};
         if (refused.fetch_add(1, std::memory_order_relaxed) < 8) {
-            ARMBAT_LOG_ERROR("Armbat", "jni: no guest context for native 0x%08x %s", entry,
+            TESSELLA_LOG_ERROR("Tessella", "jni: no guest context for native 0x%08x %s", entry,
                                 signature.c_str());
         }
         r0 = 0;
@@ -5473,7 +5473,7 @@ std::uint64_t JniBridge::Impl::Dispatch(std::uint64_t* frame, std::uint64_t* sta
             if (result == nullptr) {
                 static std::atomic<int> reported{0};
                 if (r0 != 0 || reported.fetch_add(1) < 8) {
-                    ARMBAT_LOG_WARN("Armbat",
+                    TESSELLA_LOG_WARN("Tessella",
                                         "jni: native 0x%08x %s returned r0=%u (null object)",
                                         entry, signature.c_str(), r0);
                 }
@@ -5569,7 +5569,7 @@ std::string JniBridge::RegisterExports(JNIEnv* env, jobject loader) {
     // is the one place where the caller's loader -- the application's, not the
     // archive's -- can resolve it. A guest thread cannot: its loader sees only the
     // archive and the framework.
-    jclass helper = env->FindClass("dev/armbat/GuestAudio");
+    jclass helper = env->FindClass("dev/tessella/runtime/GuestAudio");
     if (helper != nullptr) {
         jmethodID adjust = env->GetStaticMethodID(helper, "adjust", "(Ljava/lang/Object;)V");
         if (adjust != nullptr) {
@@ -5582,7 +5582,7 @@ std::string JniBridge::RegisterExports(JNIEnv* env, jobject loader) {
         env->ExceptionClear();
     }
     if (g_audio_helper == nullptr && LogAllowed("audio-helper", 2)) {
-        ARMBAT_LOG_INFO("Armbat", "audio: start threshold helper unresolved");
+        TESSELLA_LOG_INFO("Tessella", "audio: start threshold helper unresolved");
     }
     // Framework classes, so any loader resolves them; this is simply a place
     // with an env and nothing pending.
@@ -5616,4 +5616,4 @@ std::uint32_t JniBridge::GuestEnv() const { return impl_->env_pointer; }
 
 std::uint32_t JniBridge::GuestVm() const { return impl_->vm_pointer; }
 
-}  // namespace armbat
+}  // namespace tessella

@@ -197,7 +197,7 @@ GUEST_EXPORT void bench_vfp_reg(u32 iterations) {
 }
 
 // Reads FPSCR back from the guest after a saturating add. QC (bit 27) must be
-// set; this is what proves the FPSR handling is still correct after Armbat's
+// set; this is what proves the FPSR handling is still correct after Tessella's
 // block-entry MSR removal.
 GUEST_EXPORT void read_fpscr_after_qadd(const s16* a, const s16* b, u32 count) {
     s16 tmp[8];

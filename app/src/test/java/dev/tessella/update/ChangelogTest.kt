@@ -48,7 +48,7 @@ class ChangelogTest {
 
 class TessellaAssetNameTest {
     @Test fun tessellaAssetNamesCarryVersionCode() {
-        assertEquals("1.0.1" to 101, dev.armbat.UpdateRules.versionOf("tessella-1.0.1-101.apk"))
-        assertEquals("1.0.1" to 101, dev.armbat.UpdateRules.versionOf("tessella-1.0.1-101-unsigned.apk"))
+        assertEquals("1.0.1" to 101, dev.tessella.runtime.UpdateRules.versionOf("tessella-1.0.1-101.apk"))
+        assertEquals("1.0.1" to 101, dev.tessella.runtime.UpdateRules.versionOf("tessella-1.0.1-101-unsigned.apk"))
     }
 }

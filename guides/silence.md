@@ -16,11 +16,7 @@ one package is started and nothing else.
 
 The symptom is an app that exits by itself a few seconds after launch because
 of its own protection library. For INCA GameGuard that library is
-`libstub.so`. Both Crisis Fire packages in issues #72 and #73 die this way on
-current builds:
-
-- https://github.com/dima-xd/armbat/issues/72
-- https://github.com/dima-xd/armbat/issues/73
+`libstub.so`.
 
 Do not use it for every app that crashes: if the app does not fail inside its
 own protection library, the entries do nothing.
@@ -94,7 +90,7 @@ shown and edited by the same editor as user entries.
 
 ## Where the entries are kept
 
-The editor writes `/sdcard/armbat/silence/<package>` for each package it
+The editor writes `/sdcard/Tessella/silence/<package>` for each package it
 changes. The app card is the only place where these entries are seen and
 changed.
 

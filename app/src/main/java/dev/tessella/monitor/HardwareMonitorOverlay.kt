@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.armbat.R
+import dev.tessella.runtime.R
 import dev.tessella.engine.ExecutionMode
 import kotlin.math.roundToInt
 

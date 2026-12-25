@@ -34,8 +34,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.armbat.ApkInfo
-import dev.armbat.R
+import dev.tessella.runtime.ApkInfo
+import dev.tessella.runtime.R
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.engine.InspectorAnalyzer
 import dev.tessella.engine.LastRunReport

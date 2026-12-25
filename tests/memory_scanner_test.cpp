@@ -11,9 +11,9 @@
 #include <unistd.h>
 #include <vector>
 
-#include "armbat/crash_handler.h"
-#include "armbat/guest_arena.h"
-#include "armbat/tessella_cheats.h"
+#include "tessella/crash_handler.h"
+#include "tessella/guest_arena.h"
+#include "tessella/tessella_cheats.h"
 
 namespace {
 
@@ -39,12 +39,12 @@ int main() {
     printf("memory_scanner_test\n");
 
     constexpr std::uint64_t kArenaBytes = 16u << 20;
-    armbat::GuestArena arena(kArenaBytes);
+    tessella::GuestArena arena(kArenaBytes);
     Check(arena.Ok(), "guest arena reserved");
     if (!arena.Ok()) return 1;
 
-    armbat::InstallCrashHandler();
-    armbat::SetCrashArena(arena.Base(), static_cast<std::size_t>(arena.Size()));
+    tessella::InstallCrashHandler();
+    tessella::SetCrashArena(arena.Base(), static_cast<std::size_t>(arena.Size()));
 
     const long page_raw = ::sysconf(_SC_PAGESIZE);
     const std::size_t page_size = page_raw > 0 ? static_cast<std::size_t>(page_raw) : 4096;
@@ -77,11 +77,11 @@ int main() {
     Check(::mprotect(arena.Ptr(kProtectedPage), page_size, PROT_NONE) == 0,
           "flip race-target page to PROT_NONE");
 
-    armbat::tessella::cheats::SetArena(&arena);
+    tessella::engine::cheats::SetArena(&arena);
 
     // 1. Exact Int32 search survives PROT_NONE page and skips read-only page.
-    const long long n1 = armbat::tessella::cheats::Search(
-        4, armbat::tessella::cheats::Compare::kEqual, 100);
+    const long long n1 = tessella::engine::cheats::Search(
+        4, tessella::engine::cheats::Compare::kEqual, 100);
     Check(n1 == 2, "Int32 exact search finds exactly 2 matches and survives PROT_NONE");
     Check(!IsSigsegvBlocked(), "SIGSEGV remains unblocked after search across PROT_NONE");
 
@@ -90,61 +90,61 @@ int main() {
     std::memcpy(arena.Ptr(kHpAddr), &bumped_hp, sizeof(bumped_hp));
 
     // 2. Refine Increased -> narrows strictly to kHpAddr.
-    const long long n2 = armbat::tessella::cheats::Refine(
-        armbat::tessella::cheats::Compare::kIncreased, 0);
+    const long long n2 = tessella::engine::cheats::Refine(
+        tessella::engine::cheats::Compare::kIncreased, 0);
     Check(n2 == 1, "Refine(Increased) narrows candidates to 1");
-    const auto hits = armbat::tessella::cheats::Candidates(16);
+    const auto hits = tessella::engine::cheats::Candidates(16);
     Check(hits.size() == 1 && hits[0].address == kHpAddr && hits[0].value == 150,
           "Candidates returns exact HP address and updated value");
 
     // 3. Write & ReadAddresses
-    Check(armbat::tessella::cheats::Write(kHpAddr, 4, 999), "Write updates HP to 999");
+    Check(tessella::engine::cheats::Write(kHpAddr, 4, 999), "Write updates HP to 999");
     long long read_back = 0;
-    Check(armbat::tessella::cheats::Read(kHpAddr, 4, &read_back) && read_back == 999,
+    Check(tessella::engine::cheats::Read(kHpAddr, 4, &read_back) && read_back == 999,
           "Read confirms written value 999");
 
-    const auto batch = armbat::tessella::cheats::ReadAddresses(
+    const auto batch = tessella::engine::cheats::ReadAddresses(
         {kHpAddr, kProtectedPage + 4, kUnmappedAddr, kReadOnlyPage + 4}, 4);
     Check(batch.size() == 1 && batch[0].address == kHpAddr && batch[0].value == 999,
           "ReadAddresses safely filters out PROT_NONE, unmapped, and read-only addresses");
 
     // 4. Protection against invalid / PROT_NONE writes
-    Check(!armbat::tessella::cheats::Write(kProtectedPage + 4, 4, 42),
+    Check(!tessella::engine::cheats::Write(kProtectedPage + 4, 4, 42),
           "Write returns false safely on PROT_NONE page");
-    Check(!armbat::tessella::cheats::Write(kUnmappedAddr, 4, 42),
+    Check(!tessella::engine::cheats::Write(kUnmappedAddr, 4, 42),
           "Write returns false safely on unmapped address");
-    Check(!armbat::tessella::cheats::Write(kReadOnlyPage + 4, 4, 42),
+    Check(!tessella::engine::cheats::Write(kReadOnlyPage + 4, 4, 42),
           "Write returns false safely on read-only page");
     Check(!IsSigsegvBlocked(), "SIGSEGV remains unblocked after guarded writes");
 
     // 5. Int16 and Float exact search + Changed refinement
-    Check(armbat::tessella::cheats::Search(2, armbat::tessella::cheats::Compare::kEqual, 30) >= 1,
+    Check(tessella::engine::cheats::Search(2, tessella::engine::cheats::Compare::kEqual, 30) >= 1,
           "Int16 exact search locates ammo");
     const std::int16_t spent_ammo = 29;
     std::memcpy(arena.Ptr(kAmmoAddr), &spent_ammo, sizeof(spent_ammo));
-    Check(armbat::tessella::cheats::Refine(armbat::tessella::cheats::Compare::kChanged, 0) == 1,
+    Check(tessella::engine::cheats::Refine(tessella::engine::cheats::Compare::kChanged, 0) == 1,
           "Int16 Refine(Changed) isolates ammo");
 
-    Check(armbat::tessella::cheats::Search(8, armbat::tessella::cheats::Compare::kEqual, 75) == 1,
+    Check(tessella::engine::cheats::Search(8, tessella::engine::cheats::Compare::kEqual, 75) == 1,
           "Float exact search locates stamina");
 
     // 6. Freeze & UnfreezeAll
-    armbat::tessella::cheats::Freeze(kHpAddr, 4, 777);
+    tessella::engine::cheats::Freeze(kHpAddr, 4, 777);
     const std::int32_t damage = 10;
     std::memcpy(arena.Ptr(kHpAddr), &damage, sizeof(damage));
     std::this_thread::sleep_for(std::chrono::milliseconds(260));
-    Check(armbat::tessella::cheats::Read(kHpAddr, 4, &read_back) && read_back == 777,
+    Check(tessella::engine::cheats::Read(kHpAddr, 4, &read_back) && read_back == 777,
           "Freeze reapplies frozen value (777) after mutation");
 
-    armbat::tessella::cheats::UnfreezeAll();
+    tessella::engine::cheats::UnfreezeAll();
     std::this_thread::sleep_for(std::chrono::milliseconds(160));
     std::memcpy(arena.Ptr(kHpAddr), &damage, sizeof(damage));
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    Check(armbat::tessella::cheats::Read(kHpAddr, 4, &read_back) && read_back == 10,
+    Check(tessella::engine::cheats::Read(kHpAddr, 4, &read_back) && read_back == 10,
           "UnfreezeAll stops rewriting value");
 
-    armbat::tessella::cheats::Reset();
-    armbat::tessella::cheats::SetArena(nullptr);
+    tessella::engine::cheats::Reset();
+    tessella::engine::cheats::SetArena(nullptr);
 
     printf("memory_scanner_test: %d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;

@@ -3,11 +3,11 @@ package dev.tessella.engine
 /**
  * Ponte JNI do motor híbrido e da camada de mods (runtime/src/jni/tessella_jni.cpp).
  *
- * A biblioteca é a mesma do container (armbat_jni); carregá-la de novo é no-op.
+ * A biblioteca é a mesma do container (tessella_jni); carregá-la de novo é no-op.
  */
 object TessellaNative {
     init {
-        System.loadLibrary("armbat_jni")
+        System.loadLibrary("tessella_jni")
     }
 
     /** [mode]: 0 = JIT dinâmico, 1 = recompilação estática completa, 2 = híbrido. */

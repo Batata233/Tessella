@@ -4,7 +4,7 @@
 #include <android/log.h>
 #include <android/looper.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -27,21 +27,21 @@
 #include <utility>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_apk.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_heap.h"
-#include "armbat/guest_input.h"
-#include "armbat/tessella_tweaks.h"
-#include "armbat/guest_kernel.h"
-#include "armbat/guest_memory.h"
-#include "armbat/guest_modules.h"
-#include "armbat/guest_properties.h"
-#include "armbat/handles.h"
-#include "armbat/hle.h"
-#include "armbat/image_enhance.h"
-#include "armbat/jni_bridge.h"
-#include "armbat/trace.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_apk.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_heap.h"
+#include "tessella/guest_input.h"
+#include "tessella/tessella_tweaks.h"
+#include "tessella/guest_kernel.h"
+#include "tessella/guest_memory.h"
+#include "tessella/guest_modules.h"
+#include "tessella/guest_properties.h"
+#include "tessella/handles.h"
+#include "tessella/hle.h"
+#include "tessella/image_enhance.h"
+#include "tessella/jni_bridge.h"
+#include "tessella/trace.h"
 
 // The Android platform libraries an ARMv7 native activity imports: assets,
 // configuration, window, looper, input and EGL. The Java side of the platform
@@ -51,7 +51,7 @@
 // and the only data EGL exchanges are int arrays, which are copied across the
 // address-space boundary.
 
-namespace armbat {
+namespace tessella {
 
 namespace {
 
@@ -84,7 +84,7 @@ void Log(const std::string& line) {
             return;
         }
     }
-    ARMBAT_LOG_TEXT(LogLevel::Debug, "Armbat", line);
+    TESSELLA_LOG_TEXT(LogLevel::Debug, "Tessella", line);
 }
 
 // The host window behind a guest handle and one of its dimensions. The window
@@ -141,7 +141,7 @@ const WindowFunctions& Windows() {
 // one reference of its own -- the one the container took when the window was
 // registered -- so a release can only give back what an acquire took, never the
 // window under a guest that is still drawing on it.
-ARMBAT_LOCKABLE(std::mutex, g_window_lock);
+TESSELLA_LOCKABLE(std::mutex, g_window_lock);
 std::unordered_map<std::uint32_t, int> g_window_extra;
 
 // ---- assets ---------------------------------------------------------------
@@ -207,7 +207,7 @@ std::vector<ManagerEntry> g_managers;
 // read is a use-after-free of the host heap, not a guest error.
 // Named for the profiler: every asset open takes this, and a pack being inflated
 // while the engine waits for its files is exactly the shape of a startup stall.
-ARMBAT_LOCKABLE(std::mutex, g_asset_mutex);
+TESSELLA_LOCKABLE(std::mutex, g_asset_mutex);
 
 // A handle that leaves the container is a table slot plus one, tagged with the
 // slot's serial, and never zero: the guest compares what the platform returned
@@ -405,7 +405,7 @@ Looper* CreateThreadLooper() {
         g_thread_looper->host = ::ALooper_forThread();
         if (g_thread_looper->host != nullptr) {
             ::ALooper_acquire(g_thread_looper->host);
-            ARMBAT_LOG_INFO("Armbat", "looper: %u is the platform looper of tid=%d", handle,
+            TESSELLA_LOG_INFO("Tessella", "looper: %u is the platform looper of tid=%d", handle,
                             ::gettid());
         }
     }
@@ -569,7 +569,7 @@ struct InputSlot {
 };
 
 std::vector<InputSlot> g_input_slots;
-ARMBAT_LOCKABLE(std::mutex, g_input_mutex);
+TESSELLA_LOCKABLE(std::mutex, g_input_mutex);
 
 // One wait on this thread's looper. ALOOPER_POLL_CALLBACK means "a source ran,
 // the wait is not over": ALooper_pollAll drains those and only then answers.
@@ -923,7 +923,7 @@ struct BitmapLock {
     jobject bitmap = nullptr;  // strong reference, released on unlock
 };
 
-ARMBAT_LOCKABLE(std::mutex, g_bitmap_mutex);
+TESSELLA_LOCKABLE(std::mutex, g_bitmap_mutex);
 std::vector<BitmapLock> g_bitmap_locks;
 
 // Caller holds g_bitmap_mutex. Objects are compared rather than handles: the
@@ -941,7 +941,7 @@ std::size_t FindBitmapLock(JNIEnv* env, jobject bitmap) {
 // The guest's AConfiguration handles, each backed by a host AConfiguration.
 // Every entry point holds the lock across its host call, so a delete on another
 // thread cannot free a configuration in use.
-ARMBAT_LOCKABLE(std::mutex, g_configuration_mutex);
+TESSELLA_LOCKABLE(std::mutex, g_configuration_mutex);
 std::unordered_map<std::uint32_t, AConfiguration*> g_configurations;
 
 // Caller holds g_configuration_mutex. Null for a handle the table does not hold.
@@ -1120,7 +1120,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         // timeline: a pack that takes milliseconds names itself.
         AAsset* opened = nullptr;
         {
-            ARMBAT_ZONE("asset.open");
+            TESSELLA_ZONE("asset.open");
             opened = manager != nullptr
                          ? AAssetManager_open(manager, name.c_str(),
                                               static_cast<int>(call.Arg(2)))
@@ -1782,7 +1782,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         const LooperSource source{call.Arg(1), call.Arg(2), call.Arg(3), call.Arg(4),
                                   call.Arg(5)};
         LooperAddSource(*looper, source);
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                             "looper: addFd fd=%d ident=%d events=0x%x callback=0x%08x data=0x%08x",
                             static_cast<int>(source.fd), static_cast<int>(source.ident),
                             static_cast<unsigned>(source.events), source.callback, source.data);
@@ -1840,7 +1840,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
             }
             LooperAddSource(*looper, source);
         }
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                             "input: attachLooper looper=%u ident=%d callback=0x%08x data=0x%08x",
                             static_cast<unsigned>(looper->handle),
                             static_cast<int>(source.ident), source.callback, source.data);
@@ -2129,7 +2129,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         // das dele, se pediu alguma) e, se nenhuma configuração atender, a
         // lista original é usada.
         const std::vector<std::int32_t> original = attribs;
-        if (const int samples = armbat::tessella::Msaa(); samples > 1) {
+        if (const int samples = tessella::engine::Msaa(); samples > 1) {
             constexpr std::int32_t kNone = 0x3038, kSamples = 0x3031, kSampleBuffers = 0x3032;
             std::vector<std::int32_t> forced;
             for (std::size_t i = 0; i + 1 < attribs.size() && attribs[i] != kNone; i += 2) {
@@ -2152,20 +2152,20 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
                 : 0;
         if (attribs != original) {
             if (result == 0 || found == 0) {
-                armbat::tessella::RecordMsaaResult(false, true);
-                ARMBAT_LOG_INFO("Tessella", "msaa: nenhuma configuração com %d amostras; usando a do jogo",
-                                armbat::tessella::Msaa());
+                tessella::engine::RecordMsaaResult(false, true);
+                TESSELLA_LOG_INFO("Tessella", "msaa: nenhuma configuração com %d amostras; usando a do jogo",
+                                tessella::engine::Msaa());
                 attribs = original;
                 found = 0;
                 result = (function != nullptr && display != nullptr)
                              ? function(display, attribs.data(), configs.data(), capacity, &found)
                              : 0;
             } else {
-                armbat::tessella::RecordMsaaResult(true, false);
+                tessella::engine::RecordMsaaResult(true, false);
                 static std::atomic<bool> logged{false};
                 if (!logged.exchange(true)) {
-                    ARMBAT_LOG_INFO("Tessella", "msaa: %d amostras forçadas (%d configurações)",
-                                    armbat::tessella::Msaa(), found);
+                    TESSELLA_LOG_INFO("Tessella", "msaa: %d amostras forçadas (%d configurações)",
+                                    tessella::engine::Msaa(), found);
                 }
             }
         }
@@ -2299,7 +2299,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
             return 0;
         }
         const int guest_req = g_guest_swap_interval.load(std::memory_order_relaxed);
-        const bool unlocked = armbat::tessella::FpsUnlocked();
+        const bool unlocked = tessella::engine::FpsUnlocked();
         const int desired = (unlocked && guest_req > 0) ? 0 : guest_req;
         if (!force && g_applied_swap_interval.load(std::memory_order_relaxed) == desired) {
             return 1;
@@ -2318,15 +2318,15 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         }
         if (ok != 0) {
             g_applied_swap_interval.store(applied, std::memory_order_relaxed);
-            armbat::tessella::RecordSwapInterval(guest_req, applied, zero_rejected);
+            tessella::engine::RecordSwapInterval(guest_req, applied, zero_rejected);
             static std::atomic<int> last_logged{-999};
             if (last_logged.exchange(applied, std::memory_order_relaxed) != applied) {
-                ARMBAT_LOG_INFO("Tessella",
+                TESSELLA_LOG_INFO("Tessella",
                                 "fps: native eglSwapInterval(guest=%d, unlock=%d) -> applied=%d",
                                 guest_req, unlocked ? 1 : 0, applied);
             }
         } else if (zero_rejected) {
-            armbat::tessella::RecordSwapInterval(guest_req, guest_req, true);
+            tessella::engine::RecordSwapInterval(guest_req, guest_req, true);
         }
         return ok;
     };
@@ -2350,7 +2350,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
             image::CurrentContext(context);
             if (display != nullptr && draw != nullptr && context != nullptr) {
                 g_applied_swap_interval.store(-1, std::memory_order_relaxed);
-                if (armbat::tessella::FpsUnlocked()) {
+                if (tessella::engine::FpsUnlocked()) {
                     apply_swap_interval(display, /*force=*/true);
                 }
             }
@@ -2373,12 +2373,12 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
         // The frame is finished: what the guest drew into the offscreen target
         // is sharpened into the real backbuffer now, before it is handed over.
         image::Present(display, surface);
-        const std::uint64_t swaps = armbat::tessella::PaceFrame();
+        const std::uint64_t swaps = tessella::engine::PaceFrame();
         double measured_fps = 0.0;
         int target_fps = 0;
         bool unlocked = false;
-        if (armbat::tessella::SampleSwapCadence(swaps, &measured_fps, &target_fps, &unlocked)) {
-            ARMBAT_LOG_INFO("Tessella", "fps: measured %.1f fps (target=%d, unlock=%d, swaps=%llu)",
+        if (tessella::engine::SampleSwapCadence(swaps, &measured_fps, &target_fps, &unlocked)) {
+            TESSELLA_LOG_INFO("Tessella", "fps: measured %.1f fps (target=%d, unlock=%d, swaps=%llu)",
                             measured_fps, target_fps, unlocked ? 1 : 0,
                             static_cast<unsigned long long>(swaps));
         }
@@ -2541,7 +2541,7 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
             if (address == 0) {
                 // Kept at warning level: a renderer that validates its function
                 // table (Skia, Flutter's) gives up on one null without saying which.
-                ARMBAT_LOG_WARN("Armbat", "eglGetProcAddress(%s) -> null", name.c_str());
+                TESSELLA_LOG_WARN("Tessella", "eglGetProcAddress(%s) -> null", name.c_str());
             } else {
                 Log("eglGetProcAddress(" + name + ") -> " + std::to_string(address));
             }
@@ -2717,4 +2717,4 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
     RegisterMediaFunctions(registry);
 }
 
-}  // namespace armbat
+}  // namespace tessella

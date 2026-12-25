@@ -1,10 +1,10 @@
-#include "armbat/handles.h"
+#include "tessella/handles.h"
 
 #include <mutex>
 #include <unordered_map>
 #include <vector>
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 std::mutex g_mutex;
@@ -51,4 +51,4 @@ std::uint32_t FindHostHandle(void* host) {
     return existing != g_handles.end() ? existing->second : 0;
 }
 
-}  // namespace armbat
+}  // namespace tessella

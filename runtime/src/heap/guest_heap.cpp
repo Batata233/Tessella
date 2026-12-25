@@ -1,8 +1,8 @@
-#include "armbat/guest_heap.h"
+#include "tessella/guest_heap.h"
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 
 #include <algorithm>
 #include <atomic>
@@ -11,11 +11,11 @@
 #include <cstring>
 #include <string>
 
-#include "armbat/guest_arena.h"
-#include "armbat/a32_machine.h"
-#include "armbat/hle.h"
+#include "tessella/guest_arena.h"
+#include "tessella/a32_machine.h"
+#include "tessella/hle.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 constexpr std::uint32_t kHeaderSize = 8;
@@ -112,13 +112,13 @@ void GuestHeap::UnlinkFree(std::uint32_t address) {
     std::memcpy(&previous, arena_.Ptr(address + kHeaderSize + 4), sizeof(previous));
 
     if (next != 0 && (next < base_ || next >= base_ + size_)) {
-        ARMBAT_LOG_ERROR("Armbat",
+        TESSELLA_LOG_ERROR("Tessella",
                             "heap: corrupt free list block=0x%08x next=0x%08x prev=0x%08x",
                             address, next, previous);
         next = 0;
     }
     if (previous != 0 && (previous < base_ || previous >= base_ + size_)) {
-        ARMBAT_LOG_ERROR("Armbat",
+        TESSELLA_LOG_ERROR("Tessella",
                             "heap: corrupt free list block=0x%08x next=0x%08x prev=0x%08x",
                             address, next, previous);
         previous = 0;
@@ -158,12 +158,12 @@ bool GuestHeap::CheckHeap(const char* operation) {
         history[history_count % 8] = HistoryEntry{block, raw, stored_previous};
         ++history_count;
         if (block_size < kMinBlock || (block_size % kAlign) != 0 || block + block_size > end) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap check after %s: block 0x%08x raw=0x%08x previous=%u free=0x%08x",
                                 operation, block, raw, previous_size, free_head_);
             for (int i = 0; i < 8 && i < history_count; ++i) {
                 const HistoryEntry& entry = history[(history_count - 1 - i) % 8];
-                ARMBAT_LOG_ERROR("Armbat",
+                TESSELLA_LOG_ERROR("Tessella",
                                     "  block 0x%08x raw=0x%08x stored_previous=%u", entry.block,
                                     entry.raw, entry.stored_previous);
             }
@@ -176,7 +176,7 @@ bool GuestHeap::CheckHeap(const char* operation) {
                     std::memcpy(&words[i], arena_.Ptr(row + static_cast<std::uint32_t>(i) * 4),
                                 sizeof(std::uint32_t));
                 }
-                ARMBAT_LOG_ERROR("Armbat",
+                TESSELLA_LOG_ERROR("Tessella",
                                     "  mem 0x%08x: %08x %08x %08x %08x %08x %08x %08x %08x", row,
                                     words[0], words[1], words[2], words[3], words[4], words[5],
                                     words[6], words[7]);
@@ -185,12 +185,12 @@ bool GuestHeap::CheckHeap(const char* operation) {
             return false;
         }
         if (stored_previous != previous_size) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                 "heap check after %s: block 0x%08x stored_previous=%u expected=%u used=%d",
                 operation, block, stored_previous, previous_size, (raw & kUsedBit) != 0);
             for (int i = 0; i < 8 && i < history_count; ++i) {
                 const HistoryEntry& entry = history[(history_count - 1 - i) % 8];
-                ARMBAT_LOG_ERROR("Armbat",
+                TESSELLA_LOG_ERROR("Tessella",
                                     "  block 0x%08x raw=0x%08x stored_previous=%u", entry.block,
                                     entry.raw, entry.stored_previous);
             }
@@ -200,14 +200,14 @@ bool GuestHeap::CheckHeap(const char* operation) {
         previous_size = block_size;
         block += block_size;
         if (++blocks > 200000) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap check after %s: no end after %d blocks", operation, blocks);
             check_reported_ = true;
             return false;
         }
     }
     if (block != end) {
-        ARMBAT_LOG_ERROR("Armbat",
+        TESSELLA_LOG_ERROR("Tessella",
                             "heap check after %s: blocks end at 0x%08x, heap ends at 0x%08x",
                             operation, block, end);
         check_reported_ = true;
@@ -220,7 +220,7 @@ bool GuestHeap::CheckHeap(const char* operation) {
     while (free_block != 0) {
         if (free_block < base_ || free_block >= end ||
             ((free_block - base_) % kAlign) != 0) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap check after %s: free list entry 0x%08x is out of range",
                                 operation, free_block);
             check_reported_ = true;
@@ -229,7 +229,7 @@ bool GuestHeap::CheckHeap(const char* operation) {
         std::uint32_t raw = 0;
         std::memcpy(&raw, arena_.Ptr(free_block), sizeof(raw));
         if ((raw & kUsedBit) != 0) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap check after %s: free list block 0x%08x is marked used",
                                 operation, free_block);
             check_reported_ = true;
@@ -240,7 +240,7 @@ bool GuestHeap::CheckHeap(const char* operation) {
         std::memcpy(&next, arena_.Ptr(free_block + kHeaderSize), sizeof(next));
         std::memcpy(&previous, arena_.Ptr(free_block + kHeaderSize + 4), sizeof(previous));
         if (previous != link_previous) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap check after %s: free list block 0x%08x previous=0x%08x "
                                 "expected=0x%08x",
                                 operation, free_block, previous, link_previous);
@@ -250,7 +250,7 @@ bool GuestHeap::CheckHeap(const char* operation) {
         link_previous = free_block;
         free_block = next;
         if (++links > 200000) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap check after %s: free list does not end", operation);
             check_reported_ = true;
             return false;
@@ -277,14 +277,14 @@ std::uint32_t GuestHeap::Allocate(std::uint32_t size) {
         // would read host memory at an address the guest chose.
         if (block < base_ || block >= end || ((block - base_) % kAlign) != 0 ||
             ++steps > 200000) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap: corrupt free list at 0x%08x (step %u)", block, steps);
             break;
         }
         const std::uint32_t block_size = BlockSize(block);
         if (block_size < kMinBlock || block_size % kAlign != 0 ||
             std::uint64_t(block) + block_size > end) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap: corrupt free block 0x%08x size=%u", block, block_size);
             break;
         }
@@ -314,7 +314,7 @@ std::uint32_t GuestHeap::Allocate(std::uint32_t size) {
 
     static std::atomic<int> reported{0};
     if (reported.fetch_add(1) < 12) {
-        ARMBAT_LOG_ERROR("Armbat",
+        TESSELLA_LOG_ERROR("Tessella",
                             "heap: no block for %u bytes (need %u, in_use %u of %u)", size, need,
                             in_use_, size_);
     }
@@ -491,7 +491,7 @@ bool GuestHeap::Release(std::uint32_t address) {
     std::uint32_t size = BlockSize(block);
     const std::uint32_t end = base_ + size_;
     if (size < kMinBlock || size % kAlign != 0 || block + size > end) {
-        ARMBAT_LOG_ERROR("Armbat",
+        TESSELLA_LOG_ERROR("Tessella",
                             "heap: free 0x%08x has corrupt header 0x%08x size=%u", address, block,
                             size);
         return false;
@@ -502,7 +502,7 @@ bool GuestHeap::Release(std::uint32_t address) {
     if (after < end && !BlockUsed(after)) {
         const std::uint32_t after_size = BlockSize(after);
         if (after_size < kMinBlock || after_size % kAlign != 0 || after + after_size > end) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap: free 0x%08x next block 0x%08x has corrupt header size=%u",
                                 address, after, after_size);
         } else {
@@ -518,7 +518,7 @@ bool GuestHeap::Release(std::uint32_t address) {
     }();
     if (previous_size != 0) {
         if (previous_size % kAlign != 0 || previous_size > block - base_) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "heap: free 0x%08x block 0x%08x has corrupt previous_size=%u",
                                 address, block, previous_size);
         } else {
@@ -527,7 +527,7 @@ bool GuestHeap::Release(std::uint32_t address) {
                 const std::uint32_t previous_block_size = BlockSize(previous);
                 if (previous_block_size < kMinBlock || previous_block_size % kAlign != 0 ||
                     previous + previous_block_size > end) {
-                    ARMBAT_LOG_ERROR("Armbat",
+                    TESSELLA_LOG_ERROR("Tessella",
                         "heap: free 0x%08x previous block 0x%08x has corrupt header size=%u",
                         address, previous, previous_block_size);
                 } else {
@@ -583,7 +583,7 @@ void GuestHeap::RegisterFunctions(HleRegistry& registry) {
             const std::uint32_t caller = call.Machine().Reg(14);
             static std::atomic<int> reported{0};
             if (reported.fetch_add(1) < 24) {
-                ARMBAT_LOG_ERROR("Armbat",
+                TESSELLA_LOG_ERROR("Tessella",
                                     "heap: free(0x%08x) rejected, caller lr=0x%08x", address,
                                     caller);
             }
@@ -655,7 +655,7 @@ void GuestHeap::RegisterFunctions(HleRegistry& registry) {
         if (address == 0) {
             static std::atomic<int> reported{0};
             if (reported.fetch_add(1) < 8) {
-                ARMBAT_LOG_ERROR("Armbat",
+                TESSELLA_LOG_ERROR("Tessella",
                                     "heap: operator new(%u) failed, caller lr=0x%08x",
                                     call.Arg(0), call.Machine().Reg(14));
             }
@@ -694,4 +694,4 @@ void GuestHeap::RegisterFunctions(HleRegistry& registry) {
     });
 }
 
-}  // namespace armbat
+}  // namespace tessella

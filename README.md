@@ -5,10 +5,9 @@ mods, controles físicos e uma interface nova.**
 *Run 32-bit ARM Android games on 64-bit-only devices — with ahead-of-time translation,
 mods, physical controls and a new interface.*
 
-Tessella é um fork do [armbat](https://github.com/dima-xd/armbat) de dima-xd
-(Apache-2.0). O núcleo do armbat — tradução A32→ARM64 pelo Dynarmic, o linker/libc
-reais do Android 7 e o HLE de JNI/EGL/GLES/OpenSL — continua sendo a base; a
-documentação original está em [docs/ARMBAT_README.md](docs/ARMBAT_README.md).
+O Tessella executa APKs Android ARM 32-bit (`armeabi-v7a`/`armeabi`) em aparelhos
+64-bit modernos com tradução A32→ARM64 pelo Dynarmic, linker/libc reais do Android 7
+e HLE de JNI/EGL/GLES/OpenSL, sem necessidade de root.
 
 ## O que o Tessella acrescenta
 
@@ -62,7 +61,6 @@ Resultados reais, aparelho e limitações conhecidas: [REPORTS/VALIDATION_REPORT
 
 ## Licença e créditos
 
-Apache-2.0 ([LICENSE](LICENSE)).
-- [armbat](https://github.com/dima-xd/armbat) — dima-xd e colaboradores: o container inteiro.
-- [Dynarmic](https://github.com/merryhime/dynarmic) (fork [dima-xd/dynarmic](https://github.com/dima-xd/dynarmic)) — tradutor ARM dinâmico (licença estilo 0BSD), com o patch de pré-tradução do Tessella.
+Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)).
+- [Dynarmic](https://github.com/merryhime/dynarmic) — tradutor ARM dinâmico (licença estilo 0BSD), com o patch de pré-tradução do Tessella.
 - Sysroot do Android Open Source Project.

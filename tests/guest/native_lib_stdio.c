@@ -70,7 +70,7 @@ int lib_stdio_eof(const char* path) {
 
 // A missing file must leave ENOENT in the guest errno cell.
 int lib_stdio_missing(void) {
-    FILE* file = fopen("/nonexistent/armbat-stdio", "rb");
+    FILE* file = fopen("/nonexistent/tessella-stdio", "rb");
     if (file != NULL) {
         fclose(file);
         return -1;

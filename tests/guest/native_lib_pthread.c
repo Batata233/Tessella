@@ -104,7 +104,7 @@ int lib_pthread_key(void) {
 // so a failing libc call and the guest's own view must agree.
 int lib_pthread_errno(void) {
     errno = 0;
-    if (open("/nonexistent/armbat-tls", 0) >= 0) {
+    if (open("/nonexistent/tessella-tls", 0) >= 0) {
         return -1;
     }
     const int from_call = errno;
@@ -701,7 +701,7 @@ int lib_thread_handoff(int rounds) {
 
 // --- a short-lived thread on a recycled machine -----------------------------
 //
-// Armbat does not build a fresh A32Machine per guest thread any more: the
+// Tessella does not build a fresh A32Machine per guest thread any more: the
 // machine of an exited thread is reset and handed to the next one on the same
 // processor slot, keeping its translated code. That is a performance fix, so a
 // correctness test cannot tell it from the old behaviour -- both must compute

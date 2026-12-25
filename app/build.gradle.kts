@@ -16,10 +16,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val fdroidBuild = (project.findProperty("armbatFdroid") as String?) == "true"
+val fdroidBuild = (project.findProperty("tessellaFdroid") as String?) == "true"
 
 android {
-    namespace = "dev.armbat"
+    namespace = "dev.tessella.runtime"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
     ndkVersion = "29.0.14206865"
@@ -38,27 +38,27 @@ android {
         // default, not its rule: the user can pick the other channel in Settings,
         // and the build id (empty for a release) is what a nightly is compared
         // against.
-        val channel = (project.findProperty("armbatChannel") as String?) ?: "release"
-        val buildId = (project.findProperty("armbatBuildId") as String?) ?: ""
+        val channel = (project.findProperty("tessellaChannel") as String?) ?: "release"
+        val buildId = (project.findProperty("tessellaBuildId") as String?) ?: ""
         buildConfigField("String", "CHANNEL", "\"$channel\"")
         buildConfigField("String", "BUILD_ID", "\"$buildId\"")
         buildConfigField("boolean", "FDROID_BUILD", fdroidBuild.toString())
         externalNativeBuild {
             cmake {
-                targets += listOf("armbat_jni", "guestsdk", "tessella_exec")
+                targets += listOf("tessella_jni", "guestsdk", "tessella_exec")
                 arguments += listOf(
                     "-DANDROID_STL=c++_static",
                     "-DANDROID_ARM_NEON=ON",
-                    "-DARMBAT_GUEST_RUNTIME_BIONIC=ON",
+                    "-DTESSELLA_GUEST_RUNTIME_BIONIC=ON",
                     // The runtime reports the APK version in its log; Gradle owns
                     // the number so there is no second copy to drift.
-                    "-DARMBAT_VERSION_NAME=$versionName",
-                    "-DARMBAT_VERSION_CODE=$versionCode",
+                    "-DTESSELLA_VERSION_NAME=$versionName",
+                    "-DTESSELLA_VERSION_CODE=$versionCode",
                     // A warning in the container's own sources is an error only
-                    // when asked for: -ParmbatWerror=true is the CI gate, a local
+                    // when asked for: -PtessellaWerror=true is the CI gate, a local
                     // build stays readable.
-                    "-DARMBAT_WERROR=" +
-                        if ((project.findProperty("armbatWerror") as String?) == "true") {
+                    "-DTESSELLA_WERROR=" +
+                        if ((project.findProperty("tessellaWerror") as String?) == "true") {
                             "ON"
                         } else {
                             "OFF"
@@ -134,11 +134,11 @@ android {
         // application's own anti-tamper code is entitled to answer that
         // question: Debug.isDebuggerConnected() reports a debuggable process,
         // and at least one shipped anti-cheat ends the process a few minutes
-        // after seeing it. Pass -ParmbatDebuggable=true to keep a debuggable
+        // after seeing it. Pass -PtessellaDebuggable=true to keep a debuggable
         // container when the container itself is what is being debugged.
         debug {
             applicationIdSuffix = ".debug"
-            isDebuggable = (project.findProperty("armbatDebuggable") as String?) == "true"
+            isDebuggable = (project.findProperty("tessellaDebuggable") as String?) == "true"
         }
     }
 

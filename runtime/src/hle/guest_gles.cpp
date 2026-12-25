@@ -1,6 +1,6 @@
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 #include <dlfcn.h>
 
 #include <algorithm>
@@ -18,15 +18,15 @@
 #include <unordered_map>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/crash_handler.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_modules.h"
-#include "armbat/hle.h"
-#include "armbat/handles.h"
-#include "armbat/image_enhance.h"
-#include "armbat/last_run_report.h"
-#include "armbat/tessella_tweaks.h"
+#include "tessella/a32_machine.h"
+#include "tessella/crash_handler.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_modules.h"
+#include "tessella/hle.h"
+#include "tessella/handles.h"
+#include "tessella/image_enhance.h"
+#include "tessella/last_run_report.h"
+#include "tessella/tessella_tweaks.h"
 
 // GLES is forwarded to the host driver. The guest address space is the
 // arena and the arena is ordinary host memory, so a guest pointer is already a
@@ -49,7 +49,7 @@
 // with the size the driver is about to touch, so a bad guest pointer faults in
 // the guest instead of taking the host process down.
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // The ES 3.0 entry points are exported by libGLESv3.so; libGLESv2.so carries the
@@ -81,7 +81,7 @@ void* GlSymbol(const char* name) {
     {
         const std::lock_guard lock(reported_mutex);
         if (reported.insert(name).second) {
-            ARMBAT_LOG_WARN("Armbat", "gles: entry point %s is not on this driver", name);
+            TESSELLA_LOG_WARN("Tessella", "gles: entry point %s is not on this driver", name);
         }
     }
     return nullptr;
@@ -110,7 +110,7 @@ void* Gl1Symbol(const char* name) {
     {
         const std::lock_guard lock(reported_mutex);
         if (reported.insert(name).second) {
-            ARMBAT_LOG_WARN("Armbat", "gles: ES1 entry point %s is not on this driver", name);
+            TESSELLA_LOG_WARN("Tessella", "gles: ES1 entry point %s is not on this driver", name);
         }
     }
     return nullptr;
@@ -242,7 +242,7 @@ void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, i
     constexpr unsigned kMinFilter = 0x2801;
     constexpr unsigned kMaxAnisotropy = 0x84FE;
     constexpr unsigned kMaxAnisotropyLimit = 0x84FF;
-    const int wanted = armbat::tessella::Anisotropy();
+    const int wanted = tessella::engine::Anisotropy();
     if (wanted <= 1 || pname != kMinFilter || param < 0x2700 || param > 0x2703 || set == nullptr) {
         return;
     }
@@ -262,7 +262,7 @@ void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, i
     if (limit >= 0.f) {
         if (limit >= 1.f) {
             set(target, kMaxAnisotropy, std::min(static_cast<float>(wanted), limit));
-            armbat::tessella::RecordAnisotropyApplied();
+            tessella::engine::RecordAnisotropyApplied();
         }
         return;
     }
@@ -293,24 +293,24 @@ void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, i
         const unsigned set_err = take_error != nullptr ? take_error() : 0u;
         if (set_err == 0u) {
             accepted = true;
-            armbat::tessella::RecordAnisotropyApplied();
+            tessella::engine::RecordAnisotropyApplied();
         } else {
             limit = 0.f;
-            armbat::tessella::RecordAnisotropyRejected();
-            ARMBAT_LOG_INFO(
+            tessella::engine::RecordAnisotropyRejected();
+            TESSELLA_LOG_INFO(
                 "Tessella",
                 "anisotrópico (ctx=%p, gles=%d): driver rejeitou 0x84FE (err=0x%x), desativado",
                 context, version, set_err);
         }
     } else {
-        armbat::tessella::RecordAnisotropyRejected();
+        tessella::engine::RecordAnisotropyRejected();
     }
     {
         const std::lock_guard lock(limits_mutex);
         limits_by_context[context] = limit;
     }
     if (accepted) {
-        ARMBAT_LOG_INFO("Tessella", "anisotrópico (ctx=%p, gles=%d): pedido %d, driver até %.0f",
+        TESSELLA_LOG_INFO("Tessella", "anisotrópico (ctx=%p, gles=%d): pedido %d, driver até %.0f",
                         context, version, wanted, limit);
     }
 }
@@ -349,7 +349,7 @@ Buffer GuestBuffer(HleCall& call, std::uint32_t address, std::size_t length) {
 void RejectBuffer(const char* name, std::uint32_t address, std::size_t length) {
     static std::atomic<int> reported{0};
     if (reported.fetch_add(1) < 32) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                             "gles: %s got unmapped guest range 0x%08x+%zu", name, address,
                             length);
     }
@@ -369,7 +369,7 @@ bool MissingObject(HleCall& call, std::uint32_t handle, const char* function) {
     static std::set<std::string> seen;
     const std::lock_guard lock(seen_mutex);
     if (seen.insert(function).second) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                             "gles: %s called on handle 0 (lr=0x%08x)", function,
                             call.Machine().Reg(14));
     }
@@ -1287,7 +1287,7 @@ bool StageClientIndices(GuestArena& arena, std::uint32_t address, int count, uns
         out->clear();
         static std::atomic<int> faulted{0};
         if (faulted.fetch_add(1) < 8) {
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                             "gles: index staging faulted on 0x%08x+%zu, draw dropped (guest race)",
                             address, length);
         }
@@ -1906,7 +1906,7 @@ std::vector<unsigned char> DecodeEtc1(const void* data, std::size_t size, int wi
         // line explaining it is what took days to find the last time.
         static std::atomic<bool> reported{false};
         if (!reported.exchange(true)) {
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                             "gles: ETC1 %dx%d refused, this container decodes up to %d",
                             width, height, limit);
         }
@@ -2051,7 +2051,7 @@ std::vector<unsigned char> DecodeS3tc(unsigned format, const void* data, std::si
     if (width > limit || height > limit) {
         static std::atomic<bool> reported{false};
         if (!reported.exchange(true)) {
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                             "gles: S3TC %dx%d refused, this container decodes up to %d",
                             width, height, limit);
         }
@@ -2201,7 +2201,7 @@ std::vector<unsigned char> DecodePvrtc(unsigned format, const void* data, std::s
     if (width > limit || height > limit) {
         static std::atomic<bool> reported{false};
         if (!reported.exchange(true)) {
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                             "gles: PVRTC %dx%d refused, this container decodes up to %d",
                             width, height, limit);
         }
@@ -2465,7 +2465,7 @@ std::vector<std::string> AdvertisedExtensions() {
             all += name;
             all += ' ';
         }
-        ARMBAT_LOG_INFO("Armbat", "gles: advertising %u of %u driver extensions: %s",
+        TESSELLA_LOG_INFO("Tessella", "gles: advertising %u of %u driver extensions: %s",
                         static_cast<unsigned>(out.size()),
                         static_cast<unsigned>(driver.size()), all.c_str());
         std::string hidden;
@@ -2488,7 +2488,7 @@ std::vector<std::string> AdvertisedExtensions() {
             }
         }
         if (hidden_count != 0) {
-            ARMBAT_LOG_INFO("Armbat", "gles: hidden from the guest (%u): %s%s", hidden_count,
+            TESSELLA_LOG_INFO("Tessella", "gles: hidden from the guest (%u): %s%s", hidden_count,
                             hidden.c_str(), hidden_count > 48 ? "..." : "");
         }
     }
@@ -2649,16 +2649,16 @@ std::vector<unsigned char> DecodeCompressedTexture(unsigned int format, const vo
     if (format == kEtc1Rgb8Oes) {
         auto decoded = DecodeEtc1(data, size, width, height);
         if (!decoded.empty()) {
-            armbat::tessella::report::RecordSwDecode(
-                armbat::tessella::report::SwDecodeFormat::kEtc1);
+            tessella::engine::report::RecordSwDecode(
+                tessella::engine::report::SwDecodeFormat::kEtc1);
         }
         return decoded;
     }
     if (IsPvrtcFormat(format)) {
         auto decoded = DecodePvrtc(format, data, size, width, height);
         if (!decoded.empty()) {
-            armbat::tessella::report::RecordSwDecode(
-                armbat::tessella::report::SwDecodeFormat::kPvrtc1);
+            tessella::engine::report::RecordSwDecode(
+                tessella::engine::report::SwDecodeFormat::kPvrtc1);
         }
         return decoded;
     }
@@ -2666,8 +2666,8 @@ std::vector<unsigned char> DecodeCompressedTexture(unsigned int format, const vo
         format == kS3tcRgbaDxt3Ext || format == kS3tcRgbaDxt5Ext) {
         auto decoded = DecodeS3tc(format, data, size, width, height);
         if (!decoded.empty()) {
-            armbat::tessella::report::RecordSwDecode(
-                armbat::tessella::report::SwDecodeFormat::kS3tc);
+            tessella::engine::report::RecordSwDecode(
+                tessella::engine::report::SwDecodeFormat::kS3tc);
         }
         return decoded;
     }
@@ -2804,7 +2804,7 @@ void MatchUniformPrecision(unsigned int program, void (*link)(unsigned int)) {
         // An archive builds the same material many times over: once per uniform.
         for (const auto& [name, rank] : wanted) {
             if (LogAllowed(("gles-precision:" + name).c_str(), 1)) {
-                ARMBAT_LOG_INFO("Armbat",
+                TESSELLA_LOG_INFO("Tessella",
                                 "gles: uniform %s is %s in one stage and %s in the other; "
                                 "declaring it %s in both so program %u links",
                                 name.c_str(), PrecisionName(usage[name].low),
@@ -2818,7 +2818,7 @@ void MatchUniformPrecision(unsigned int program, void (*link)(unsigned int)) {
         link(program);
     }
     if (LogAllowed("gles-precision-unlinked", 8)) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                         "gles: matching uniform precision did not let program %u link; left "
                         "as the guest built it", program);
     }
@@ -3164,8 +3164,8 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             // A GLES 1.x context is the exception: it has no shader path, and an
             // engine told it has one takes the ES2 route and dereferences what
             // the context never provided.
-            value = context_version == 1 ? "OpenGL ES-CM 1.1 (Armbat)"
-                                         : "OpenGL ES 3.0 (Armbat)";
+            value = context_version == 1 ? "OpenGL ES-CM 1.1 (Tessella)"
+                                         : "OpenGL ES 3.0 (Tessella)";
         } else if (name == 0x8b8c) {  // GL_SHADING_LANGUAGE_VERSION
             // Not a valid query on a GLES 1.x context: the driver answers
             // with an error and a null pointer, and the guest has to see the
@@ -3246,7 +3246,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         }
         const unsigned int reported = state->pending_error.value.exchange(0);
         if (reported != 0) {
-            armbat::tessella::report::RecordGlesError();
+            tessella::engine::report::RecordGlesError();
         }
         call.Return(reported);
     });
@@ -4158,11 +4158,11 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         const unsigned int program = function != nullptr ? function() : 0;
         static std::atomic<unsigned> seen{0};
         if (seen.fetch_add(1, std::memory_order_relaxed) < 8) {
-            ARMBAT_LOG_DEBUG("Armbat", "gles: createProgram -> %u", program);
+            TESSELLA_LOG_DEBUG("Tessella", "gles: createProgram -> %u", program);
         }
         if (program == 0) {
             static const auto get_error = Gl<unsigned int (*)(void)>("glGetError");
-            ARMBAT_LOG_WARN("Armbat", "gles: createProgram failed, error=0x%x",
+            TESSELLA_LOG_WARN("Tessella", "gles: createProgram failed, error=0x%x",
                                 get_error != nullptr ? get_error() : 0);
         }
         call.Return(program);
@@ -4255,7 +4255,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (info_log != nullptr) {
             info_log(call.Arg(0), static_cast<int>(sizeof(text)), &written, text);
         }
-        ARMBAT_LOG_WARN("Armbat", "gles: compile failed shader=%u type=0x%x: %s", call.Arg(0), type,
+        TESSELLA_LOG_WARN("Tessella", "gles: compile failed shader=%u type=0x%x: %s", call.Arg(0), type,
                         text);
     });
     registry.Add("glReleaseShaderCompiler", [](HleCall&) {
@@ -4401,7 +4401,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (info_log != nullptr) {
             info_log(shader, static_cast<int>(sizeof(log)), &written, log);
         }
-        ARMBAT_LOG_WARN("Armbat", "gles: shader %u failed: %s", shader, log);
+        TESSELLA_LOG_WARN("Tessella", "gles: shader %u failed: %s", shader, log);
         int length = 0;
         function(shader, 0x8b84 /* GL_INFO_LOG_LENGTH */, &length);
         int source_length = 0;
@@ -4414,7 +4414,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             if (get_source != nullptr) {
                 get_source(shader, source_length, &copied, source.data());
             }
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                                 "gles: shader %u source is %d chars, %s", shader, copied,
                                 source.find("#include") == std::string::npos
                                     ? "no include directive reached the driver"
@@ -4428,7 +4428,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                 }
                 const std::string line = source.substr(start, end - start);
                 if (!line.empty()) {
-                    ARMBAT_LOG_WARN("Armbat", "gles: %3u | %s",
+                    TESSELLA_LOG_WARN("Tessella", "gles: %3u | %s",
                                         line_number, line.c_str());
                 }
                 start = end + 1;
@@ -4458,7 +4458,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             || program == 0) {
             static std::atomic<unsigned> counted{0};
             if (counted.fetch_add(1, std::memory_order_relaxed) < 24) {
-                ARMBAT_LOG_DEBUG("Armbat",
+                TESSELLA_LOG_DEBUG("Tessella",
                                     "gles: programiv program=%u name=0x%x -> %d", program, name, *out);
             }
         }
@@ -4476,8 +4476,8 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         if (info_log != nullptr) {
             info_log(program, static_cast<int>(sizeof(log)), &written, log);
         }
-        ARMBAT_LOG_WARN("Armbat", "gles: program %u failed: %s caller=%s", program, log,
-                        armbat::DescribeGuestAddress(call.Machine().Reg(14)).c_str());
+        TESSELLA_LOG_WARN("Tessella", "gles: program %u failed: %s caller=%s", program, log,
+                        tessella::DescribeGuestAddress(call.Machine().Reg(14)).c_str());
         unsigned int shaders[8] = {};
         int attached = 0;
         static const auto get_attached =
@@ -4493,7 +4493,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             if (shader_info != nullptr) {
                 shader_info(shaders[i], static_cast<int>(sizeof(text)), &size, text);
             }
-            ARMBAT_LOG_WARN("Armbat", "gles: program %u shader %u: %s",
+            TESSELLA_LOG_WARN("Tessella", "gles: program %u shader %u: %s",
                                 program, shaders[i], text);
         }
     });
@@ -4783,7 +4783,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         static std::atomic<unsigned> seen{0};
         const unsigned count = seen.fetch_add(1, std::memory_order_relaxed);
         if (count < 8 || call.Arg(1) == 0 || count % (1u << 20) == 0) {
-            ARMBAT_LOG_DEBUG("Armbat",
+            TESSELLA_LOG_DEBUG("Tessella",
                                 "gles: getActiveUniform #%u program=%u index=%u name='%s' length=%d",
                                 count, call.Arg(0), call.Arg(1),
                                 static_cast<const char*>(name.bytes),
@@ -6509,12 +6509,12 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             call.Return(0);
             return;
         }
-        call.Return(armbat::RegisterHostHandle(function(call.Arg(0), call.Arg(1))));
+        call.Return(tessella::RegisterHostHandle(function(call.Arg(0), call.Arg(1))));
     });
     registry.Add("glClientWaitSync", [](HleCall& call) {
         static const auto function =
             Gl<unsigned int (*)(void*, unsigned int, std::uint64_t)>("glClientWaitSync");
-        void* sync = armbat::LookupHostHandle(call.Arg(0));
+        void* sync = tessella::LookupHostHandle(call.Arg(0));
         if (function == nullptr || sync == nullptr) {
             call.Return(0x911a);  // GL_ALREADY_SIGNALED: there is no fence to wait for
             return;
@@ -6527,7 +6527,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     registry.Add("glWaitSync", [](HleCall& call) {
         static const auto function =
             Gl<void (*)(void*, unsigned int, std::uint64_t)>("glWaitSync");
-        void* sync = armbat::LookupHostHandle(call.Arg(0));
+        void* sync = tessella::LookupHostHandle(call.Arg(0));
         if (function == nullptr || sync == nullptr) {
             return;
         }
@@ -6537,20 +6537,20 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     });
     registry.Add("glDeleteSync", [](HleCall& call) {
         static const auto function = Gl<void (*)(void*)>("glDeleteSync");
-        void* sync = armbat::LookupHostHandle(call.Arg(0));
+        void* sync = tessella::LookupHostHandle(call.Arg(0));
         if (function != nullptr && sync != nullptr) {
             function(sync);
         }
     });
     registry.Add("glIsSync", [](HleCall& call) {
         static const auto function = Gl<unsigned char (*)(void*)>("glIsSync");
-        void* sync = armbat::LookupHostHandle(call.Arg(0));
+        void* sync = tessella::LookupHostHandle(call.Arg(0));
         call.Return(function != nullptr && sync != nullptr ? function(sync) : 0);
     });
     registry.Add("glGetSynciv", [](HleCall& call) {
         static const auto function =
             Gl<void (*)(void*, unsigned int, int, int*, int*)>("glGetSynciv");
-        void* sync = armbat::LookupHostHandle(call.Arg(0));
+        void* sync = tessella::LookupHostHandle(call.Arg(0));
         if (function == nullptr || sync == nullptr) {
             return;
         }
@@ -6653,14 +6653,14 @@ void RegisterGlesFunctions(HleRegistry& registry) {
             if (IsPvrtcFormat(format)) {
                 static std::atomic<bool> logged_pvrtc{false};
                 if (!logged_pvrtc.exchange(true)) {
-                    ARMBAT_LOG_INFO("Armbat",
+                    TESSELLA_LOG_INFO("Tessella",
                                     "gles: software-decoding PVRTC format=0x%x %dx%d (es%d)",
                                     format, width, height, context_version);
                 }
             } else if (format != kEtc1Rgb8Oes) {
                 static std::atomic<bool> logged_s3tc{false};
                 if (!logged_s3tc.exchange(true)) {
-                    ARMBAT_LOG_INFO("Armbat",
+                    TESSELLA_LOG_INFO("Tessella",
                                     "gles: software-decoding S3TC format=0x%x %dx%d (es%d)",
                                     format, width, height, context_version);
                 }
@@ -6709,7 +6709,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                 unsigned int expected = 0;
                 state->pending_error.value.compare_exchange_strong(expected, err);
                 if (LogAllowed("glCompressedTexImage2D", 8)) {
-                    ARMBAT_LOG_WARN("Armbat",
+                    TESSELLA_LOG_WARN("Tessella",
                                     "gles: glCompressedTexImage2D format=0x%x %dx%d (es%d) failed with error 0x%x",
                                     format, static_cast<int>(call.Arg(3)),
                                     static_cast<int>(call.Arg(4)), context_version, err);
@@ -6785,7 +6785,7 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                 unsigned int expected = 0;
                 state->pending_error.value.compare_exchange_strong(expected, err);
                 if (LogAllowed("glCompressedTexSubImage2D", 8)) {
-                    ARMBAT_LOG_WARN("Armbat",
+                    TESSELLA_LOG_WARN("Tessella",
                                     "gles: glCompressedTexSubImage2D format=0x%x %dx%d (es%d) failed with error 0x%x",
                                     format, static_cast<int>(call.Arg(4)),
                                     static_cast<int>(call.Arg(5)), context_version, err);
@@ -7380,4 +7380,4 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     });
 }
 
-}  // namespace armbat
+}  // namespace tessella

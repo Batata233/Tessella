@@ -28,7 +28,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import dev.armbat.R
+import dev.tessella.runtime.R
 import dev.tessella.ui.theme.ThemeSettings
 import kotlinx.coroutines.isActive
 

@@ -95,7 +95,7 @@
     </queries>
 
     <application
-        android:name=".ArmbatApp"
+        android:name=".TessellaApp"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
@@ -103,7 +103,7 @@
         android:allowBackup="false"
         android:supportsRtl="true"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:theme="@style/Theme.Armbat">
+        android:theme="@style/Theme.Tessella">
         <!--
             Legacy ad and analytics SDKs from API 9-19 reference junit.framework.Assert
             at runtime, which Android 9+ moved out of the boot classpath into the
@@ -115,7 +115,7 @@
         <!--
             android:debuggable is deliberately absent: the platform sets it for
             the debug build type, and a release build must not carry it. The
-            guest's log already lands in /sdcard/armbat/logs, so a release APK
+            guest's log already lands in /sdcard/Tessella/logs, so a release APK
             needs no `run-as`; one built from this manifest is never debuggable.
         -->
 
@@ -134,7 +134,7 @@
             key of their own then die on the lookup instead of seeing a missing
             value. One entry keeps the bundle present; unknown keys read as null.
         -->
-        <meta-data android:name="armbat.container" android:value="1" />
+        <meta-data android:name="tessella.container" android:value="1" />
 
         <!--
             The updater's downloaded APK lives in the cache and reaches the
@@ -156,7 +156,7 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden"
-            android:theme="@style/Theme.Armbat">
+            android:theme="@style/Theme.Tessella">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -224,7 +224,7 @@
             android:taskAffinity="${applicationId}.guest"
             android:process=":guest"
             android:configChanges="orientation|screenSize|keyboardHidden"
-            android:theme="@style/Theme.Armbat.Guest" />
+            android:theme="@style/Theme.Tessella.Guest" />
 
         <!--
             Holds the process in the foreground while a guest runs. The guest

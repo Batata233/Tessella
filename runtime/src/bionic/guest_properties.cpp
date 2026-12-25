@@ -1,14 +1,14 @@
 #include <mutex>
 #include <utility>
 #include <vector>
-#include "armbat/guest_properties.h"
+#include "tessella/guest_properties.h"
 
 #include <cstddef>
 #include <cstring>
 
 #include <sys/system_properties.h>
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 struct GuestPropertyEntry {
@@ -154,4 +154,4 @@ bool ResolveGuestProperty(const std::string& name, std::string* value) {
     return false;
 }
 
-}  // namespace armbat
+}  // namespace tessella

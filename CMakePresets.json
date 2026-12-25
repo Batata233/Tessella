@@ -10,14 +10,14 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_TOOLCHAIN_FILE": "$env{ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake",
-        "CMAKE_MAKE_PROGRAM": "$env{ARMBAT_NINJA}",
+        "CMAKE_MAKE_PROGRAM": "$env{TESSELLA_NINJA}",
         "ANDROID_ABI": "arm64-v8a",
         "ANDROID_PLATFORM": "android-31",
         "ANDROID_STL": "c++_static",
         "ANDROID_ARM_NEON": "ON",
-        "ARMBAT_GUEST_RUNTIME_BIONIC": "ON",
-        "ARMBAT_VERSION_NAME": "0.0.0-dev",
-        "ARMBAT_VERSION_CODE": "0"
+        "TESSELLA_GUEST_RUNTIME_BIONIC": "ON",
+        "TESSELLA_VERSION_NAME": "0.0.0-dev",
+        "TESSELLA_VERSION_CODE": "0"
       }
     }
   ],

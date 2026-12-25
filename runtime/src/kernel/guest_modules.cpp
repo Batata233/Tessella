@@ -1,13 +1,13 @@
-#include "armbat/guest_modules.h"
+#include "tessella/guest_modules.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <mutex>
 
-#include "armbat/symbolizer.h"
-#include "armbat/trace.h"
+#include "tessella/symbolizer.h"
+#include "tessella/trace.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // Every guest mapping is recorded, not just the merged image: a loader maps the
@@ -21,7 +21,7 @@ struct GuestMapping {
     std::string path;
 };
 
-ARMBAT_LOCKABLE(std::mutex, g_mutex);
+TESSELLA_LOCKABLE(std::mutex, g_mutex);
 std::vector<GuestMapping> g_mappings;
 
 std::string BaseName(const std::string& path) {
@@ -187,4 +187,4 @@ std::string DescribeGuestAddress(std::uint32_t address) {
     return text;
 }
 
-}  // namespace armbat
+}  // namespace tessella

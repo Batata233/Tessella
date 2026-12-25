@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "armbat/last_run_report.h"
+#include "tessella/last_run_report.h"
 
 namespace {
 
@@ -29,7 +29,7 @@ int main() {
     printf("last_run_report_test\n");
 
     // 1. Async-signal-safe fixed-buffer JSON formatting
-    armbat::tessella::report::SignalReportInput input{};
+    tessella::engine::report::SignalReportInput input{};
     input.package_name = "com.example.signaltest";
     input.execution_mode = "hybrid_auto";
     input.signal_number = SIGSEGV;
@@ -43,12 +43,12 @@ int main() {
     input.swap_count = 600;
     input.gles_errors = 3;
     input.sw_decode_mask =
-        static_cast<std::uint32_t>(armbat::tessella::report::SwDecodeFormat::kEtc1) |
-        static_cast<std::uint32_t>(armbat::tessella::report::SwDecodeFormat::kPvrtc1);
+        static_cast<std::uint32_t>(tessella::engine::report::SwDecodeFormat::kEtc1) |
+        static_cast<std::uint32_t>(tessella::engine::report::SwDecodeFormat::kPvrtc1);
     input.sw_decode_uploads = 42;
 
     char buf[2048];
-    const std::size_t len = armbat::tessella::report::FormatSignalReportJson(input, buf, sizeof(buf));
+    const std::size_t len = tessella::engine::report::FormatSignalReportJson(input, buf, sizeof(buf));
     const std::string json(buf, len);
     Check(len > 0 && len < sizeof(buf), "FormatSignalReportJson fits in stack buffer");
     Check(json.find("\"exitReason\":\"signal\"") != std::string::npos, "exitReason is signal");
@@ -65,14 +65,14 @@ int main() {
     // 2. Session counters + WriteSessionReport persistence
     const std::string dir = "/data/local/tmp/tessella_report_test_" + std::to_string(::getpid());
     ::mkdir(dir.c_str(), 0755);
-    armbat::tessella::report::BeginSession("com.example.clean", "dynamic_jit", dir);
-    armbat::tessella::report::RecordGlesError();
-    armbat::tessella::report::RecordGlesError();
-    armbat::tessella::report::RecordSwDecode(armbat::tessella::report::SwDecodeFormat::kS3tc);
-    Check(armbat::tessella::report::GlesErrorCount() == 2, "GLES error counter increments atomically");
-    Check(armbat::tessella::report::SwDecodeUploadCount() == 1, "SW decode counter increments atomically");
+    tessella::engine::report::BeginSession("com.example.clean", "dynamic_jit", dir);
+    tessella::engine::report::RecordGlesError();
+    tessella::engine::report::RecordGlesError();
+    tessella::engine::report::RecordSwDecode(tessella::engine::report::SwDecodeFormat::kS3tc);
+    Check(tessella::engine::report::GlesErrorCount() == 2, "GLES error counter increments atomically");
+    Check(tessella::engine::report::SwDecodeUploadCount() == 1, "SW decode counter increments atomically");
 
-    const std::string written = armbat::tessella::report::WriteSessionReport("clean_exit", "");
+    const std::string written = tessella::engine::report::WriteSessionReport("clean_exit", "");
     Check(written.find("\"exitReason\":\"clean_exit\"") != std::string::npos,
           "WriteSessionReport produces clean_exit JSON");
     Check(written.find("\"S3TC\"") != std::string::npos, "WriteSessionReport includes S3TC decode");

@@ -1,16 +1,16 @@
-#include "armbat/guest_input.h"
+#include "tessella/guest_input.h"
 
 #include <fcntl.h>
 #include <unistd.h>
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 #include <cerrno>
 #include <cstring>
 #include <utility>
 
-namespace armbat {
+namespace tessella {
 
 GuestInputQueue& GuestInputQueue::Instance() {
     static GuestInputQueue queue;
@@ -52,7 +52,7 @@ int GuestInputQueue::Attach() {
     }
     int ends[2] = {-1, -1};
     if (::pipe(ends) != 0) {
-        ARMBAT_LOG_ERROR("Armbat", "input: pipe failed: %s",
+        TESSELLA_LOG_ERROR("Tessella", "input: pipe failed: %s",
                             std::strerror(errno));
         return -1;
     }
@@ -65,7 +65,7 @@ int GuestInputQueue::Attach() {
     }
     read_fd_ = ends[0];
     write_fd_ = ends[1];
-    ARMBAT_LOG_INFO("Armbat", "input: queue attached fd=%d", read_fd_);
+    TESSELLA_LOG_INFO("Tessella", "input: queue attached fd=%d", read_fd_);
     return read_fd_;
 }
 
@@ -93,7 +93,7 @@ void GuestInputQueue::Wake() {
     const char byte = 1;
     // A full pipe already means the guest is awake; a short write is a success.
     if (::write(write_fd_, &byte, 1) < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
-        ARMBAT_LOG_WARN("Armbat", "input: wake failed: %s",
+        TESSELLA_LOG_WARN("Tessella", "input: wake failed: %s",
                             std::strerror(errno));
     }
 }
@@ -107,4 +107,4 @@ void GuestInputQueue::Drain() {
     }
 }
 
-}  // namespace armbat
+}  // namespace tessella

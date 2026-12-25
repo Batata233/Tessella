@@ -1,4 +1,4 @@
-#include "armbat/guest_pthread.h"
+#include "tessella/guest_pthread.h"
 
 #include <linux/futex.h>
 #include <sys/syscall.h>
@@ -14,7 +14,7 @@
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 #include <unistd.h>
 #include <ctime>
 #include <mutex>
@@ -22,16 +22,16 @@
 #include <unordered_map>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/crash_handler.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_modules.h"
-#include "armbat/guest_signal.h"
-#include "armbat/hle.h"
-#include "armbat/jni_bridge.h"
-#include "armbat/trace.h"
+#include "tessella/a32_machine.h"
+#include "tessella/crash_handler.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_modules.h"
+#include "tessella/guest_signal.h"
+#include "tessella/hle.h"
+#include "tessella/jni_bridge.h"
+#include "tessella/trace.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // bionic's arm32 TLS layout: the thread pointer is a small array, and the slots
@@ -90,7 +90,7 @@ bool FutexWait(std::uint32_t* word, std::uint32_t expected,
     const long result = ::syscall(SYS_futex, reinterpret_cast<int*>(word), FUTEX_WAIT, expected,
                                   timeout, nullptr, 0);
     if (FutexTracing()) {
-        ARMBAT_LOG_INFO("ArmbatPthread",
+        TESSELLA_LOG_INFO("TessellaPthread",
                             "futex wait %p == %u tid=%d -> %ld/%s", static_cast<void*>(word),
                             expected, ::gettid(), result,
                             result == 0 ? "woken" : (errno == EAGAIN ? "eagain" : "error"));
@@ -115,7 +115,7 @@ void FutexWake(std::uint32_t* word, int count) {
     const long woken =
         ::syscall(SYS_futex, reinterpret_cast<int*>(word), FUTEX_WAKE, count, nullptr, nullptr, 0);
     if (FutexTracing()) {
-        ARMBAT_LOG_INFO("ArmbatPthread", "futex wake %p x%d tid=%d -> %ld",
+        TESSELLA_LOG_INFO("TessellaPthread", "futex wake %p x%d tid=%d -> %ld",
                             static_cast<void*>(word), count, ::gettid(), woken);
     }
 }
@@ -188,7 +188,7 @@ struct LiveGuestThread {
     A32Machine* machine = nullptr;
 };
 
-ARMBAT_LOCKABLE(std::mutex, g_live_mutex);
+TESSELLA_LOCKABLE(std::mutex, g_live_mutex);
 std::vector<LiveGuestThread> g_live;
 
 // The lock word lives in guest memory; the host view is the same bytes.
@@ -205,7 +205,7 @@ std::uint32_t* Word(HleCall& call, std::uint32_t address) {
         static std::atomic<unsigned> reported{0};
         const unsigned count = reported.fetch_add(1, std::memory_order_relaxed);
         if (count < 16) {
-            ARMBAT_LOG_ERROR("Armbat", "pthread: unaligned lock word 0x%08x%s", address,
+            TESSELLA_LOG_ERROR("Tessella", "pthread: unaligned lock word 0x%08x%s", address,
                                 count + 1 == 16 ? " (further reports suppressed)" : "");
         }
         return nullptr;
@@ -368,7 +368,7 @@ int CondWait(std::uint32_t cond, std::uint32_t mutex, HleCall& call,
     }
     const std::uint32_t sequence = __atomic_load_n(word, __ATOMIC_ACQUIRE);
     if (FutexTracing()) {
-        ARMBAT_LOG_INFO("ArmbatPthread",
+        TESSELLA_LOG_INFO("TessellaPthread",
                             "cond wait 0x%08x seq=%u tid=%d", cond, sequence, ::gettid());
     }
     const int unlocked = MutexUnlock(mutex, call);
@@ -432,7 +432,7 @@ int CondWait(std::uint32_t cond, std::uint32_t mutex, HleCall& call,
     }
     const int relocked = MutexLock(mutex, call);
     if (FutexTracing()) {
-        ARMBAT_LOG_INFO("ArmbatPthread",
+        TESSELLA_LOG_INFO("TessellaPthread",
                             "cond woke 0x%08x now=%u tid=%d", cond,
                             __atomic_load_n(word, __ATOMIC_ACQUIRE), ::gettid());
     }
@@ -582,7 +582,7 @@ std::shared_ptr<GuestPthread::State::Thread> GuestPthread::State::CreateThread(
                 // out twice, so the index stays out of the pool. It repeats on
                 // every creation, hence the cap.
                 if (LogAllowed("stack-free", 8)) {
-                    ARMBAT_LOG_WARN("Armbat",
+                    TESSELLA_LOG_WARN("Tessella",
                                         "stack index=%u flagged free but thread %u still runs",
                                         index, owner->thread_id);
                 }
@@ -600,7 +600,7 @@ std::shared_ptr<GuestPthread::State::Thread> GuestPthread::State::CreateThread(
         stack_base = config.stack_base + stack_index * config.stack_size;
     }
 
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                         "thread stack index=%u base=0x%08x size=0x%08x", stack_index, stack_base,
                         config.stack_size);
     if (!arena.Map(stack_base, config.stack_size)) {
@@ -651,10 +651,10 @@ void GuestPthread::State::Run(std::shared_ptr<Thread> thread, std::uint32_t entr
     thread->machine->SetSp(thread->stack_top);
     SetCrashMachine(thread->machine.get());
     RegisterLiveGuestThread(*thread->machine);
-    ARMBAT_LOG_INFO("Armbat", "run start entry=0x%08x arg=0x%08x tid=%d",
+    TESSELLA_LOG_INFO("Tessella", "run start entry=0x%08x arg=0x%08x tid=%d",
                         entry, argument, ::gettid());
     const std::uint32_t result = thread->machine->CallFunction(entry, {argument});
-    ARMBAT_LOG_INFO("Armbat", "run finished entry=0x%08x result=0x%08x tid=%d",
+    TESSELLA_LOG_INFO("Tessella", "run finished entry=0x%08x result=0x%08x tid=%d",
                         entry, result, ::gettid());
     UnregisterLiveGuestThread(*thread->machine);
     std::string trail;
@@ -665,7 +665,7 @@ void GuestPthread::State::Run(std::shared_ptr<Thread> thread, std::uint32_t entr
             trail += " " + calls[i];
         }
     }
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                         "guest thread exit: entry=0x%08x result=0x%08x error=%s tid=%d trail:%s",
                         entry, result, thread->machine->LastError().c_str(), ::gettid(),
                         trail.c_str());
@@ -686,7 +686,7 @@ void GuestPthread::State::Finish(Thread& thread, std::uint32_t result) {
         thread.exited = true;
     }
     thread.finished = true;
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                         "thread finish index=%u detached=%d released=%d tid=%d", thread.stack_index,
                         thread.detached ? 1 : 0, thread.stack_released ? 1 : 0, ::gettid());
     if (thread.detached) {
@@ -706,7 +706,7 @@ void GuestPthread::State::ReleaseStack(Thread& thread) {
     }
     const std::shared_ptr<Thread> owner = stack_owner[thread.stack_index].lock();
     if (owner && owner.get() != &thread) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                             "stack index=%u belongs to thread %u, thread %u may not release it",
                             thread.stack_index, owner->thread_id, thread.thread_id);
         return;
@@ -741,14 +741,14 @@ void GuestPthread::State::Register() {
         const std::uint32_t handle_out = call.Arg(0);
         const std::uint32_t entry = call.Arg(2);
         const std::uint32_t argument = call.Arg(3);
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                             "pthread_create entry=0x%08x arg=0x%08x from lr=0x%08x tid=%d", entry,
                             argument, call.Machine().Reg(14), ::gettid());
 
         std::string error;
         auto thread = self.CreateThread(&error);
         if (!thread) {
-            ARMBAT_LOG_ERROR("Armbat", "pthread_create failed: %s",
+            TESSELLA_LOG_ERROR("Tessella", "pthread_create failed: %s",
                                 error.c_str());
             call.Return(kEagain);
             return;
@@ -1406,6 +1406,6 @@ std::vector<GuestThreadState> LiveGuestThreads() {
     return out;
 }
 
-}  // namespace armbat
+}  // namespace tessella
 
 

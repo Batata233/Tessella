@@ -1,6 +1,6 @@
-#include "armbat/guest_kernel.h"
-#include "armbat/legacy_font_compat.h"
-#include "armbat/tessella_mods.h"
+#include "tessella/guest_kernel.h"
+#include "tessella/legacy_font_compat.h"
+#include "tessella/tessella_mods.h"
 
 #include <algorithm>
 #include <atomic>
@@ -22,7 +22,7 @@
 #include <android/fdsan.h>
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <linux/futex.h>
@@ -54,17 +54,17 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_abi.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_modules.h"
-#include "armbat/guest_properties.h"
-#include "armbat/guest_pthread.h"
-#include "armbat/guest_signal.h"
-#include "armbat/guest_stdio.h"
-#include "armbat/trace.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_abi.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_modules.h"
+#include "tessella/guest_properties.h"
+#include "tessella/guest_pthread.h"
+#include "tessella/guest_signal.h"
+#include "tessella/guest_stdio.h"
+#include "tessella/trace.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 constexpr std::uint32_t kSyscallSvc = 0;
@@ -171,16 +171,16 @@ constexpr std::uint32_t kArmNrBase = 0x0f0000;
 constexpr std::uint32_t kArmNrCacheflush = kArmNrBase + 2;
 constexpr std::uint32_t kArmNrSetTls = kArmNrBase + 5;
 constexpr std::uint32_t kArmNrGetTls = kArmNrBase + 6;
-// Armbat's own handshake with the bionic boot program.
-constexpr std::uint32_t kArmbatBootReady = kArmNrBase + 0x100;
+// Tessella's own handshake with the bionic boot program.
+constexpr std::uint32_t kTessellaBootReady = kArmNrBase + 0x100;
 // A name lookup the guest cannot make itself: bionic asks netd, and a container
-// has none. The guest's libarmbat_net.so carries the question out through this
+// has none. The guest's libtessella_net.so carries the question out through this
 // trap and receives the addresses packed by the host's resolver.
-constexpr std::uint32_t kArmbatResolve = kArmNrBase + 0x101;
+constexpr std::uint32_t kTessellaResolve = kArmNrBase + 0x101;
 // A platform property the guest reads: bionic keeps them in an area this
-// container does not map, so the guest's libarmbat_props.so carries the name out
+// container does not map, so the guest's libtessella_props.so carries the name out
 // and receives the answer for the device the container presents.
-constexpr std::uint32_t kArmbatProperty = kArmNrBase + 0x102;
+constexpr std::uint32_t kTessellaProperty = kArmNrBase + 0x102;
 
 // ARM uses the asm-generic syscall table, so these numbers are stable.
 enum SyscallNumber : std::uint32_t {
@@ -903,7 +903,7 @@ std::int32_t RunHostProgram(const std::string& path, const std::vector<std::stri
     if (error != 0) {
         // One line: an exec the platform refuses (SELinux, a missing binary) is
         // otherwise invisible, and the guest only sees a command that "failed".
-        ARMBAT_LOG_ERROR("Armbat", "exec: %s: %s", path.c_str(), std::strerror(error));
+        TESSELLA_LOG_ERROR("Tessella", "exec: %s: %s", path.c_str(), std::strerror(error));
         return 127 << 8;
     }
     int status = 0;
@@ -1079,7 +1079,7 @@ void NoteClampedRead(const char* name, int fd, std::uint32_t count, std::uint32_
     if (reported.fetch_add(1, std::memory_order_relaxed) >= 8) {
         return;
     }
-    ARMBAT_LOG_WARN("Armbat", "%s: fd=%d asked for %u bytes into a buffer with %u mapped",
+    TESSELLA_LOG_WARN("Tessella", "%s: fd=%d asked for %u bytes into a buffer with %u mapped",
                     name, fd, count, mapped);
 }
 
@@ -1188,16 +1188,16 @@ bool GuestKernel::Handle(std::uint32_t svc, A32Machine& machine) {
     // traced: a startup makes tens of thousands of clock_gettime calls, and a
     // buffer that floods stops recording exactly the zones the trace is being
     // taken for. Only calls that can cost a millisecond are kept.
-#if defined(ARMBAT_TRACY)
+#if defined(TESSELLA_TRACY)
     const bool traced_number = number == 3 || number == 4 || number == 5 || number == 45 ||
                                number == 54 || number == 91 || number == 120 || number == 125 ||
                                number == 192 || number == 197 || number == 240 || number == 322;
     char trace_label[24];
     const int trace_length =
         std::snprintf(trace_label, sizeof(trace_label), "syscall %u", number);
-    ARMBAT_ZONE_IF("syscall", traced_number);
+    TESSELLA_ZONE_IF("syscall", traced_number);
     if (traced_number) {
-        ARMBAT_ZONE_RENAME_IF(armbat_zone, trace_label, static_cast<std::size_t>(trace_length));
+        TESSELLA_ZONE_RENAME_IF(tessella_zone, trace_label, static_cast<std::size_t>(trace_length));
     }
 #endif
     // Named for the watchdog: a handler can wait (futex, epoll, a socket read) and
@@ -1218,7 +1218,7 @@ bool GuestKernel::Handle(std::uint32_t svc, A32Machine& machine) {
                                                    : kTraceNumbers + kTracePrivate);
     if (trace_slot < kTraceNumbers + kTracePrivate &&
         !traced_syscalls_[trace_slot].exchange(true, std::memory_order_relaxed)) {
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                             "syscall %u first: r0=0x%08x r1=0x%08x r2=0x%08x r3=0x%08x -> %d",
                             number, args[0], args[1], args[2], args[3], result);
     }
@@ -1260,14 +1260,14 @@ std::string GuestKernel::MapPath(const std::string& guest_path) const {
     // container, sobre o caminho de host final; fontes variáveis/incompatíveis
     // do sistema são redirecionadas para uma TTF estática legada.
     std::string host_path = path_mapper_ ? path_mapper_(translated) : translated;
-    host_path = tessella::mods::Redirect(host_path);
+    host_path = tessella::engine::mods::Redirect(host_path);
     return font_compat::MaybeRedirectSystemFontPath(host_path);
 }
 
 int GuestKernel::ServeMaps() {
     // A descriptor, not a buffer: the guest may read the file in pieces, seek in
     // it, or close it at any point, and every one of those has to keep working.
-    const int fd = ::memfd_create("armbat-maps", 0);
+    const int fd = ::memfd_create("tessella-maps", 0);
     if (fd < 0) {
         return -errno;
     }
@@ -1517,7 +1517,7 @@ void GuestKernel::NetTraceFirstBytes(int fd, bool sending, const void* data,
         }
         std::memcpy(peer, trace.peer, sizeof(peer));
     }
-    ARMBAT_LOG_INFO("Armbat", "net first%s fd=%d peer=%s type=%s", sending ? " tx" : " rx", fd,
+    TESSELLA_LOG_INFO("Tessella", "net first%s fd=%d peer=%s type=%s", sending ? " tx" : " rx", fd,
                     peer, kind);
 }
 
@@ -1546,7 +1546,7 @@ void GuestKernel::NetTraceClose(int fd) {
         life = MonotonicMillis() - trace.opened_ms.load(std::memory_order_relaxed);
         net_summary_ms_[fd].store(0, std::memory_order_relaxed);
     }
-    ARMBAT_LOG_INFO("Armbat", "net fd=%d peer=%s owner=%d live=%lldms tx=%llu rx=%llu", fd,
+    TESSELLA_LOG_INFO("Tessella", "net fd=%d peer=%s owner=%d live=%lldms tx=%llu rx=%llu", fd,
                     peer, owner_tid, static_cast<long long>(life),
                     static_cast<unsigned long long>(tx),
                     static_cast<unsigned long long>(rx));
@@ -1584,7 +1584,7 @@ void GuestKernel::NetTraceSummary() {
             }
             net_summary_ms_[fd].store(now, std::memory_order_relaxed);
         }
-        ARMBAT_LOG_INFO("Armbat", "net live fd=%d peer=%s age=%lldms tx=%llu rx=%llu", fd,
+        TESSELLA_LOG_INFO("Tessella", "net live fd=%d peer=%s age=%lldms tx=%llu rx=%llu", fd,
                         peer, static_cast<long long>(age),
                         static_cast<unsigned long long>(tx),
                         static_cast<unsigned long long>(rx));
@@ -1596,7 +1596,7 @@ int GuestKernel::CreateAshmemRegion() {
     // descriptor that had no name in the file system and became a region once
     // its size was set. A memfd is that object on a modern platform, so the
     // guest's mmap(), ftruncate() and close() keep working unchanged.
-    const int fd = ::memfd_create("armbat-ashmem", 0);
+    const int fd = ::memfd_create("tessella-ashmem", 0);
     if (fd < 0) {
         return -errno;
     }
@@ -1955,13 +1955,13 @@ std::int32_t GuestKernel::DispatchPrivate(std::uint32_t number, const std::uint3
         }
         return 0;
     }
-    case kArmbatBootReady:
+    case kTessellaBootReady:
         if (boot_ready_) {
             boot_ready_(args[0]);
         }
         t_halt_requested = true;
         return 0;
-    case kArmbatResolve: {
+    case kTessellaResolve: {
         // The container is the guest's resolver: there is no netd behind it,
         // so an archive kept offline has to fail the lookup here as well. If
         // the host answered, the guest would learn the device is online from
@@ -2019,7 +2019,7 @@ std::int32_t GuestKernel::DispatchPrivate(std::uint32_t number, const std::uint3
                 // the engine is no longer waiting for.
                 static std::atomic<unsigned> refused{0};
                 if (refused.fetch_add(1) < 8) {
-                    ARMBAT_LOG_INFO("Armbat", "dns: ad host %s refused", name.c_str());
+                    TESSELLA_LOG_INFO("Tessella", "dns: ad host %s refused", name.c_str());
                 }
                 return -EHOSTUNREACH;
             }
@@ -2046,8 +2046,8 @@ std::int32_t GuestKernel::DispatchPrivate(std::uint32_t number, const std::uint3
             if (lower.size() == length || lower[lower.size() - length - 1] == '.') {
                 static std::atomic<unsigned> refused{0};
                 if (refused.fetch_add(1) < 8) {
-                    ARMBAT_LOG_INFO(
-                        "Armbat", "dns: dead license host %s refused", name.c_str());
+                    TESSELLA_LOG_INFO(
+                        "Tessella", "dns: dead license host %s refused", name.c_str());
                 }
                 return -EHOSTUNREACH;
             }
@@ -2103,7 +2103,7 @@ std::int32_t GuestKernel::DispatchPrivate(std::uint32_t number, const std::uint3
         std::memcpy(arena_.Ptr(args[1]), packed.data(), packed.size());
         return static_cast<std::int32_t>(packed.size());
     }
-    case kArmbatProperty: {
+    case kTessellaProperty: {
         // The name the guest's preloaded property shim asks for. The answer is
         // the device the container presents, never the host's identity: bionic
         // would read an area this container does not map, and an empty answer is
@@ -2357,7 +2357,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
                         should_log = s_font_logged_paths.insert(path).second;
                     }
                     if (should_log) {
-                        ARMBAT_LOG_INFO("Armbat", "vfs: legacy font fallback '%s' -> '%s'",
+                        TESSELLA_LOG_INFO("Tessella", "vfs: legacy font fallback '%s' -> '%s'",
                                         path.c_str(), fallback.c_str());
                     }
                     fd = fallback_fd;
@@ -2391,7 +2391,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
             if (!IsGuestFd(fd) || android_fdsan_get_owner_tag(fd) != 0) {
                 static std::atomic<unsigned> refusals{0};
                 if (refusals.fetch_add(1) < 8) {
-                    ARMBAT_LOG_WARN("Armbat",
+                    TESSELLA_LOG_WARN("Tessella",
                                         "close: fd=%d is not the guest's (owner tag %lld)", fd,
                                         static_cast<long long>(android_fdsan_get_owner_tag(fd)));
                 }
@@ -2625,7 +2625,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         if (code != 0) {
             // A refused move leaves the caller with half its work done and no
             // way to tell which of the two names the host did not accept.
-            ARMBAT_LOG_WARN("Armbat", "rename: %s -> %s: %s", host_from.c_str(),
+            TESSELLA_LOG_WARN("Tessella", "rename: %s -> %s: %s", host_from.c_str(),
                             host_to.c_str(), std::strerror(code));
         }
         TracePath(from, host_from, code == 0 ? 0 : -code);
@@ -2908,7 +2908,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
     case kSysMunmap:
         if (memory_.Unmap(args[0], args[1])) {
             ForgetPendingModules(args[0], args[1]);
-            armbat::UnregisterGuestMappings(args[0], args[1]);
+            tessella::UnregisterGuestMappings(args[0], args[1]);
             return 0;
         }        return -EINVAL;
 
@@ -3337,7 +3337,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         GuestUtsname guest{};
         std::snprintf(guest.sysname, sizeof(guest.sysname), "Linux");
         std::snprintf(guest.nodename, sizeof(guest.nodename), "localhost");
-        std::snprintf(guest.release, sizeof(guest.release), "3.18.0-armbat");
+        std::snprintf(guest.release, sizeof(guest.release), "3.18.0-tessella");
         std::snprintf(guest.version, sizeof(guest.version), "#1 SMP PREEMPT");
         std::snprintf(guest.machine, sizeof(guest.machine), "armv7l");
         std::snprintf(guest.domainname, sizeof(guest.domainname), "(none)");
@@ -3761,11 +3761,11 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
                 // the socket is live from this point: trace it like a connected
                 // one, or every byte and close on that path goes unrecorded.
                 NetTraceConnect(fd, described, connect_started);
-                ARMBAT_LOG_INFO("Armbat", "net connect fd=%d peer=%s pending after=%lldms", fd,
+                TESSELLA_LOG_INFO("Tessella", "net connect fd=%d peer=%s pending after=%lldms", fd,
                                     described.c_str(),
                                     static_cast<long long>(MonotonicMillis() - connect_started));
             } else {
-                ARMBAT_LOG_INFO("Armbat", "net connect fd=%d peer=%s failed=%d after=%lldms",
+                TESSELLA_LOG_INFO("Tessella", "net connect fd=%d peer=%s failed=%d after=%lldms",
                                     fd, described.c_str(), error,
                                     static_cast<long long>(MonotonicMillis() - connect_started));
             }
@@ -4181,9 +4181,9 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         }
         {
             A32Machine& caller = CallingMachine(machine_);
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                                 "signal: guest raised %d at %s (tid=%u, process ends)", signal,
-                                armbat::DescribeGuestAddress(caller.Reg(15)).c_str(),
+                                tessella::DescribeGuestAddress(caller.Reg(15)).c_str(),
                                 static_cast<unsigned>(::gettid()));
             // Which threads were involved: the platform keeps the names the
             // guest set, and a runtime that kills itself is usually one named
@@ -4200,15 +4200,15 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
                 }
                 ::close(comm);
             }
-            ARMBAT_LOG_WARN("Armbat", "signal: from \"%s\" to \"%s\"", sender_name, target_name);
+            TESSELLA_LOG_WARN("Tessella", "signal: from \"%s\" to \"%s\"", sender_name, target_name);
             // The frames of an aborting thread are the only record of where it
             // gave up: nothing else is logged between the fault and the exit.
             const std::uint32_t sp = caller.Reg(13);
             std::string frames;
             for (std::uint32_t address : caller.GuestReturnAddresses(sp, 0x800)) {
-                frames += " " + armbat::DescribeGuestAddress(address);
+                frames += " " + tessella::DescribeGuestAddress(address);
             }
-            ARMBAT_LOG_WARN("Armbat", "signal: frames:%s", frames.c_str());
+            TESSELLA_LOG_WARN("Tessella", "signal: frames:%s", frames.c_str());
             // The walking above follows only words that look like calls, and
             // Thumb code without frame pointers leaves several candidates. The
             // raw words name every module the aborting thread walked through,
@@ -4219,13 +4219,13 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
                 if (!caller.ReadGuestWord(sp + offset, &word)) {
                     break;
                 }
-                const std::string where = armbat::DescribeGuestAddress(word & ~1u);
+                const std::string where = tessella::DescribeGuestAddress(word & ~1u);
                 if (where.empty() || where[0] == '0') {
                     continue;
                 }
                 walked += " " + where;
             }
-            ARMBAT_LOG_WARN("Armbat", "signal: words:%s", walked.c_str());
+            TESSELLA_LOG_WARN("Tessella", "signal: words:%s", walked.c_str());
             // The frame that failed its check is just above the abort frames, so
             // dump enough of it to see what was written over the guard.
             for (int row = 0; row < 24; ++row) {
@@ -4238,7 +4238,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
                 if (!ok) {
                     break;
                 }
-                ARMBAT_LOG_WARN("Armbat",
+                TESSELLA_LOG_WARN("Tessella",
                                     "signal stack +%03x: %08x %08x %08x %08x %08x %08x %08x %08x",
                                     row * 32, words[0], words[1], words[2], words[3], words[4],
                                     words[5], words[6], words[7]);
@@ -5158,19 +5158,19 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         const std::uint32_t child_tid = args[4];
         if (clone_logs_ < 4) {
             ++clone_logs_;
-            ARMBAT_LOG_INFO("Armbat",
+            TESSELLA_LOG_INFO("Tessella",
                                 "clone: flags=0x%08x stack=0x%08x tls=0x%08x ptid=0x%08x "
                                 "ctid=0x%08x",
                                 flags, child_stack, tls, parent_tid, child_tid);
         }
         if ((flags & kCloneVm) == 0 || !thread_spawner_) {
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                                 "clone: refused, no CLONE_VM (flags=0x%08x) or no thread support",
                                 flags);
             return -ENOSYS;
         }
         if (child_stack == 0 || !arena_.IsMapped(child_stack - 4, 4)) {
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                                 "clone: refused, child stack 0x%08x is not mapped", child_stack);
             return -EFAULT;
         }
@@ -5233,7 +5233,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         t_vfork_pid = tid;
         t_vfork_status = state->status;
         if (!g_vfork_logged.exchange(true)) {
-            ARMBAT_LOG_INFO("Armbat", "vfork: tid=%u status=0x%08x", tid,
+            TESSELLA_LOG_INFO("Tessella", "vfork: tid=%u status=0x%08x", tid,
                                 static_cast<unsigned>(state->status));
         }
         return static_cast<std::int32_t>(tid);
@@ -5329,7 +5329,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         A32Machine& caller = CallingMachine(machine_);
         std::string frames;
         for (std::uint32_t address : caller.GuestReturnAddresses(caller.Reg(13), 0x1000)) {
-            frames += " " + armbat::DescribeGuestAddress(address);
+            frames += " " + tessella::DescribeGuestAddress(address);
             if (frames.size() > 400) {
                 break;
             }
@@ -5337,7 +5337,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         if (number == kSysExit) {
             // A thread leaving its process: bionic reaches this from
             // pthread_exit, and the process keeps running with one thread fewer.
-            ARMBAT_LOG_INFO("Armbat", "exit: tid=%u code=%u frames:%s",
+            TESSELLA_LOG_INFO("Tessella", "exit: tid=%u code=%u frames:%s",
                                 static_cast<unsigned>(::gettid()), args[0], frames.c_str());
             t_halt_requested = true;
             return 0;
@@ -5346,7 +5346,7 @@ std::int32_t GuestKernel::Dispatch(std::uint32_t number, const std::uint32_t* ar
         // abort() after Mono's unhandled-exception path, a native _exit(). The
         // request is recorded here; what it means for the process is decided by
         // the container, not by the kernel.
-        ARMBAT_LOG_INFO("Armbat", "exit group: tid=%u code=%u frames:%s",
+        TESSELLA_LOG_INFO("Tessella", "exit group: tid=%u code=%u frames:%s",
                             static_cast<unsigned>(::gettid()), args[0], frames.c_str());
         EndProcess(static_cast<int>(args[0]), 0);
         t_halt_requested = true;
@@ -5427,8 +5427,8 @@ void GuestKernel::DumpParkedFutexes() {
             current = 0xFFFFFFFFu;
         }
         std::string frames =
-            armbat::GuestStackFramesForTid(tid, slot.sp.load(std::memory_order_relaxed), 0x800);
-        ARMBAT_LOG_WARN("Armbat",
+            tessella::GuestStackFramesForTid(tid, slot.sp.load(std::memory_order_relaxed), 0x800);
+        TESSELLA_LOG_WARN("Tessella",
                             "futex: tid=%u parked %lld s on 0x%08x op=0x%x expected=0x%08x now=0x%08x%s",
                             tid, static_cast<long long>(seconds), address,
                             slot.operation.load(std::memory_order_relaxed),
@@ -5437,4 +5437,4 @@ void GuestKernel::DumpParkedFutexes() {
     }
 }
 
-}  // namespace armbat
+}  // namespace tessella

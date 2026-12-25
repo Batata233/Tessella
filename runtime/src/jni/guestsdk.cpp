@@ -5,7 +5,7 @@
 // native directories. There is no arm64 file to find, so the container puts this
 // one there under the archive's own names: it loads, answers the JNI version and
 // owns nothing. The archive's real ARMv7 libraries are mapped into the guest
-// world by libarmbat_jni, where they actually run.
+// world by libtessella_jni, where they actually run.
 #include <jni.h>
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /*vm*/, void* /*reserved*/) {

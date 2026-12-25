@@ -1,4 +1,4 @@
-#include "armbat/legacy_font_compat.h"
+#include "tessella/legacy_font_compat.h"
 
 #include <algorithm>
 #include <array>
@@ -10,9 +10,9 @@
 #include <unistd.h>
 #include <unordered_map>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 
-namespace armbat::font_compat {
+namespace tessella::font_compat {
 namespace {
 
 constexpr std::uint32_t MakeTag(char a, char b, char c, char d) {
@@ -279,7 +279,7 @@ std::string MaybeRedirectSystemFontPath(const std::string& host_path,
         const std::string fallback = ResolveStaticFallbackFont(host_path, custom_candidates);
         if (!fallback.empty() && fallback != host_path) {
             resolved = fallback;
-            ARMBAT_LOG_INFO("Armbat", "vfs: legacy font redirect '%s' -> '%s'", host_path.c_str(),
+            TESSELLA_LOG_INFO("Tessella", "vfs: legacy font redirect '%s' -> '%s'", host_path.c_str(),
                             resolved.c_str());
         }
     }
@@ -302,4 +302,4 @@ std::string ResolveMissingReadOnlyFontFallback(
     return ResolveStaticFallbackFont(path, custom_candidates);
 }
 
-}  // namespace armbat::font_compat
+}  // namespace tessella::font_compat

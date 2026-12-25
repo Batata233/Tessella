@@ -1,4 +1,4 @@
-#include "armbat/log.h"
+#include "tessella/log.h"
 
 #include <android/log.h>
 #include <fcntl.h>
@@ -21,9 +21,9 @@
 #include <mutex>
 #include <thread>
 
-#include "armbat/version.h"
+#include "tessella/version.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // One session file, rotated when it grows: eight megabytes is a few minutes of
@@ -302,7 +302,7 @@ void AppendToFile(const std::string& buffer) {
     if (!WriteFully(fd, buffer.data(), buffer.size())) {
         // A full disk must not spin: the file is gone for this session, logcat
         // keeps working, and one line says why.
-        ARMBAT_LOG_ERROR("Armbat", "log: write to %s failed: %s",
+        TESSELLA_LOG_ERROR("Tessella", "log: write to %s failed: %s",
                             state.path.c_str(), std::strerror(errno));
         state.fd.store(-1, std::memory_order_release);
         ::close(fd);
@@ -410,19 +410,19 @@ LogLevel ParseLevel(const char* text, LogLevel fallback) {
     return fallback;
 }
 
-// `adb shell setprop debug.armbat.log debug` before a run is the whole control
+// `adb shell setprop debug.tessella.log debug` before a run is the whole control
 // surface; there is no switch in the UI, and the property needs no rebuild.
 void ApplyProperties() {
     State& state = S();
     char value[PROP_VALUE_MAX] = {};
-    if (__system_property_get("debug.armbat.log", value) > 0) {
+    if (__system_property_get("debug.tessella.log", value) > 0) {
         state.file_level.store(static_cast<int>(ParseLevel(value, LogLevel::Info)));
     }
     value[0] = '\0';
-    if (__system_property_get("debug.armbat.logcat", value) > 0) {
+    if (__system_property_get("debug.tessella.logcat", value) > 0) {
         state.logcat_level.store(static_cast<int>(ParseLevel(value, LogLevel::Info)));
     }
-    if (const char* env = std::getenv("ARMBAT_LOG_LEVEL"); env != nullptr && *env != '\0') {
+    if (const char* env = std::getenv("TESSELLA_LOG_LEVEL"); env != nullptr && *env != '\0') {
         state.file_level.store(static_cast<int>(ParseLevel(env, LogLevel::Info)));
     }
 }
@@ -442,7 +442,7 @@ void WriteHeader(int fd) {
     ::localtime_r(&seconds, &broken);
     const int length = std::snprintf(
         line, sizeof(line),
-        "======== armbat %s pid=%d %04d-%02d-%02d %02d:%02d:%02d ========\n"
+        "======== tessella %s pid=%d %04d-%02d-%02d %02d:%02d:%02d ========\n"
         "device: %s sdk=%s release=%s abi=%s page=%ld\n",
         VersionString(), static_cast<int>(::getpid()), broken.tm_year + 1900, broken.tm_mon + 1,
         broken.tm_mday, broken.tm_hour, broken.tm_min, broken.tm_sec,
@@ -472,7 +472,7 @@ bool LogStart(const std::string& directory) {
     }
     std::string target = directory;
     if (target.empty()) {
-        if (const char* env = std::getenv("ARMBAT_LOG_DIR"); env != nullptr) {
+        if (const char* env = std::getenv("TESSELLA_LOG_DIR"); env != nullptr) {
             target = env;
         }
     }
@@ -484,7 +484,7 @@ bool LogStart(const std::string& directory) {
     const std::string path = target + "/" + kCurrentName;
     const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     if (fd < 0) {
-        ARMBAT_LOG_ERROR("Armbat", "log: cannot open %s: %s", path.c_str(),
+        TESSELLA_LOG_ERROR("Tessella", "log: cannot open %s: %s", path.c_str(),
                             std::strerror(errno));
         return false;
     }
@@ -656,7 +656,7 @@ void LogPanic(const char* text) {
         (void)WriteFully(fd, text, std::strlen(text));
         (void)WriteFully(fd, newline, 1);
     }
-    __android_log_write(ANDROID_LOG_FATAL, "Armbat", text);
+    __android_log_write(ANDROID_LOG_FATAL, "Tessella", text);
 }
 
-}  // namespace armbat
+}  // namespace tessella

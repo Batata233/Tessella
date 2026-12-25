@@ -1,10 +1,10 @@
-#include "armbat/a32_machine.h"
-#include "armbat/crash_handler.h"
-#include "armbat/guest_modules.h"
-#include "armbat/guest_signal.h"
-#include "armbat/hle.h"
-#include "armbat/tessella_aot.h"
-#include "armbat/trace.h"
+#include "tessella/a32_machine.h"
+#include "tessella/crash_handler.h"
+#include "tessella/guest_modules.h"
+#include "tessella/guest_signal.h"
+#include "tessella/hle.h"
+#include "tessella/tessella_aot.h"
+#include "tessella/trace.h"
 
 #include <algorithm>
 #include <atomic>
@@ -14,7 +14,7 @@
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 #include <ctime>
 #include <climits>
 #include <linux/futex.h>
@@ -29,7 +29,7 @@
 #include <dynarmic/interface/A32/coprocessor.h>
 #include <dynarmic/interface/exclusive_monitor.h>
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 using Dynarmic::A32::CoprocReg;
@@ -57,7 +57,7 @@ struct RunningMachine {
         t_current_machine = machine;
         previous_tid = owner_tid->exchange(::gettid());
         if (previous_tid != 0 && previous_tid != static_cast<std::uint32_t>(::gettid())) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "machine %p used by tid=%d while tid=%u runs it",
                                 static_cast<void*>(machine), ::gettid(), previous_tid);
         }
@@ -207,14 +207,14 @@ public:
     void DumpGuestTrace(std::uint32_t pc, std::uint32_t lr, std::uint32_t sp,
                         std::uint32_t fp) {
         const char* hle = machine != nullptr ? machine->HleCallName() : nullptr;
-        ARMBAT_LOG_ERROR("Armbat",
+        TESSELLA_LOG_ERROR("Tessella",
                             "fault thread: tid=%d hle=%s fp=0x%08x sp=0x%08x", ::gettid(),
                             hle != nullptr ? hle : "-", fp, sp);
-        ARMBAT_LOG_ERROR("Armbat", "fault trace:");
-        ARMBAT_LOG_ERROR("Armbat", "  #00 pc  %s",
-                            armbat::DescribeGuestAddress(pc).c_str());
-        ARMBAT_LOG_ERROR("Armbat", "  #01 lr  %s",
-                            armbat::DescribeGuestAddress(lr).c_str());
+        TESSELLA_LOG_ERROR("Tessella", "fault trace:");
+        TESSELLA_LOG_ERROR("Tessella", "  #00 pc  %s",
+                            tessella::DescribeGuestAddress(pc).c_str());
+        TESSELLA_LOG_ERROR("Tessella", "  #01 lr  %s",
+                            tessella::DescribeGuestAddress(lr).c_str());
         int slot = 2;
         std::uint32_t frame = fp;
         while (slot < kMaxFrames) {
@@ -228,8 +228,8 @@ public:
             if (ret == 0) {
                 break;
             }
-            ARMBAT_LOG_ERROR("Armbat", "  #%02d fp  %s", slot,
-                                armbat::DescribeGuestAddress(ret).c_str());
+            TESSELLA_LOG_ERROR("Tessella", "  #%02d fp  %s", slot,
+                                tessella::DescribeGuestAddress(ret).c_str());
             ++slot;
             if (next <= frame) {
                 break;
@@ -257,7 +257,7 @@ public:
         if (frames.empty()) {
             return;
         }
-        ARMBAT_LOG_ERROR("Armbat", "fault stack: %zu return addresses",
+        TESSELLA_LOG_ERROR("Tessella", "fault stack: %zu return addresses",
                             frames.size());
         int slot = first;
         std::uint32_t previous = 0;
@@ -266,8 +266,8 @@ public:
                 continue;
             }
             previous = frames[i];
-            ARMBAT_LOG_ERROR("Armbat", "  #%02d stk %s", slot,
-                                armbat::DescribeGuestAddress(frames[i]).c_str());
+            TESSELLA_LOG_ERROR("Tessella", "  #%02d stk %s", slot,
+                                tessella::DescribeGuestAddress(frames[i]).c_str());
             ++slot;
         }
     }
@@ -277,7 +277,7 @@ public:
     // is then the only record of what was asked.
     void DumpRecentCalls() {
         const std::vector<std::string> trail =
-            armbat::RecentCallsOfThread(static_cast<std::int32_t>(::gettid()), 12);
+            tessella::RecentCallsOfThread(static_cast<std::int32_t>(::gettid()), 12);
         if (trail.empty()) {
             return;
         }
@@ -288,24 +288,24 @@ public:
             }
             line += call;
         }
-        ARMBAT_LOG_ERROR("Armbat", "fault calls: %s", line.c_str());
+        TESSELLA_LOG_ERROR("Tessella", "fault calls: %s", line.c_str());
     }
 
     // A PLT stub loads its target from a GOT cell and leaves that cell's address
     // in r12, so the cell says whether the guest had no import resolved or the
     // stub computed the wrong address.
     void DumpImportCell(std::uint32_t cell) {
-        const std::string where = armbat::DescribeGuestAddress(cell);
+        const std::string where = tessella::DescribeGuestAddress(cell);
         if (!arena_.IsMapped(cell - 8, 24)) {
-            ARMBAT_LOG_ERROR("Armbat", "fault got: r12=%s unreadable",
+            TESSELLA_LOG_ERROR("Tessella", "fault got: r12=%s unreadable",
                                 where.c_str());
             return;
         }
         std::uint32_t words[6];
         std::memcpy(words, arena_.Ptr(cell - 8), sizeof(words));
-        ARMBAT_LOG_ERROR("Armbat",
+        TESSELLA_LOG_ERROR("Tessella",
                             "fault got: r12=%s target=%s cells: %08x %08x [%08x] %08x %08x %08x",
-                            where.c_str(), armbat::DescribeGuestAddress(words[2]).c_str(),
+                            where.c_str(), tessella::DescribeGuestAddress(words[2]).c_str(),
                             words[0], words[1], words[2], words[3], words[4], words[5]);
     }
 
@@ -394,7 +394,7 @@ public:
             jit_ != nullptr && GuestTakesSignal(4)) {
             static std::atomic<int> logged{0};
             if (logged.fetch_add(1, std::memory_order_relaxed) < 4) {
-                ARMBAT_LOG_INFO("Armbat", "sigill: %s handed to the guest handler",
+                TESSELLA_LOG_INFO("Tessella", "sigill: %s handed to the guest handler",
                                 DescribeGuestAddress(pc).c_str());
             }
             machine->NoteIllegalInstruction(pc);
@@ -427,7 +427,7 @@ public:
             ++recent_count_;
         }
         if (jit_ != nullptr && TakeGuestSample()) {
-            ARMBAT_LOG_INFO("Armbat", "sample: pc=0x%08x lr=0x%08x sp=0x%08x",
+            TESSELLA_LOG_INFO("Tessella", "sample: pc=0x%08x lr=0x%08x sp=0x%08x",
                                 jit_->Regs()[15], jit_->Regs()[14], jit_->Regs()[13]);
         }
     }
@@ -442,9 +442,9 @@ public:
         const std::uint32_t samples = std::min<std::uint32_t>(recent_count_, kRecentPcs);
         for (std::uint32_t index = 0; index < samples; ++index) {
             const std::uint32_t slot = (recent_count_ - samples + index) & (kRecentPcs - 1);
-            line += " " + armbat::DescribeGuestAddress(recent_pcs_[slot]);
+            line += " " + tessella::DescribeGuestAddress(recent_pcs_[slot]);
         }
-        ARMBAT_LOG_ERROR("Armbat", "%s", line.c_str());
+        TESSELLA_LOG_ERROR("Tessella", "%s", line.c_str());
     }
 
     std::uint64_t GetTicksRemaining() override {
@@ -563,7 +563,7 @@ private:
         // Every error is printed, not only the first: an "unhandled SVC" that
         // ends a run after an earlier fault used to be dropped here, and the
         // line that explains the run was the one that never appeared.
-        ARMBAT_LOG_ERROR("Armbat", "%s", text.c_str());
+        TESSELLA_LOG_ERROR("Tessella", "%s", text.c_str());
 
         if (first && jit_ != nullptr) {
             // Every fault gets the same report. A read of address zero used to
@@ -587,7 +587,7 @@ private:
         }
         // The report is the reason this run is being read at all, and the
         // process may die before the writer thread drains its queue.
-        armbat::LogFlush();
+        tessella::LogFlush();
     }
 
     void NoteFault(VAddr addr, std::uint32_t size, bool write) {
@@ -647,11 +647,11 @@ struct MachineLink {
     // Named for the profiler: this is the lock every guest thread and every
     // platform callback takes to find its own machine, so if anything serialises
     // startup, the wait and the holder show up here.
-    ARMBAT_LOCKABLE(std::mutex, mutex);
+    TESSELLA_LOCKABLE(std::mutex, mutex);
     A32Machine* machine = nullptr;
 };
 
-ARMBAT_LOCKABLE(std::mutex, g_machines_mutex);
+TESSELLA_LOCKABLE(std::mutex, g_machines_mutex);
 std::vector<std::shared_ptr<MachineLink>> g_machines;
 
 }  // namespace
@@ -787,7 +787,7 @@ struct A32Machine::Impl {
                          const std::vector<std::uint32_t>& args,
                          std::uint32_t stack_pointer) {
         if (target.IsExecuting()) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                                 "run: jit already executing jit=%p tid=%d owner=%u depth=%zu "
                                 "front=%p",
                                 static_cast<void*>(&target), ::gettid(), running_tid.load(),
@@ -822,7 +822,7 @@ struct A32Machine::Impl {
                 } else {
                     // Silent here means a callee reading a garbage argument,
                     // which is several hours of looking at the wrong function.
-                    ARMBAT_LOG_ERROR("Armbat",
+                    TESSELLA_LOG_ERROR("Tessella",
                                      "run: argument %zu at 0x%08x is not mapped "
                                      "(entry=0x%08x sp=0x%08x args=%zu)",
                                      index, slot, entry, stack_pointer, args.size());
@@ -894,16 +894,16 @@ struct A32Machine::Impl {
                 named = true;
                 // Tessella: o papel da thread (perfil quente) usa o nome que ela
                 // tinha antes de virar "guest-<tid>" (ex.: "GLThread 232").
-                tessella::NoteOriginalThreadName();
+                tessella::engine::NoteOriginalThreadName();
                 char label[32];
                 std::snprintf(label, sizeof(label), "guest-%d", static_cast<int>(::gettid()));
-                ARMBAT_THREAD_NAME(label);
+                TESSELLA_THREAD_NAME(label);
             }
         }
         // On the platform timeline this is the thread executing guest code: a gap
         // between two runs, or a run that never ends, is visible next to
         // sched_switch without any logging on the hot path.
-        ARMBAT_ZONE("guest.run");
+        TESSELLA_ZONE("guest.run");
         Callbacks* const source = CallbacksOf(target);
         // SetTickBudget caps what this run may retire. It is measured in this
         // Jit's own ticks, and it has to be applied here: a slice budget set once
@@ -933,7 +933,7 @@ struct A32Machine::Impl {
             // Tessella: fronteira de fatia na própria thread, com o Jit base
             // parado — onde a tradução antecipada e o perfil quente acontecem.
             if (&target == base_jit && stack.size() == 1) {
-                tessella::SliceHooks hooks;
+                tessella::engine::SliceHooks hooks;
                 hooks.callbacks = source;
                 hooks.set_precompiling = [](void* callbacks, bool on) {
                     static_cast<Callbacks*>(callbacks)->precompiling = on;
@@ -942,7 +942,7 @@ struct A32Machine::Impl {
                 hooks.is_mapped = [](void* guest_arena, std::uint32_t address) {
                     return static_cast<GuestArena*>(guest_arena)->IsMapped(address, 4);
                 };
-                tessella::OnSlice(target, aot_state, hooks);
+                tessella::engine::OnSlice(target, aot_state, hooks);
             }
             halt_reason = target.Run();
             if ((static_cast<std::uint32_t>(halt_reason) &
@@ -1012,7 +1012,7 @@ struct A32Machine::Impl {
     Config config;
     A32Machine* owner = nullptr;
     // Tessella: progresso desta máquina no plano de tradução antecipada.
-    tessella::MachineState aot_state;
+    tessella::engine::MachineState aot_state;
     // The base JIT, for halting this machine from another thread.
     Dynarmic::A32::Jit* base_jit = nullptr;
     // Signals queued by other threads, one bit per signal number.
@@ -1046,7 +1046,7 @@ struct A32Machine::Impl {
     std::vector<std::unique_ptr<Callbacks>> callback_set;
     // Serialises growing `jits` against a flush that walks it. Named for the
     // profiler: a flush or a nested-Jit construction that stalls shows its wait.
-    ARMBAT_LOCKABLE(std::mutex, jits_mutex);
+    TESSELLA_LOCKABLE(std::mutex, jits_mutex);
     std::vector<std::unique_ptr<Dynarmic::A32::Jit>> jits;
     // Registry handle; the destructor clears `machine` under `link->mutex`.
     std::shared_ptr<MachineLink> link;
@@ -1538,7 +1538,7 @@ void A32Machine::SampleNow() {
         return;
     }
     const std::size_t depth = impl_->active_depth.load(std::memory_order_acquire);
-    ARMBAT_LOG_INFO("Armbat", "sample: depth=%zu jit=%p pc=0x%08x sp=0x%08x",
+    TESSELLA_LOG_INFO("Tessella", "sample: depth=%zu jit=%p pc=0x%08x sp=0x%08x",
                         depth, static_cast<void*>(running), running->Regs()[15],
                         running->Regs()[13]);
     // The register file is the whole point of a sample, and reading it needs no
@@ -1572,7 +1572,7 @@ std::vector<std::uint32_t> A32Machine::GuestReturnAddresses(std::uint32_t sp,
             break;
         }
         const std::uint32_t target = word & ~1u;
-        if (!armbat::IsGuestModuleAddress(target)) {
+        if (!tessella::IsGuestModuleAddress(target)) {
             continue;
         }
         // A return address is only real when the bytes right before it are a
@@ -1741,5 +1741,5 @@ std::uint32_t A32Machine::ReturnTrap() const {
     return impl_->return_trap;
 }
 
-}  // namespace armbat
+}  // namespace tessella
 

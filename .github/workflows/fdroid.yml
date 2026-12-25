@@ -83,7 +83,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build F-Droid variant
-        run: ./gradlew --no-daemon :app:assembleRelease -ParmbatFdroid=true
+        run: ./gradlew --no-daemon :app:assembleRelease -PtessellaFdroid=true
 
       - name: Stage APK
         run: |

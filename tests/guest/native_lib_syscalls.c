@@ -1,5 +1,5 @@
 // Guest code that talks to the kernel directly, the way bionic does: `SVC #0`
-// with the syscall number in r7 and arguments in r0-r5. Armbat reserves
+// with the syscall number in r7 and arguments in r0-r5. Tessella reserves
 // SVC #0xFFFFFF for "return to host", so #0 stays free for the Linux ABI.
 
 #define SYS_read 3

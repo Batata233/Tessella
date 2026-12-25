@@ -10,10 +10,10 @@
 #include <string>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_arena.h"
-#include "armbat/hle.h"
-#include "armbat/tessella_tweaks.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_arena.h"
+#include "tessella/hle.h"
+#include "tessella/tessella_tweaks.h"
 
 namespace {
 
@@ -96,7 +96,7 @@ void TestS3tcAndEtc1Decoders() {
     WriteLe16(dxt1_4color.data(), 0xF800);
     WriteLe16(dxt1_4color.data() + 2, 0x07E0);
     WriteLe32(dxt1_4color.data() + 4, 0x000000E4u);
-    auto rgba = armbat::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), dxt1_4color.size(), 4, 4);
+    auto rgba = tessella::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), dxt1_4color.size(), 4, 4);
     Check(rgba.size() == 64 &&
               PixelEquals(&rgba[0], 255, 0, 0, 255) &&
               PixelEquals(&rgba[4], 0, 255, 0, 255) &&
@@ -110,8 +110,8 @@ void TestS3tcAndEtc1Decoders() {
     WriteLe16(dxt1_3color.data(), 0x001F);
     WriteLe16(dxt1_3color.data() + 2, 0xFFFF);
     WriteLe32(dxt1_3color.data() + 4, 0x000000E4u);
-    auto dxt1_rgb = armbat::DecodeCompressedTexture(kDxt1Rgb, dxt1_3color.data(), dxt1_3color.size(), 4, 4);
-    auto dxt1_rgba = armbat::DecodeCompressedTexture(kDxt1Rgba, dxt1_3color.data(), dxt1_3color.size(), 4, 4);
+    auto dxt1_rgb = tessella::DecodeCompressedTexture(kDxt1Rgb, dxt1_3color.data(), dxt1_3color.size(), 4, 4);
+    auto dxt1_rgba = tessella::DecodeCompressedTexture(kDxt1Rgba, dxt1_3color.data(), dxt1_3color.size(), 4, 4);
     Check(dxt1_rgb.size() == 64 &&
               PixelEquals(&dxt1_rgb[8], 127, 127, 255, 255) &&
               PixelEquals(&dxt1_rgb[12], 0, 0, 0, 255),
@@ -129,7 +129,7 @@ void TestS3tcAndEtc1Decoders() {
     WriteLe16(dxt3.data() + 8, 0x001F);
     WriteLe16(dxt3.data() + 10, 0xF800);
     WriteLe32(dxt3.data() + 12, 0x000000E4u);
-    auto dxt3_rgba = armbat::DecodeCompressedTexture(kDxt3Rgba, dxt3.data(), dxt3.size(), 4, 4);
+    auto dxt3_rgba = tessella::DecodeCompressedTexture(kDxt3Rgba, dxt3.data(), dxt3.size(), 4, 4);
     Check(dxt3_rgba.size() == 64 &&
               PixelEquals(&dxt3_rgba[0], 0, 0, 255, 0) &&
               PixelEquals(&dxt3_rgba[4], 255, 0, 0, 85) &&
@@ -151,7 +151,7 @@ void TestS3tcAndEtc1Decoders() {
     WriteLe16(dxt5_a.data() + 8, 0x0000);
     WriteLe16(dxt5_a.data() + 10, 0xFFFF);
     WriteLe32(dxt5_a.data() + 12, 0u);  // all color index 0 (black)
-    auto dxt5_rgba_a = armbat::DecodeCompressedTexture(kDxt5Rgba, dxt5_a.data(), dxt5_a.size(), 4, 4);
+    auto dxt5_rgba_a = tessella::DecodeCompressedTexture(kDxt5Rgba, dxt5_a.data(), dxt5_a.size(), 4, 4);
     Check(dxt5_rgba_a.size() == 64 &&
               dxt5_rgba_a[0 * 4 + 3] == 210 &&
               dxt5_rgba_a[1 * 4 + 3] == 0 &&
@@ -174,7 +174,7 @@ void TestS3tcAndEtc1Decoders() {
     WriteLe16(dxt5_b.data() + 8, 0x001F);
     WriteLe16(dxt5_b.data() + 10, 0xF800);
     WriteLe32(dxt5_b.data() + 12, 0x000000E4u);
-    auto dxt5_rgba_b = armbat::DecodeCompressedTexture(kDxt5Rgba, dxt5_b.data(), dxt5_b.size(), 4, 4);
+    auto dxt5_rgba_b = tessella::DecodeCompressedTexture(kDxt5Rgba, dxt5_b.data(), dxt5_b.size(), 4, 4);
     Check(dxt5_rgba_b.size() == 64 &&
               dxt5_rgba_b[2 * 4 + 3] == 20 &&
               dxt5_rgba_b[5 * 4 + 3] == 80 &&
@@ -185,25 +185,25 @@ void TestS3tcAndEtc1Decoders() {
           "DXT5 6-alpha + 0/255 branch (a0 <= a1) and forced 4-color RGB");
 
     // 5. Small/NPOT mip dimensions (1x1, 2x2, 5x3) and boundary checks.
-    auto mip1x1 = armbat::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), dxt1_4color.size(), 1, 1);
-    auto mip2x2 = armbat::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), dxt1_4color.size(), 2, 2);
+    auto mip1x1 = tessella::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), dxt1_4color.size(), 1, 1);
+    auto mip2x2 = tessella::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), dxt1_4color.size(), 2, 2);
     std::vector<unsigned char> blocks4(4 * 8, 0);
     std::memcpy(blocks4.data() + 3 * 8, dxt1_4color.data(), 8);  // block (1,1) has red/green/etc
-    auto npot = armbat::DecodeCompressedTexture(kDxt1Rgb, blocks4.data(), blocks4.size(), 5, 5);
+    auto npot = tessella::DecodeCompressedTexture(kDxt1Rgb, blocks4.data(), blocks4.size(), 5, 5);
     Check(mip1x1.size() == 4 && PixelEquals(&mip1x1[0], 255, 0, 0, 255) &&
               mip2x2.size() == 16 && PixelEquals(&mip2x2[4], 0, 255, 0, 255) &&
               npot.size() == 100 && PixelEquals(&npot[(4 * 5 + 4) * 4], 255, 0, 0, 255),
           "S3TC sub-block/NPOT dimensions (1x1, 2x2, 5x5)");
 
-    Check(armbat::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), 7, 4, 4).empty() &&
-              armbat::DecodeCompressedTexture(kDxt5Rgba, dxt5_a.data(), 15, 4, 4).empty() &&
-              armbat::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), 8, 0, 4).empty() &&
-              armbat::DecodeCompressedTexture(0xDEADu, dxt1_4color.data(), 8, 4, 4).empty(),
+    Check(tessella::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), 7, 4, 4).empty() &&
+              tessella::DecodeCompressedTexture(kDxt5Rgba, dxt5_a.data(), 15, 4, 4).empty() &&
+              tessella::DecodeCompressedTexture(kDxt1Rgb, dxt1_4color.data(), 8, 0, 4).empty() &&
+              tessella::DecodeCompressedTexture(0xDEADu, dxt1_4color.data(), 8, 4, 4).empty(),
           "Decoder rejects truncated input, invalid dimensions, and unknown formats");
 
     // 6. ETC1 basic sanity: all-zero 64-bit block decodes to 4x4 opaque pixels.
     std::array<unsigned char, 8> etc1_zero{};
-    auto etc1_rgba = armbat::DecodeCompressedTexture(kEtc1Rgb8Oes, etc1_zero.data(), etc1_zero.size(), 4, 4);
+    auto etc1_rgba = tessella::DecodeCompressedTexture(kEtc1Rgb8Oes, etc1_zero.data(), etc1_zero.size(), 4, 4);
     Check(etc1_rgba.size() == 64 && etc1_rgba[3] == 255 && etc1_rgba[63] == 255,
           "ETC1 basic decode sanity");
 }
@@ -221,7 +221,7 @@ void TestPvrtcDecoders() {
         WriteLe32(pvrtc4_rgb.data() + i * 8 + 4, col_rg_mode0);
     }
     auto p4_rgb =
-        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 8, 8);
+        tessella::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 8, 8);
     Check(p4_rgb.size() == 8 * 8 * 4 &&
               PixelEquals(&p4_rgb[0], 255, 0, 0, 255) &&
               PixelEquals(&p4_rgb[4], 159, 95, 0, 255) &&
@@ -238,7 +238,7 @@ void TestPvrtcDecoders() {
         WriteLe32(pvrtc4_rgba.data() + i * 8, i == 0 ? 0x000000E4u : 0u);
         WriteLe32(pvrtc4_rgba.data() + i * 8 + 4, col_rgba_mode1);
     }
-    auto p4_rgba = armbat::DecodeCompressedTexture(kPvrtcRgba4Bpp, pvrtc4_rgba.data(),
+    auto p4_rgba = tessella::DecodeCompressedTexture(kPvrtcRgba4Bpp, pvrtc4_rgba.data(),
                                                    pvrtc4_rgba.size(), 8, 8);
     Check(p4_rgba.size() == 8 * 8 * 4 &&
               PixelEquals(&p4_rgba[0], 255, 0, 0, 109) &&
@@ -255,7 +255,7 @@ void TestPvrtcDecoders() {
         WriteLe32(pvrtc2_mode0.data() + i * 8, i == 0 ? 0x00000002u : 0u);
         WriteLe32(pvrtc2_mode0.data() + i * 8 + 4, col_bw_mode0);
     }
-    auto p2_m0 = armbat::DecodeCompressedTexture(kPvrtcRgb2Bpp, pvrtc2_mode0.data(),
+    auto p2_m0 = tessella::DecodeCompressedTexture(kPvrtcRgb2Bpp, pvrtc2_mode0.data(),
                                                  pvrtc2_mode0.size(), 16, 8);
     Check(p2_m0.size() == 16 * 8 * 4 &&
               PixelEquals(&p2_m0[0], 0, 0, 0, 255) &&
@@ -272,7 +272,7 @@ void TestPvrtcDecoders() {
         WriteLe32(pvrtc2_m1.data() + i * 8 + 4, col_tc_mode1);
     }
     auto p2_m1 =
-        armbat::DecodeCompressedTexture(kPvrtcRgba2Bpp, pvrtc2_m1.data(), pvrtc2_m1.size(), 16, 8);
+        tessella::DecodeCompressedTexture(kPvrtcRgba2Bpp, pvrtc2_m1.data(), pvrtc2_m1.size(), 16, 8);
     Check(p2_m1.size() == 16 * 8 * 4 &&
               PixelEquals(&p2_m1[0], 255, 255, 255, 255) &&
               PixelEquals(&p2_m1[4], 63, 63, 63, 63),
@@ -296,7 +296,7 @@ void TestPvrtcDecoders() {
         }
     }
     auto p_ns =
-        armbat::DecodeCompressedTexture(kPvrtcRgb2Bpp, nonsquare.data(), nonsquare.size(), 32, 8);
+        tessella::DecodeCompressedTexture(kPvrtcRgb2Bpp, nonsquare.data(), nonsquare.size(), 32, 8);
     const std::size_t row2 = 2u * 32u * 4u;
     Check(p_ns.size() == 32 * 8 * 4 &&
               PixelEquals(&p_ns[row2 + 20u * 4u], 0, 255, 0, 255) &&
@@ -305,13 +305,13 @@ void TestPvrtcDecoders() {
 
     // 6. Small mipmaps (1x1, 2x2, 4x4 with 32-byte floor) and truncated rejection.
     auto mip1 =
-        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 1, 1);
+        tessella::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 1, 1);
     auto mip2 =
-        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 2, 2);
+        tessella::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 2, 2);
     auto mip4 =
-        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 4, 4);
+        tessella::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), pvrtc4_rgb.size(), 4, 4);
     auto bad_sz =
-        armbat::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), 31, 4, 4);
+        tessella::DecodeCompressedTexture(kPvrtcRgb4Bpp, pvrtc4_rgb.data(), 31, 4, 4);
     Check(mip1.size() == 4 && mip2.size() == 16 && mip4.size() == 64 && bad_sz.empty(),
           "PVRTC1 small mipmaps (1x1/2x2/4x4, 32-byte floor) succeed and truncated fails cleanly");
 }
@@ -344,7 +344,7 @@ void TestGles1HleUploadAndRender() {
     }
     printf("  driver: %s, %s\n", glGetString(GL_RENDERER), glGetString(GL_VERSION));
 
-    armbat::GuestArena arena(64u << 20);
+    tessella::GuestArena arena(64u << 20);
     Check(arena.Ok(), "guest arena created for HLE test");
     if (!arena.Ok()) {
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -365,12 +365,12 @@ void TestGles1HleUploadAndRender() {
     const std::uint32_t svc0 = 0xEF000000u;
     std::memcpy(arena.Ptr(kTrapAddr), &svc0, sizeof(svc0));
 
-    armbat::A32Machine machine(arena);
+    tessella::A32Machine machine(arena);
     machine.SetReturnTrap(kTrapAddr);
     machine.SetSp(kStackTop);
 
-    armbat::HleRegistry registry(machine, arena, kStubBase);
-    armbat::RegisterGlesFunctions(registry);
+    tessella::HleRegistry registry(machine, arena, kStubBase);
+    tessella::RegisterGlesFunctions(registry);
     std::string prepare_error;
     const bool prepared = registry.Prepare(&prepare_error);
     if (!prepared) {
@@ -523,7 +523,7 @@ void TestGles1HleUploadAndRender() {
         cyan_rgb[i + 2] = 255;
     }
     std::memcpy(arena.Ptr(kDataAddr + 256), cyan_rgb.data(), cyan_rgb.size());
-    armbat::tessella::SetAnisotropy(8);
+    tessella::engine::SetAnisotropy(8);
     machine.CallFunction(fn_tex_param_i,
                          {GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR});
     machine.CallFunction(fn_tex_param_i,
@@ -534,7 +534,7 @@ void TestGles1HleUploadAndRender() {
     unsigned char px4[4] = {};
     draw_and_sample(extra_tex, px4);
     const std::uint32_t err4 = machine.CallFunction(fn_get_error, {});
-    armbat::tessella::SetAnisotropy(0);
+    tessella::engine::SetAnisotropy(0);
     glDeleteTextures(1, &extra_tex);
     Check(unpack_align == 1 && err_ps == GL_NO_ERROR && err4 == GL_NO_ERROR &&
               glGetError() == GL_NO_ERROR && px4[0] == 0 && px4[1] == 255 && px4[2] == 255,

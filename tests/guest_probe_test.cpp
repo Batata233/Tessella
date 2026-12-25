@@ -12,12 +12,12 @@
 #include <unordered_set>
 #include <vector>
 
-#include "armbat/crash_handler.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_sysroot.h"
-#include "armbat/hle.h"
-#include "armbat/tessella_aot.h"
-#include "armbat/tessella_tweaks.h"
+#include "tessella/crash_handler.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_sysroot.h"
+#include "tessella/hle.h"
+#include "tessella/tessella_aot.h"
+#include "tessella/tessella_tweaks.h"
 
 namespace {
 
@@ -43,14 +43,14 @@ bool IsSigsegvBlocked() {
 
 int main() {
     constexpr std::uint64_t kArenaBytes = 16u << 20;
-    armbat::GuestArena arena(kArenaBytes);
+    tessella::GuestArena arena(kArenaBytes);
     Check(arena.Ok(), "guest_arena reserved");
     if (!arena.Ok()) {
         return 1;
     }
 
-    armbat::InstallCrashHandler();
-    armbat::SetCrashArena(arena.Base(), static_cast<std::size_t>(arena.Size()));
+    tessella::InstallCrashHandler();
+    tessella::SetCrashArena(arena.Base(), static_cast<std::size_t>(arena.Size()));
 
     const long page_raw = ::sysconf(_SC_PAGESIZE);
     const std::size_t host_page = page_raw > 0 ? static_cast<std::size_t>(page_raw) : 4096;
@@ -71,20 +71,20 @@ int main() {
     std::uint8_t scratch[16] = {};
     for (int round = 0; round < 5; ++round) {
         const bool ok =
-            armbat::CopyUnderGuestReadProbe(arena.Ptr(kFaultAddr), scratch, sizeof(scratch));
+            tessella::CopyUnderGuestReadProbe(arena.Ptr(kFaultAddr), scratch, sizeof(scratch));
         Check(!ok, "CopyUnderGuestReadProbe catches fault and returns false");
         Check(!IsSigsegvBlocked(), "SIGSEGV remains unblocked after probe unwind");
     }
 
     std::vector<std::byte> staged;
     std::uint64_t max_index = 99;
-    Check(!armbat::StageClientIndices(arena, kFaultAddr, 4, 0x1403 /* GL_UNSIGNED_SHORT */,
+    Check(!tessella::StageClientIndices(arena, kFaultAddr, 4, 0x1403 /* GL_UNSIGNED_SHORT */,
                                       &staged, &max_index),
           "StageClientIndices drops faulted draw by returning false");
     Check(staged.empty(), "StageClientIndices clears staging buffer on fault");
     Check(!IsSigsegvBlocked(), "SIGSEGV remains unblocked after StageClientIndices fault");
 
-    Check(armbat::StageClientIndices(arena, kGoodAddr, 4, 0x1403 /* GL_UNSIGNED_SHORT */,
+    Check(tessella::StageClientIndices(arena, kGoodAddr, 4, 0x1403 /* GL_UNSIGNED_SHORT */,
                                      &staged, &max_index),
           "StageClientIndices succeeds on valid indices after repeated faults");
     Check(max_index == 7 && staged.size() == sizeof(kSampleIndices) &&
@@ -92,18 +92,18 @@ int main() {
           "StageClientIndices copies exact bytes and computes max_index");
 
     std::uint16_t copied[4] = {};
-    Check(armbat::CopyUnderGuestReadProbe(arena.Ptr(kGoodAddr), copied, sizeof(copied)) &&
+    Check(tessella::CopyUnderGuestReadProbe(arena.Ptr(kGoodAddr), copied, sizeof(copied)) &&
               std::memcmp(copied, kSampleIndices, sizeof(kSampleIndices)) == 0,
           "CopyUnderGuestReadProbe reads valid memory after 6 faults");
 
     ::mprotect(arena.Ptr(kFaultAddr), host_page, PROT_READ | PROT_WRITE);
-    armbat::SetCrashArena(nullptr, 0);
+    tessella::SetCrashArena(nullptr, 0);
 
     // 16 KiB host-page isolation: unmapping or protecting one 4 KiB guest page
     // must never disturb an adjacent 4 KiB guest page sharing the same 16 KiB
     // host page, and WriteProtected must handle cross-page read-only writes.
     if (host_page <= 16384) {
-        armbat::GuestArena arena16(1u << 20, 16384);
+        tessella::GuestArena arena16(1u << 20, 16384);
         Check(arena16.Ok() && arena16.HostPageBytes() == 16384 && arena16.PageBytes() == 4096,
               "arena16 initialized with 16 KiB host pages and 4 KiB guest pages");
         if (arena16.Ok()) {
@@ -161,49 +161,49 @@ int main() {
     // FPS limiter & AOT sanitization contracts:
     // 1. PaceFrame(0) returns immediately and increments SwapCount.
     // 2. PaceFrame(30) paces 6 frames across >= 140 ms (~30 fps cadence).
-    armbat::tessella::ResetSwapCount();
-    armbat::tessella::SetTargetFps(0);
+    tessella::engine::ResetSwapCount();
+    tessella::engine::SetTargetFps(0);
     const auto t0_zero = std::chrono::steady_clock::now();
     for (int i = 0; i < 6; ++i) {
-        armbat::tessella::PaceFrame();
+        tessella::engine::PaceFrame();
     }
     const auto zero_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                              std::chrono::steady_clock::now() - t0_zero)
                              .count();
-    Check(armbat::tessella::SwapCount() == 6 && zero_ms < 50,
+    Check(tessella::engine::SwapCount() == 6 && zero_ms < 50,
           "PaceFrame(0) increments SwapCount without stalling");
 
-    armbat::tessella::ResetSwapCount();
-    armbat::tessella::SetTargetFps(30);
+    tessella::engine::ResetSwapCount();
+    tessella::engine::SetTargetFps(30);
     const auto t0_paced = std::chrono::steady_clock::now();
     for (int i = 0; i < 6; ++i) {
-        armbat::tessella::PaceFrame();
+        tessella::engine::PaceFrame();
     }
     const auto paced_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                               std::chrono::steady_clock::now() - t0_paced)
                               .count();
-    armbat::tessella::SetTargetFps(0);
-    Check(armbat::tessella::SwapCount() == 6 && paced_ms >= 140,
+    tessella::engine::SetTargetFps(0);
+    Check(tessella::engine::SwapCount() == 6 && paced_ms >= 140,
           "PaceFrame(30) paces 6 frames in >= 140 ms");
 
     // Auxiliary/audio thread filtering & .hot non-poisoning:
-    Check(armbat::tessella::IsAuxiliaryThreadName("FMODAudioDevice") &&
-              armbat::tessella::IsAuxiliaryThreadName("AudioTrack") &&
-              armbat::tessella::IsAuxiliaryThreadName("SoundMixer-#") &&
-              !armbat::tessella::IsAuxiliaryThreadName("UnityMain") &&
-              !armbat::tessella::IsAuxiliaryThreadName("GLThread #"),
+    Check(tessella::engine::IsAuxiliaryThreadName("FMODAudioDevice") &&
+              tessella::engine::IsAuxiliaryThreadName("AudioTrack") &&
+              tessella::engine::IsAuxiliaryThreadName("SoundMixer-#") &&
+              !tessella::engine::IsAuxiliaryThreadName("UnityMain") &&
+              !tessella::engine::IsAuxiliaryThreadName("GLThread #"),
           "IsAuxiliaryThreadName skips audio/auxiliary threads and keeps render/main threads");
 
     const std::unordered_set<std::uint32_t> precompiled{0x00010000u, 0x00010021u};
-    Check(!armbat::tessella::ShouldRecordHotBlock(0x00010000u, precompiled) &&
-              !armbat::tessella::ShouldRecordHotBlock(0x00010021u, precompiled) &&
-              armbat::tessella::ShouldRecordHotBlock(0x00010040u, precompiled),
+    Check(!tessella::engine::ShouldRecordHotBlock(0x00010000u, precompiled) &&
+              !tessella::engine::ShouldRecordHotBlock(0x00010021u, precompiled) &&
+              tessella::engine::ShouldRecordHotBlock(0x00010040u, precompiled),
           "ShouldRecordHotBlock excludes precompiled blocks so .hot records only JIT-executed blocks");
 
     // Sysroot host-isolation contract (64-bit-only SoCs + Tango/HBT hosts):
     {
         const std::string sysroot_dir = "/data/local/tmp/tessella_sysroot_test";
-        armbat::GuestSysroot sysroot(sysroot_dir);
+        tessella::GuestSysroot sysroot(sysroot_dir);
         std::string sysroot_err;
         Check(sysroot.Materialize(&sysroot_err), "GuestSysroot::Materialize succeeds");
         const auto dir_path = sysroot.HostPath("/system/lib");

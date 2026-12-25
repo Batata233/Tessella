@@ -1,4 +1,4 @@
-#include "armbat/guest_apk.h"
+#include "tessella/guest_apk.h"
 
 #include <zlib.h>
 
@@ -14,10 +14,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "armbat/dynamic_loader.h"
-#include "armbat/elf32_loader.h"
+#include "tessella/dynamic_loader.h"
+#include "tessella/elf32_loader.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // "/a/b" and "./a/b" mean "a/b" to the asset manager; it never leaves assets/.
@@ -566,4 +566,4 @@ bool GuestApk::ExtractNativeLibraries(const std::string& directory,
     return true;
 }
 
-}  // namespace armbat
+}  // namespace tessella

@@ -35,7 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.armbat.R
+import dev.tessella.runtime.R
 import dev.tessella.ui.glass.BackdropHost
 import dev.tessella.ui.glass.GlassCard
 import dev.tessella.ui.glass.GlassPanel

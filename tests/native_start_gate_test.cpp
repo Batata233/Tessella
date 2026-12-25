@@ -6,8 +6,8 @@
 #include <cstdio>
 #include <cstring>
 
-#include "armbat/dynamic_loader.h"
-#include "armbat/guest_arena.h"
+#include "tessella/dynamic_loader.h"
+#include "tessella/guest_arena.h"
 
 namespace {
 
@@ -20,11 +20,11 @@ void Check(bool condition, const char* what) {
     }
 }
 
-void WriteWord(armbat::GuestArena& arena, std::uint32_t addr, std::uint32_t word) {
+void WriteWord(tessella::GuestArena& arena, std::uint32_t addr, std::uint32_t word) {
     std::memcpy(arena.Ptr(addr), &word, sizeof(word));
 }
 
-std::uint32_t ReadWord(const armbat::GuestArena& arena, std::uint32_t addr) {
+std::uint32_t ReadWord(const tessella::GuestArena& arena, std::uint32_t addr) {
     std::uint32_t word = 0;
     std::memcpy(&word, arena.Ptr(addr), sizeof(word));
     return word;
@@ -38,7 +38,7 @@ std::uint32_t EncodeBranch(std::uint32_t from, std::uint32_t to, bool link) {
     return (link ? 0xeb000000u : 0xea000000u) | (static_cast<std::uint32_t>(imm24) & 0x00ffffffu);
 }
 
-void TestStandardGateWithLicenseCheckSeed(armbat::GuestArena& arena) {
+void TestStandardGateWithLicenseCheckSeed(tessella::GuestArena& arena) {
     printf("Test 1: standard nativeStart gate seeds LicenseCheck and skips callback\n");
     constexpr std::uint32_t kGate = 0x00100000u;
     constexpr std::uint32_t kEntry = 0x00100100u;
@@ -69,11 +69,11 @@ void TestStandardGateWithLicenseCheckSeed(armbat::GuestArena& arena) {
     // Wrapper exports `b nativeStart` at kEntry.
     WriteWord(arena, kEntry, EncodeBranch(kEntry, kGate, false));
 
-    const bool non_matching = armbat::PatchNativeStartGateAt(
+    const bool non_matching = tessella::PatchNativeStartGateAt(
         kEntry, "Java_com_example_Other_nativeStart", "libtest.so", arena, nullptr);
     Check(!non_matching, "ignores exports not ending with _GameInstaller_nativeStart");
 
-    const bool patched = armbat::PatchNativeStartGateAt(
+    const bool patched = tessella::PatchNativeStartGateAt(
         kEntry, "Java_com_gameloft_android_ANMP_GloftSDHM_installer_GameInstaller_nativeStart",
         "libPirates.so", arena, nullptr);
     Check(patched, "patches standard Gameloft GameInstaller_nativeStart gate");
@@ -88,7 +88,7 @@ void TestStandardGateWithLicenseCheckSeed(armbat::GuestArena& arena) {
           "+0x64 branches cleanly to epilogue");
 }
 
-void TestMinimalGateWithoutGotPrologueFallsBack(armbat::GuestArena& arena) {
+void TestMinimalGateWithoutGotPrologueFallsBack(tessella::GuestArena& arena) {
     printf("Test 2: standard gate without GOT slot at +0x14 uses single-word branch\n");
     constexpr std::uint32_t kGate = 0x00101000u;
     constexpr std::uint32_t kEntry = 0x00101100u;
@@ -107,7 +107,7 @@ void TestMinimalGateWithoutGotPrologueFallsBack(armbat::GuestArena& arena) {
     WriteWord(arena, kEpilogue, 0xe8bd4010u);
     WriteWord(arena, kEntry, EncodeBranch(kEntry, kGate, false));
 
-    const bool patched = armbat::PatchNativeStartGateAt(
+    const bool patched = tessella::PatchNativeStartGateAt(
         kEntry, "Java_com_gameloft_android_ANMP_GloftN3HM_installer_GameInstaller_nativeStart",
         "libnova3.so", arena, nullptr);
     Check(patched, "patches minimal gate without GOT slot at +0x14");
@@ -115,7 +115,7 @@ void TestMinimalGateWithoutGotPrologueFallsBack(armbat::GuestArena& arena) {
           "+0x58 uses single-word branch to epilogue");
 }
 
-void TestPreNoppedGateWithPushR4R5R6Lr(armbat::GuestArena& arena) {
+void TestPreNoppedGateWithPushR4R5R6Lr(tessella::GuestArena& arena) {
     printf("Test 3: pre-NOP'd nativeStart gate (push {r4,r5,r6,lr}) restores str and seeds GOT\n");
     constexpr std::uint32_t kGate = 0x00102000u;
     constexpr std::uint32_t kEntry = 0x00102100u;
@@ -144,7 +144,7 @@ void TestPreNoppedGateWithPushR4R5R6Lr(armbat::GuestArena& arena) {
     WriteWord(arena, kLitPoolSlot, 0x000024a0u);
     WriteWord(arena, kEntry, EncodeBranch(kEntry, kGate, false));
 
-    const bool patched = armbat::PatchNativeStartGateAt(
+    const bool patched = tessella::PatchNativeStartGateAt(
         kEntry, "Java_com_gameloft_android_ANMP_Gloft9MHM_installer_GameInstaller_nativeStart",
         "libCopStory.so", arena, nullptr);
     Check(patched, "patches pre-NOP'd libCopStory.so gate");
@@ -164,7 +164,7 @@ void TestPreNoppedGateWithPushR4R5R6Lr(armbat::GuestArena& arena) {
 
 int main() {
     constexpr std::uint64_t kArenaBytes = 4u << 20;
-    armbat::GuestArena arena(kArenaBytes);
+    tessella::GuestArena arena(kArenaBytes);
     if (!arena.Ok() || !arena.Map(0x00100000u, 0x10000u)) {
         fprintf(stderr, "failed to map synthetic guest arena\n");
         return 1;

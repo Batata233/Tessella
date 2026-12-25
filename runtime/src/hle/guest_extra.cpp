@@ -34,22 +34,22 @@
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 #include <elf.h>
 #include <sys/auxv.h>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_cpu.h"
-#include "armbat/hle.h"
-#include "armbat/jni_bridge.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_cpu.h"
+#include "tessella/hle.h"
+#include "tessella/jni_bridge.h"
 
 // The long tail of libc and libm: everything an ARMv7 image imports that the
 // container can serve by simply calling the host. Layouts that differ between
 // 32-bit and 64-bit (time, utsname, addrinfo, ctype tables) are converted here;
 // everything else is the same ABI on both sides.
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 
@@ -827,7 +827,7 @@ void RegisterExtraFunctions(HleRegistry& registry) {
         call.ReadCString(call.Arg(0), path, 4096);
         const int result = ::access(path.c_str(), call.Arg(1));
         if (path.find("ShaderCache") != std::string::npos && LogAllowed("shadercache-access", 40)) {
-            ARMBAT_LOG_INFO("Armbat", "file: access %s mode=%u -> %d errno=%d",
+            TESSELLA_LOG_INFO("Tessella", "file: access %s mode=%u -> %d errno=%d",
                                 path.c_str(), call.Arg(1), result, result == 0 ? 0 : errno);
         }
         call.Return(static_cast<std::uint32_t>(result));
@@ -863,7 +863,7 @@ void RegisterExtraFunctions(HleRegistry& registry) {
     registry.Add("pipe", [](HleCall& call) {
         int fds[2] = {-1, -1};
         const int result = ::pipe(fds);
-        ARMBAT_LOG_INFO("Armbat", "pipe %d,%d result=%d", fds[0], fds[1], result);
+        TESSELLA_LOG_INFO("Tessella", "pipe %d,%d result=%d", fds[0], fds[1], result);
         call.CopyOut(call.Arg(0), fds, sizeof(fds));
         call.Return(static_cast<std::uint32_t>(result));
     });
@@ -1093,7 +1093,7 @@ void RegisterExtraFunctions(HleRegistry& registry) {
         call.ReadCString(call.Arg(0), file, 4096);
         call.ReadCString(call.Arg(1), function, 4096);
         call.ReadCString(call.Arg(2), message, 4096);
-        ARMBAT_LOG_ERROR("Armbat", "assert %s:%d %s: %s", file.c_str(),
+        TESSELLA_LOG_ERROR("Tessella", "assert %s:%d %s: %s", file.c_str(),
                             static_cast<int>(call.Arg(3)), function.c_str(), message.c_str());
         call.Machine().Stop();
     });
@@ -1274,7 +1274,7 @@ void RegisterExtraFunctions(HleRegistry& registry) {
                     return;
                 }
                 if (LogAllowed("mmap-file", 20)) {
-                    ARMBAT_LOG_INFO("Armbat",
+                    TESSELLA_LOG_INFO("Tessella",
                                         "mmap: fd=%d offset=%u size=%u -> %zd bytes", fd, offset,
                                         size, got);
                 }
@@ -1467,4 +1467,4 @@ void RegisterExtraFunctions(HleRegistry& registry) {
     });
 }
 
-}  // namespace armbat
+}  // namespace tessella

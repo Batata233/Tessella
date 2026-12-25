@@ -49,7 +49,7 @@ def main():
     if not names:
         raise SystemExit("archive defines no unwind entry points")
 
-    work = pathlib.Path(tempfile.mkdtemp(prefix="armbat-unwind-"))
+    work = pathlib.Path(tempfile.mkdtemp(prefix="tessella-unwind-"))
     public = work / "libunwind-public.a"
     symbols = work / "symbols.txt"
     symbols.write_text("\n".join(names) + "\n", encoding="ascii")
@@ -65,7 +65,7 @@ def main():
          "-shared",
          "-nostdlib",
          "-Wl,--whole-archive", str(public), "-Wl,--no-whole-archive",
-         "-Wl,-soname,libarmbat_unwind.so",
+         "-Wl,-soname,libtessella_unwind.so",
          "-o", str(args.out)])
 
     exported = set(run([args.nm, "-D", "--defined-only", str(args.out)]).split())

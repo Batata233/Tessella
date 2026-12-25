@@ -1,6 +1,6 @@
 // Tessella — tradução antecipada (AOT) sobre o Dynarmic. Ver tessella_aot.h.
 
-#include "armbat/tessella_aot.h"
+#include "tessella/tessella_aot.h"
 
 #include <dynarmic/interface/A32/a32.h>
 #include <sys/prctl.h>
@@ -19,10 +19,10 @@
 #include <mutex>
 #include <unordered_set>
 
-#include "armbat/guest_modules.h"
-#include "armbat/log.h"
+#include "tessella/guest_modules.h"
+#include "tessella/log.h"
 
-namespace armbat::tessella {
+namespace tessella::engine {
 namespace {
 
 constexpr const char* kTag = "Tessella";
@@ -163,7 +163,7 @@ void LoadHot(const State& state, Library& library) {
     in.read(reinterpret_cast<char*>(&version), 4);
     in.read(reinterpret_cast<char*>(&groups), 4);
     if (!in || std::memcmp(magic, "TSHP", 4) != 0 || version != 2 || groups > 4096) {
-        ARMBAT_LOG_WARN(kTag, "aot: perfil de %s em formato antigo/inválido, ignorado",
+        TESSELLA_LOG_WARN(kTag, "aot: perfil de %s em formato antigo/inválido, ignorado",
                         library.file_name.c_str());
         return;
     }
@@ -338,7 +338,7 @@ void Configure(ExecutionMode mode, const std::string& cache_dir) {
     if (!cache_dir.empty()) {
         MakeDirs(cache_dir + "/aot");
     }
-    ARMBAT_LOG_INFO(kTag, "aot: modo de execução %s, cache %s", ExecutionModeName(mode),
+    TESSELLA_LOG_INFO(kTag, "aot: modo de execução %s, cache %s", ExecutionModeName(mode),
                     cache_dir.c_str());
 }
 
@@ -491,7 +491,7 @@ void SetStaticEntries(const std::string& file_name, std::uint64_t file_size,
                       std::vector<std::uint32_t> entries) {
     State& state = Global();
     const std::lock_guard lock(state.mutex);
-    ARMBAT_LOG_INFO(kTag, "aot: entradas estáticas de %s (%llu bytes): %zu", file_name.c_str(),
+    TESSELLA_LOG_INFO(kTag, "aot: entradas estáticas de %s (%llu bytes): %zu", file_name.c_str(),
                     static_cast<unsigned long long>(file_size), entries.size());
     state.candidates[file_name][file_size] = std::move(entries);
 }
@@ -545,7 +545,7 @@ void OnLibraryLoaded(const std::string& host_path) {
     std::uint64_t size = 0;
     std::uint64_t hash = 0;
     if (base == 0 || !layout || !HashFile(host_path, &size, &hash)) {
-        ARMBAT_LOG_WARN(kTag, "aot: %s carregada sem base/layout conhecido (base=0x%08x)",
+        TESSELLA_LOG_WARN(kTag, "aot: %s carregada sem base/layout conhecido (base=0x%08x)",
                         file.c_str(), base);
         return;
     }
@@ -576,7 +576,7 @@ void OnLibraryLoaded(const std::string& host_path) {
     library.hi = hi;
     state.ranges.push_back(Range{library.bias + lo, library.bias + hi, &library});
     state.version.fetch_add(1);
-    ARMBAT_LOG_INFO(kTag,
+    TESSELLA_LOG_INFO(kTag,
                     "aot: %s em 0x%08x (bias 0x%08x, texto 0x%x-0x%x, %llu bytes) estáticas=%zu "
                     "quentes=%zu (%zu papéis)",
                     key, base, library.bias, lo, hi, static_cast<unsigned long long>(size),
@@ -587,7 +587,7 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
     State& state = Global();
     const auto mode = static_cast<ExecutionMode>(state.mode.load(std::memory_order_relaxed));
     if (mode == ExecutionMode::DynamicJit) {
-        return;  // paridade total com o armbat: nada roda neste modo
+        return;  // paridade total com o tessella: nada roda neste modo
     }
     ++machine.slices;
     if (!machine.counted) {
@@ -631,7 +631,7 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
     const bool aux_thread = machine.group_resolved && IsAuxiliaryThreadName(machine.group);
     if (aux_thread && !machine.aux_logged) {
         machine.aux_logged = true;
-        ARMBAT_LOG_INFO(kTag, "aot: thread auxiliar '%s' dispensada de pré-compilação",
+        TESSELLA_LOG_INFO(kTag, "aot: thread auxiliar '%s' dispensada de pré-compilação",
                         machine.group.c_str());
     }
     const std::uint64_t version = state.version.load(std::memory_order_acquire);
@@ -731,7 +731,7 @@ void OnSlice(Dynarmic::A32::Jit& jit, MachineState& machine, const SliceHooks& h
             if (stopped) {
                 state.budget_stops.fetch_add(1);
             }
-            ARMBAT_LOG_INFO(kTag,
+            TESSELLA_LOG_INFO(kTag,
                             "aot: thread '%s' (%s) traduziu %llu blocos antecipadamente em %.1f ms "
                             "(pedidos %zu, fora do mapa %llu, já sob demanda %llu)",
                             machine.group.c_str(), heavy ? "pesada" : "dedicada",
@@ -876,4 +876,4 @@ void Flush() {
     }
 }
 
-}  // namespace armbat::tessella
+}  // namespace tessella::engine

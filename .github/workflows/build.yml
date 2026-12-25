@@ -62,7 +62,7 @@ jobs:
           else
             channel=nightly
           fi
-          echo "ARMBAT_CHANNEL=$channel" >> "$GITHUB_ENV"
+          echo "TESSELLA_CHANNEL=$channel" >> "$GITHUB_ENV"
           echo "channel: $channel ($GITHUB_SHA)"
 
       - name: JDK 21
@@ -160,7 +160,7 @@ jobs:
               -keystore build/apk/ci-keystore.jks \
               -storepass android -keypass android -alias ci \
               -keyalg RSA -keysize 2048 -validity 3650 \
-              -dname "CN=Armbat CI, O=CI"
+              -dname "CN=Tessella CI, O=CI"
             {
               echo "ANDROID_KEYSTORE=$GITHUB_WORKSPACE/build/apk/ci-keystore.jks"
               echo "KEYSTORE_PASSWORD=android"
@@ -180,8 +180,8 @@ jobs:
           ./gradlew --no-daemon \
             :app:testDebugUnitTest \
             :app:assembleRelease \
-            -ParmbatChannel="$ARMBAT_CHANNEL" \
-            -ParmbatBuildId="$GITHUB_SHA"
+            -PtessellaChannel="$TESSELLA_CHANNEL" \
+            -PtessellaBuildId="$GITHUB_SHA"
 
       - name: Compiler cache stats
         # The hit rate is the only evidence that the cache is doing anything;
@@ -202,7 +202,7 @@ jobs:
         run: |
           mkdir -p out
           apk=$(ls app/build/outputs/apk/release/app-release*.apk | head -n 1)
-          name="armbat-${ANDROID_VERSION_NAME}-${ANDROID_VERSION_CODE}"
+          name="tessella-${ANDROID_VERSION_NAME}-${ANDROID_VERSION_CODE}"
           case "$apk" in
             *unsigned*) name="${name}-unsigned" ;;
           esac
@@ -212,9 +212,9 @@ jobs:
             name="${name}-g${GITHUB_SHA::7}"
           fi
           cp "$apk" "out/$name.apk"
-          echo "ARM_BAT_ARTIFACT=$name" >> "$GITHUB_ENV"
+          echo "TESSELLA_ARTIFACT=$name" >> "$GITHUB_ENV"
           {
-            echo "### Armbat ${ANDROID_VERSION_NAME} (${ANDROID_VERSION_CODE})"
+            echo "### Tessella ${ANDROID_VERSION_NAME} (${ANDROID_VERSION_CODE})"
             echo
             echo "- file: \`${name}.apk\`"
             echo "- size: $(du -h --apparent-size "out/$name.apk" | cut -f1)"
@@ -224,7 +224,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ARM_BAT_ARTIFACT }}
+          name: ${{ env.TESSELLA_ARTIFACT }}
           path: out/*.apk
           # Downloading an artifact always yields a zip, and the APK is already
           # compressed: storing it is faster than deflating it twice.
@@ -239,12 +239,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk="out/${ARM_BAT_ARTIFACT}.apk"
+          apk="out/${TESSELLA_ARTIFACT}.apk"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
           else
             gh release create "$GITHUB_REF_NAME" "$apk" \
-              --title "Armbat ${ANDROID_VERSION_NAME}" \
+              --title "Tessella ${ANDROID_VERSION_NAME}" \
               --notes-file out/release-notes.md
           fi
 
@@ -257,23 +257,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp "out/${ARM_BAT_ARTIFACT}.apk" out/armbat-latest.apk
+          cp "out/${TESSELLA_ARTIFACT}.apk" out/tessella-latest.apk
           {
             echo "Automatic build of ${GITHUB_SHA::7}."
             echo
             echo "build: ${GITHUB_SHA}"
             echo "- version: ${ANDROID_VERSION_NAME} (${ANDROID_VERSION_CODE})"
-            echo "- size: $(du -h --apparent-size out/armbat-latest.apk | cut -f1)"
-            echo "- sha256: \`$(sha256sum out/armbat-latest.apk | cut -d' ' -f1)\`"
+            echo "- size: $(du -h --apparent-size out/tessella-latest.apk | cut -f1)"
+            echo "- sha256: \`$(sha256sum out/tessella-latest.apk | cut -d' ' -f1)\`"
             echo
-            echo "Saved as \`${ARM_BAT_ARTIFACT}.apk\` inside the build artifact."
+            echo "Saved as \`${TESSELLA_ARTIFACT}.apk\` inside the build artifact."
           } > out/nightly-notes.md
           if gh release view nightly > /dev/null 2>&1; then
-            gh release upload nightly out/armbat-latest.apk --clobber
+            gh release upload nightly out/tessella-latest.apk --clobber
             gh release edit nightly --notes-file out/nightly-notes.md
           else
-            gh release create nightly out/armbat-latest.apk \
-              --title "Armbat nightly" \
+            gh release create nightly out/tessella-latest.apk \
+              --title "Tessella nightly" \
               --prerelease \
               --notes-file out/nightly-notes.md
           fi

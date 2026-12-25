@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn an Armbat log into something readable.
+"""Turn an Tessella log into something readable.
 
 A fault report names guest code the way the container sees it:
 
@@ -596,7 +596,7 @@ def ReadLog(path: Path) -> str:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Decode an Armbat log.")
+    parser = argparse.ArgumentParser(description="Decode an Tessella log.")
     parser.add_argument("log", nargs="?", help="log file, stdin when omitted")
     parser.add_argument("--apk", action="append", default=[], help="imported archive to index")
     parser.add_argument("--so", action="append", default=[], help="library to index")

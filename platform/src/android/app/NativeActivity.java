@@ -21,7 +21,7 @@ import android.view.SurfaceView;
  * else. The container's guest class loader answers the name with this dex.
  */
 public class NativeActivity extends Activity {
-    private static final String TAG = "Armbat";
+    private static final String TAG = "Tessella";
 
     private SurfaceView surface;
 
@@ -119,14 +119,14 @@ public class NativeActivity extends Activity {
 
     /**
      * Reaches the container without a compile-time dependency: this dex is
-     * built on its own and only meets dev.armbat.GuestNatives at runtime.
+     * built on its own and only meets dev.tessella.runtime.GuestNatives at runtime.
      */
     private static Object nativeInstance;
 
     private static Object natives() throws Exception {
         Object instance = nativeInstance;
         if (instance == null) {
-            Class<?> type = Class.forName("dev.armbat.GuestNatives");
+            Class<?> type = Class.forName("dev.tessella.runtime.GuestNatives");
             instance = type.getField("INSTANCE").get(null);
             nativeInstance = instance;
         }

@@ -1,4 +1,4 @@
-﻿#include "armbat/crash_handler.h"
+﻿#include "tessella/crash_handler.h"
 
 #include <atomic>
 #include <csignal>
@@ -17,13 +17,13 @@
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_modules.h"
-#include "armbat/last_run_report.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_modules.h"
+#include "tessella/last_run_report.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // The platform installs its own handlers for these before the container exists
@@ -378,8 +378,8 @@ void Handler(int signal, siginfo_t* info, void* context) {
     }
 
     (void)!::write(2, report.Begin(), static_cast<std::size_t>(report.End() - report.Begin()));
-    armbat::LogPanic(report.Begin());
-    armbat::tessella::report::WriteFromSignalHandler(
+    tessella::LogPanic(report.Begin());
+    tessella::engine::report::WriteFromSignalHandler(
         signal, info != nullptr ? info->si_code : 0, address, CurrentMachine());
 
     if (repeats > 2) {
@@ -414,12 +414,12 @@ _Unwind_Reason_Code CollectFrame(_Unwind_Context* context, void* argument) {
     const std::uintptr_t pc = static_cast<std::uintptr_t>(_Unwind_GetIP(context));
     Dl_info info{};
     if (pc != 0 && ::dladdr(reinterpret_cast<void*>(pc), &info) != 0 && info.dli_sname != nullptr) {
-        ARMBAT_LOG_INFO("Armbat", "  #%02d %s+0x%lx (%s)", state->depth,
+        TESSELLA_LOG_INFO("Tessella", "  #%02d %s+0x%lx (%s)", state->depth,
                             info.dli_fname != nullptr ? info.dli_fname : "?", 
                             static_cast<unsigned long>(pc - reinterpret_cast<std::uintptr_t>(info.dli_fbase)),
                             info.dli_sname);
     } else if (pc != 0) {
-        ARMBAT_LOG_INFO("Armbat", "  #%02d 0x%lx", state->depth,
+        TESSELLA_LOG_INFO("Tessella", "  #%02d 0x%lx", state->depth,
                             static_cast<unsigned long>(pc));
     }
     ++state->depth;
@@ -439,7 +439,7 @@ void StackHandler(int, siginfo_t*, void* context) {
     if (pc != 0 && ::dladdr(reinterpret_cast<void*>(pc), &where) != 0 && where.dli_fname != nullptr) {
         image = where.dli_fname;
     }
-    ARMBAT_LOG_INFO("Armbat", "thread %d: pc=%p sp=%p in %s", ::gettid(),
+    TESSELLA_LOG_INFO("Tessella", "thread %d: pc=%p sp=%p in %s", ::gettid(),
                         reinterpret_cast<void*>(pc), reinterpret_cast<void*>(sp), image);
     BacktraceState state;
     _Unwind_Backtrace(&CollectFrame, &state);
@@ -473,7 +473,7 @@ void DumpThreadStacks() {
         }
     }
     ::closedir(tasks);
-    ARMBAT_LOG_INFO("Armbat", "stacks of %zu threads:", tids.size() + 1);
+    TESSELLA_LOG_INFO("Tessella", "stacks of %zu threads:", tids.size() + 1);
     for (int tid : tids) {
         ::syscall(SYS_tgkill, pid, tid, kDumpSignal);
         ::usleep(20000);
@@ -566,4 +566,4 @@ void InstallCrashHandler() {
     }
 }
 
-}  // namespace armbat
+}  // namespace tessella

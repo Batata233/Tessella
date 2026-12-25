@@ -70,9 +70,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.armbat.ApkInfo
-import dev.armbat.R
-import dev.armbat.Updates
+import dev.tessella.runtime.ApkInfo
+import dev.tessella.runtime.R
+import dev.tessella.runtime.Updates
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.ui.components.tessellaFocusRing
 import dev.tessella.ui.glass.GlassPanel

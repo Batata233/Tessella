@@ -18,7 +18,7 @@
 
 #include <stdint.h>
 
-#define ARMBAT_SVC_PROPERTY (0x0f0000u + 0x102u)
+#define TESSELLA_SVC_PROPERTY (0x0f0000u + 0x102u)
 
 #define PROP_NAME_MAX 32
 #define PROP_VALUE_MAX 92
@@ -39,10 +39,10 @@ struct prop_info {
 static struct prop_info prop_slots[PROP_SLOTS];
 static unsigned prop_next_slot;
 
-static long armbat_property(const char* name, char* value) {
+static long tessella_property(const char* name, char* value) {
     register long r0 __asm__("r0") = (long)name;
     register long r1 __asm__("r1") = (long)value;
-    register long r7 __asm__("r7") = (long)ARMBAT_SVC_PROPERTY;
+    register long r7 __asm__("r7") = (long)TESSELLA_SVC_PROPERTY;
     __asm__ volatile("svc #0" : "+r"(r0) : "r"(r1), "r"(r7) : "memory");
     return r0;
 }
@@ -65,7 +65,7 @@ int __system_property_get(const char* name, char* value) {
     if (name == 0 || !name_fits(name)) {
         return 0;
     }
-    const long length = armbat_property(name, value);
+    const long length = tessella_property(name, value);
     return length > 0 ? (int)length : 0;
 }
 
@@ -75,7 +75,7 @@ const struct prop_info* __system_property_find(const char* name) {
     }
     struct prop_info* slot = &prop_slots[prop_next_slot];
     prop_next_slot = (prop_next_slot + 1) % PROP_SLOTS;
-    const long length = armbat_property(name, slot->value);
+    const long length = tessella_property(name, slot->value);
     if (length < 0) {
         return 0;
     }

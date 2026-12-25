@@ -14,20 +14,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Armbat's private syscall range (see guest_kernel.cpp).
-#define ARMBAT_SVC_RESOLVE (0x0f0000u + 0x101u)
+// Tessella's private syscall range (see guest_kernel.cpp).
+#define TESSELLA_SVC_RESOLVE (0x0f0000u + 0x101u)
 
 #if defined(__arm__)
-static long armbat_resolve(const char* name, void* buffer, unsigned long capacity) {
+static long tessella_resolve(const char* name, void* buffer, unsigned long capacity) {
     register long r0 __asm__("r0") = (long)name;
     register long r1 __asm__("r1") = (long)buffer;
     register long r2 __asm__("r2") = (long)capacity;
-    register long r7 __asm__("r7") = (long)ARMBAT_SVC_RESOLVE;
+    register long r7 __asm__("r7") = (long)TESSELLA_SVC_RESOLVE;
     __asm__ volatile("svc #0" : "+r"(r0) : "r"(r1), "r"(r2), "r"(r7) : "memory");
     return r0;
 }
 #else
-static long armbat_resolve(const char* name, void* buffer, unsigned long capacity) {
+static long tessella_resolve(const char* name, void* buffer, unsigned long capacity) {
     (void)name;
     (void)buffer;
     (void)capacity;
@@ -38,15 +38,15 @@ static long armbat_resolve(const char* name, void* buffer, unsigned long capacit
 // The packed answer: a count, then one entry per address -- family, address
 // length, and the address bytes padded to a word. It is a wire format, not an
 // ABI the guest ever sees as a structure.
-#define ARMBAT_RESULT_ENTRIES 8
+#define TESSELLA_RESULT_ENTRIES 8
 
-static unsigned int armbat_padded(unsigned int length) {
+static unsigned int tessella_padded(unsigned int length) {
     return (length + 3u) & ~3u;
 }
 
 void freeaddrinfo(struct addrinfo* list);
 
-static unsigned short armbat_port(const char* service, int* ok) {
+static unsigned short tessella_port(const char* service, int* ok) {
     *ok = 1;
     if (service == NULL) {
         return 0;
@@ -60,7 +60,7 @@ static unsigned short armbat_port(const char* service, int* ok) {
     return htons((unsigned short)value);
 }
 
-static struct addrinfo* armbat_entry(unsigned int family, const void* bytes,
+static struct addrinfo* tessella_entry(unsigned int family, const void* bytes,
                                      const struct addrinfo* settings, unsigned short port) {
     struct addrinfo* entry = (struct addrinfo*)calloc(1, sizeof(struct addrinfo));
     if (entry == NULL) {
@@ -95,7 +95,7 @@ static struct addrinfo* armbat_entry(unsigned int family, const void* bytes,
     return entry;
 }
 
-static int armbat_getaddrinfo(const char* node, const char* service,
+static int tessella_getaddrinfo(const char* node, const char* service,
                               const struct addrinfo* hints, struct addrinfo** result) {
     if (result == NULL) {
         return EAI_FAIL;
@@ -115,7 +115,7 @@ static int armbat_getaddrinfo(const char* node, const char* service,
     }
 
     int port_ok = 1;
-    const unsigned short port = armbat_port(service, &port_ok);
+    const unsigned short port = tessella_port(service, &port_ok);
     if (!port_ok) {
         return EAI_SERVICE;
     }
@@ -134,7 +134,7 @@ static int armbat_getaddrinfo(const char* node, const char* service,
                 continue;
             }
             struct addrinfo* entry =
-                armbat_entry(family, family == AF_INET ? (const void*)any4 : (const void*)any6,
+                tessella_entry(family, family == AF_INET ? (const void*)any4 : (const void*)any6,
                              &settings, port);
             if (entry == NULL) {
                 freeaddrinfo(head);
@@ -150,8 +150,8 @@ static int armbat_getaddrinfo(const char* node, const char* service,
         return 0;
     }
 
-    unsigned char packed[4 + ARMBAT_RESULT_ENTRIES * (8 + 16)];
-    const long length = armbat_resolve(node, packed, sizeof(packed));
+    unsigned char packed[4 + TESSELLA_RESULT_ENTRIES * (8 + 16)];
+    const long length = tessella_resolve(node, packed, sizeof(packed));
     if (length < 4) {
         return EAI_NONAME;
     }
@@ -177,7 +177,7 @@ static int armbat_getaddrinfo(const char* node, const char* service,
                            (settings.ai_family == AF_UNSPEC || settings.ai_family == (int)family) &&
                            (family == AF_INET ? address_length == 4 : address_length == 16);
         if (wanted) {
-            struct addrinfo* entry = armbat_entry(family, packed + offset, &settings, port);
+            struct addrinfo* entry = tessella_entry(family, packed + offset, &settings, port);
             if (entry == NULL) {
                 freeaddrinfo(head);
                 return EAI_MEMORY;
@@ -185,7 +185,7 @@ static int armbat_getaddrinfo(const char* node, const char* service,
             *tail = entry;
             tail = &entry->ai_next;
         }
-        offset += armbat_padded(address_length);
+        offset += tessella_padded(address_length);
     }
     if (head == NULL) {
         return EAI_NONAME;
@@ -196,7 +196,7 @@ static int armbat_getaddrinfo(const char* node, const char* service,
 
 int getaddrinfo(const char* node, const char* service, const struct addrinfo* hints,
                 struct addrinfo** result) {
-    return armbat_getaddrinfo(node, service, hints, result);
+    return tessella_getaddrinfo(node, service, hints, result);
 }
 
 int android_getaddrinfofornet(const char* node, const char* service,
@@ -204,14 +204,14 @@ int android_getaddrinfofornet(const char* node, const char* service,
                               struct addrinfo** result) {
     (void)netid;
     (void)mark;
-    return armbat_getaddrinfo(node, service, hints, result);
+    return tessella_getaddrinfo(node, service, hints, result);
 }
 
 int android_getaddrinfofornetcontext(const char* node, const char* service,
                                      const struct addrinfo* hints, const void* context,
                                      struct addrinfo** result) {
     (void)context;
-    return armbat_getaddrinfo(node, service, hints, result);
+    return tessella_getaddrinfo(node, service, hints, result);
 }
 
 void freeaddrinfo(struct addrinfo* list) {
@@ -275,7 +275,7 @@ struct hostent* gethostbyname(const char* name) {
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     struct addrinfo* result = NULL;
-    if (armbat_getaddrinfo(name, NULL, &hints, &result) == 0 && result != NULL) {
+    if (tessella_getaddrinfo(name, NULL, &hints, &result) == 0 && result != NULL) {
         const struct sockaddr_in* found = (const struct sockaddr_in*)result->ai_addr;
         if (found != NULL) {
             address = found->sin_addr;

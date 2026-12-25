@@ -13,7 +13,7 @@
 // Nada roda em execução aninhada, então exceções do Mono (que restauram contexto
 // a partir do tratador de SIGSEGV), longjmp e sinais atravessam o hook.
 
-#include "armbat/tessella_hooks.h"
+#include "tessella/tessella_hooks.h"
 
 #include <dlfcn.h>
 
@@ -25,18 +25,18 @@
 #include <mutex>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_arena.h"
-#include "armbat/log.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_arena.h"
+#include "tessella/log.h"
 #include "tessella/tessella_plugin.h"
 
 struct TessellaHookContext {
-    armbat::A32Machine* machine;
+    tessella::A32Machine* machine;
     std::uint32_t hook_id;
     bool skip = false;
 };
 
-namespace armbat::tessella::hooks {
+namespace tessella::engine::hooks {
 namespace {
 
 constexpr const char* kTag = "Tessella";
@@ -106,7 +106,7 @@ bool ReadFile(const std::string& path, std::vector<char>* data) {
 // ---- API para os plugins ------------------------------------------------------
 
 void ApiLog(const char* message) {
-    ARMBAT_LOG_INFO(kTag, "plugin: %s", message != nullptr ? message : "(null)");
+    TESSELLA_LOG_INFO(kTag, "plugin: %s", message != nullptr ? message : "(null)");
 }
 
 int Register(const char* library, const char* symbol, std::uint32_t vaddr, int thumb,
@@ -320,7 +320,7 @@ void LoadPlugins(const std::vector<std::string>& paths, const std::string& packa
         } else {
             status = "sem tessella_plugin_init";
         }
-        ARMBAT_LOG_INFO(kTag, "hooks: plugin %s: %s", Basename(path).c_str(), status.c_str());
+        TESSELLA_LOG_INFO(kTag, "hooks: plugin %s: %s", Basename(path).c_str(), status.c_str());
         const std::lock_guard lock(state.mutex);
         state.plugin_status.push_back(Basename(path) + ": " + status);
     }
@@ -351,7 +351,7 @@ bool HandleSvc(std::uint32_t svc, A32Machine& machine) {
         const std::uint32_t lr = machine.Reg(14);
         machine.SetReg(12, lr);  // destino padrão: volta para quem chamou
         if (hook == nullptr) {
-            ARMBAT_LOG_ERROR(kTag, "hooks: SVC de hook desconhecido #%u", id);
+            TESSELLA_LOG_ERROR(kTag, "hooks: SVC de hook desconhecido #%u", id);
             return true;
         }
         hook->calls.fetch_add(1, std::memory_order_relaxed);
@@ -384,7 +384,7 @@ bool HandleSvc(std::uint32_t svc, A32Machine& machine) {
             }
         }
         if (lr == 0) {
-            ARMBAT_LOG_ERROR(kTag, "hooks: retorno do hook #%u sem LR guardado (sp=0x%08x)", id, sp);
+            TESSELLA_LOG_ERROR(kTag, "hooks: retorno do hook #%u sem LR guardado (sp=0x%08x)", id, sp);
             machine.Stop();
             return true;
         }
@@ -493,7 +493,7 @@ void InstallForLibrary(const std::string& host_path, const mods::GuestMemoryAcce
         hook->installed = true;
         hook->guest_address = address;
         hook->status = hook->original != 0 ? "instalado (original preservado)" : "instalado (substituição)";
-        ARMBAT_LOG_INFO(kTag, "hooks: %s %s em %s @0x%08x (%s, %zu bytes): %s", hook->plugin.c_str(),
+        TESSELLA_LOG_INFO(kTag, "hooks: %s %s em %s @0x%08x (%s, %zu bytes): %s", hook->plugin.c_str(),
                         hook->symbol.empty() ? "<endereço>" : hook->symbol.c_str(), file.c_str(), address,
                         thumb ? "Thumb" : "ARM", code.size(), hook->status.c_str());
     }
@@ -528,4 +528,4 @@ std::string ReportJson() {
     return out;
 }
 
-}  // namespace armbat::tessella::hooks
+}  // namespace tessella::engine::hooks

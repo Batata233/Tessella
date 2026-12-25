@@ -1,8 +1,8 @@
-#include "armbat/guest_libc.h"
+#include "tessella/guest_libc.h"
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 
 #include <cctype>
 #include <cerrno>
@@ -28,16 +28,16 @@
 #include <sys/system_properties.h>
 #include <unistd.h>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_abi.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_heap.h"
-#include "armbat/guest_properties.h"
-#include "armbat/hle.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_abi.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_heap.h"
+#include "tessella/guest_properties.h"
+#include "tessella/hle.h"
 
 #include "hle_format.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 constexpr std::uint32_t kMaxDirs = 16;
@@ -359,7 +359,7 @@ void GuestLibc::State::Register() {
         // The guest aborts with a reason it has usually already handed to
         // android_set_abort_message; the return address says where it came from.
         NoteGuestAbort(call.Machine().Reg(14));
-        ARMBAT_LOG_ERROR("Armbat", "guest abort at pc=0x%08x lr=0x%08x",
+        TESSELLA_LOG_ERROR("Tessella", "guest abort at pc=0x%08x lr=0x%08x",
                             call.Machine().Reg(15), call.Machine().Reg(14));
         {
             std::string trail;
@@ -369,7 +369,7 @@ void GuestLibc::State::Register() {
             }
             std::size_t offset = 0;
             while (offset < trail.size()) {
-                ARMBAT_LOG_ERROR("Armbat", "abort trail: %s",
+                TESSELLA_LOG_ERROR("Tessella", "abort trail: %s",
                                     trail.substr(offset, 900).c_str());
                 offset += 900;
             }
@@ -394,7 +394,7 @@ void GuestLibc::State::Register() {
                 std::snprintf(text, sizeof(text), " %08x", word & ~1u);
                 frames += text;
             }
-            ARMBAT_LOG_ERROR("Armbat", "abort stack:%s", frames.c_str());
+            TESSELLA_LOG_ERROR("Tessella", "abort stack:%s", frames.c_str());
         }
         call.Return(0);
         call.Machine().Stop();
@@ -402,7 +402,7 @@ void GuestLibc::State::Register() {
     registry.Add("android_set_abort_message", [](HleCall& call) {
         std::string message;
         call.ReadCString(call.Arg(0), message, 8192);
-        ARMBAT_LOG_ERROR("Armbat", "guest abort message: %s", message.c_str());
+        TESSELLA_LOG_ERROR("Tessella", "guest abort message: %s", message.c_str());
     });
     registry.Add("__cxa_thread_atexit_impl", [](HleCall& call) { call.Return(0); });
     registry.Add("__ctype_get_mb_cur_max", [](HleCall& call) { call.Return(1); });
@@ -580,7 +580,7 @@ void GuestLibc::State::Register() {
     registry.Add("getenv", [&self](HleCall& call) {
         const std::string name = ArgString(call, call.Arg(0), 256);
         const char* value = std::getenv(name.c_str());
-        ARMBAT_LOG_INFO("Armbat", "getenv %s=%s", name.c_str(),
+        TESSELLA_LOG_INFO("Tessella", "getenv %s=%s", name.c_str(),
                             value != nullptr ? value : "(null)");
         if (value == nullptr) {
             call.Return(0);
@@ -596,7 +596,7 @@ void GuestLibc::State::Register() {
     // so the answer is the guest's own platform field or the host's real one,
     // never nothing (see ResolveGuestProperty). The guest's libc resolves this
     // name to itself, so the answer actually reaches it through the preloaded
-    // libarmbat_props.so, which traps here; this entry is the same answer for a
+    // libtessella_props.so, which traps here; this entry is the same answer for a
     // library that imports the name instead.
     registry.Add("__system_property_get", [](HleCall& call) {
         std::string value;
@@ -1146,14 +1146,14 @@ void GuestLibc::State::Register() {
         const std::string path = ArgString(call, call.Arg(1));
         const bool traced = path.find("ShaderCache") != std::string::npos;
         if (traced && LogAllowed("shadercache-openat", 40)) {
-            ARMBAT_LOG_INFO("Armbat", "file: openat %s flags=0x%x",
+            TESSELLA_LOG_INFO("Tessella", "file: openat %s flags=0x%x",
                                 path.c_str(), flags);
         }
         const int fd = ::openat(static_cast<int>(call.Arg(0)), path.c_str(), flags,
                                 static_cast<int>(call.Arg(3)));
         if (fd < 0) {
             if (traced && LogAllowed("shadercache-openat-fail", 20)) {
-                ARMBAT_LOG_INFO("Armbat", "file: openat %s failed errno=%d",
+                TESSELLA_LOG_INFO("Tessella", "file: openat %s failed errno=%d",
                                     path.c_str(), errno);
             }
             self.Fail(call, errno);
@@ -1463,4 +1463,4 @@ bool GuestLibc::Install(std::string* error) {
     return true;
 }
 
-}  // namespace armbat
+}  // namespace tessella

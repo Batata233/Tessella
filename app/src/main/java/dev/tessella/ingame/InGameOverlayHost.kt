@@ -46,9 +46,9 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import dev.armbat.GuestNatives
-import dev.armbat.GuestPresent
-import dev.armbat.R
+import dev.tessella.runtime.GuestNatives
+import dev.tessella.runtime.GuestPresent
+import dev.tessella.runtime.R
 import dev.tessella.engine.TessellaSession
 import dev.tessella.monitor.HardwareMetrics
 import dev.tessella.monitor.HardwareMonitorHud

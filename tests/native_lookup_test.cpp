@@ -1,8 +1,8 @@
-// Checks armbat::ResolveLoadedNative against ART's lookup: of the libraries the
+// Checks tessella::ResolveLoadedNative against ART's lookup: of the libraries the
 // Java side loaded, the first in path order whose dlsym finds a name binds it,
 // whatever order they were loaded in. dlsym is a stand-in here; on the device
 // it is the guest linker's, which also searches a library's dependencies.
-// Also checks armbat::NamesLibrary, which picks the image a load names.
+// Also checks tessella::NamesLibrary, which picks the image a load names.
 #include <stdio.h>
 
 #include <cstdint>
@@ -11,7 +11,7 @@
 #include <string>
 #include <utility>
 
-#include "armbat/native_lookup.h"
+#include "tessella/native_lookup.h"
 
 namespace {
 
@@ -66,7 +66,7 @@ std::map<std::string, std::uint32_t> Loaded(std::initializer_list<std::pair<cons
 }
 
 std::uint32_t Resolve(const std::map<std::string, std::uint32_t>& loaded) {
-    return armbat::ResolveLoadedNative(loaded, kName, Dlsym);
+    return tessella::ResolveLoadedNative(loaded, kName, Dlsym);
 }
 
 }  // namespace
@@ -109,10 +109,10 @@ int main() {
         const std::string archive = "/app-libs/libfoo.so";
         const std::string unpacked = "/data/files/libfoo.so";
         const auto names_archive = [&](const std::string& library) {
-            return armbat::NamesLibrary(library, archive, "libfoo.so", "libfoo_core.so");
+            return tessella::NamesLibrary(library, archive, "libfoo.so", "libfoo_core.so");
         };
         const auto names_unpacked = [&](const std::string& library) {
-            return armbat::NamesLibrary(library, unpacked, "libfoo.so", "libfoo.so");
+            return tessella::NamesLibrary(library, unpacked, "libfoo.so", "libfoo.so");
         };
         Check(names_unpacked(unpacked) && !names_archive(unpacked),
               "System.load names its own path, not the archive's file of that name");

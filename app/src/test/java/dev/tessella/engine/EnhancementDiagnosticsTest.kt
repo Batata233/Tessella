@@ -1,7 +1,7 @@
 package dev.tessella.engine
 
-import dev.armbat.GuestImage
-import dev.armbat.GuestScreen
+import dev.tessella.runtime.GuestImage
+import dev.tessella.runtime.GuestScreen
 import dev.tessella.engine.EnhancementDiagnostics.DiagnosticInput
 import dev.tessella.engine.EnhancementDiagnostics.EffectNotice
 import dev.tessella.engine.EnhancementDiagnostics.NoticeId

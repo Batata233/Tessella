@@ -1,4 +1,4 @@
-#include "armbat/elf32_loader.h"
+#include "tessella/elf32_loader.h"
 
 #include <algorithm>
 #include <cstring>
@@ -7,10 +7,10 @@
 #include <elf.h>
 #include <android/log.h>
 
-#include "armbat/a32_machine.h"
+#include "tessella/a32_machine.h"
 #include "elf32_internal.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 constexpr std::uint32_t kPageSize = 4096;
@@ -855,4 +855,4 @@ std::vector<std::string> ReadDynamicFunctionNames(const void* image, std::size_t
     return names;
 }
 
-}  // namespace armbat
+}  // namespace tessella

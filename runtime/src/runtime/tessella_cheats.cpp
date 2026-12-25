@@ -1,5 +1,5 @@
 // Tessella — cheats. Ver tessella_cheats.h.
-#include "armbat/tessella_cheats.h"
+#include "tessella/tessella_cheats.h"
 
 #include <algorithm>
 #include <atomic>
@@ -12,12 +12,12 @@
 #include <mutex>
 #include <thread>
 
-#include "armbat/crash_handler.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_modules.h"
-#include "armbat/log.h"
+#include "tessella/crash_handler.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_modules.h"
+#include "tessella/log.h"
 
-namespace armbat::tessella::cheats {
+namespace tessella::engine::cheats {
 namespace {
 
 struct Frozen {
@@ -289,7 +289,7 @@ long long Search(int width, Compare compare, long long value) {
     }
     std::size_t total = n.pages.size() * n.page;
     if (total > kMaxSnapshotBytes) {
-        ARMBAT_LOG_INFO("Tessella", "cheats: %zu MB graváveis; buscando nos primeiros %zu MB",
+        TESSELLA_LOG_INFO("Tessella", "cheats: %zu MB graváveis; buscando nos primeiros %zu MB",
                         total >> 20, kMaxSnapshotBytes >> 20);
         n.pages.resize(kMaxSnapshotBytes / n.page);
         total = n.pages.size() * n.page;
@@ -319,7 +319,7 @@ long long Search(int width, Compare compare, long long value) {
     if (compare != Compare::kUnknown) ScanSnapshot(s, compare, value);
     SettleSnapshot(s);
     const std::size_t count = n.active ? n.alive_count : s.addresses.size();
-    ARMBAT_LOG_INFO("Tessella", "cheats: busca w=%d modo=%d valor=%lld -> %zu (%zu MB)", s.width,
+    TESSELLA_LOG_INFO("Tessella", "cheats: busca w=%d modo=%d valor=%lld -> %zu (%zu MB)", s.width,
                     static_cast<int>(compare), value, count, total >> 20);
     return static_cast<long long>(count);
 }
@@ -331,7 +331,7 @@ long long Refine(Compare compare, long long value) {
     if (Snap().active) {
         const std::size_t kept = ScanSnapshot(s, compare, value);
         SettleSnapshot(s);
-        ARMBAT_LOG_INFO("Tessella", "cheats: refino modo=%d valor=%lld -> %zu", static_cast<int>(compare),
+        TESSELLA_LOG_INFO("Tessella", "cheats: refino modo=%d valor=%lld -> %zu", static_cast<int>(compare),
                         value, kept);
         return static_cast<long long>(kept);
     }
@@ -349,7 +349,7 @@ long long Refine(Compare compare, long long value) {
     s.values.resize(kept);
     s.addresses.shrink_to_fit();
     s.values.shrink_to_fit();
-    ARMBAT_LOG_INFO("Tessella", "cheats: refino modo=%d valor=%lld -> %zu", static_cast<int>(compare),
+    TESSELLA_LOG_INFO("Tessella", "cheats: refino modo=%d valor=%lld -> %zu", static_cast<int>(compare),
                     value, kept);
     return static_cast<long long>(kept);
 }
@@ -479,4 +479,4 @@ bool Resolve(const std::string& text, std::uint32_t* address) {
     return true;
 }
 
-}  // namespace armbat::tessella::cheats
+}  // namespace tessella::engine::cheats

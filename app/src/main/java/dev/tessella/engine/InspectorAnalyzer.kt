@@ -1,8 +1,8 @@
 package dev.tessella.engine
 
 import android.content.Context
-import dev.armbat.ArmbatLog
-import dev.armbat.GuestStorage
+import dev.tessella.runtime.TessellaLog
+import dev.tessella.runtime.GuestStorage
 import dev.tessella.inspector.AotMapReader
 import dev.tessella.inspector.AotMapSummary
 import dev.tessella.inspector.GameInspector
@@ -32,7 +32,7 @@ object InspectorAnalyzer : TessellaSession.StaticAnalyzer {
         val index = File(cacheDir, INDEX)
         val map = File(cacheDir, GameInspector.FILE_NAME)
         readIndex(index, apk)?.takeIf { map.isFile }?.let {
-            ArmbatLog.i(TAG, "inspector: índice estático em cache (${it.sumOf { l -> l.entries.size }} entradas)")
+            TessellaLog.i(TAG, "inspector: índice estático em cache (${it.sumOf { l -> l.entries.size }} entradas)")
             return it
         }
         return inspect(context, apk, packageName, mode, cacheDir)
@@ -128,13 +128,13 @@ object InspectorAnalyzer : TessellaSession.StaticAnalyzer {
                 result.structuredSummary,
                 File(cacheDir, AotMapReader.SUMMARY_FILE_NAME),
             )
-        }.onFailure { ArmbatLog.w(TAG, "inspector: resumo AOT não gravado: $it") }
-        ArmbatLog.i(
+        }.onFailure { TessellaLog.w(TAG, "inspector: resumo AOT não gravado: $it") }
+        TessellaLog.i(
             TAG,
             "inspector: ${result.libraryCount} bibliotecas, ${result.totalCodeEntries} entradas, " +
                 "${result.assetEntries} assets, motor=${result.engine}, tempos=${result.timingsMs}",
         )
-        result.warnings.take(10).forEach { ArmbatLog.w(TAG, "inspector: $it") }
+        result.warnings.take(10).forEach { TessellaLog.w(TAG, "inspector: $it") }
         return result to libraries
     }
 
@@ -168,6 +168,6 @@ object InspectorAnalyzer : TessellaSession.StaticAnalyzer {
                 }
             }
             temp.renameTo(file)
-        }.onFailure { ArmbatLog.w(TAG, "inspector: índice não gravado: $it") }
+        }.onFailure { TessellaLog.w(TAG, "inspector: índice não gravado: $it") }
     }
 }

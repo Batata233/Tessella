@@ -19,10 +19,10 @@
 #include <utility>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_arena.h"
-#include "armbat/hle.h"
-#include "armbat/log.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_arena.h"
+#include "tessella/hle.h"
+#include "tessella/log.h"
 
 // The platform sensor API (android/sensor.h).
 //
@@ -44,7 +44,7 @@
 // poll. Nothing is merged across queues: two archives asking for the same sensor
 // at different periods get exactly what each of them asked for.
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 HleRegistry* g_registry = nullptr;
@@ -262,7 +262,7 @@ void ApplyCommand(const std::shared_ptr<SensorQueue>& queue, ASensorEventQueue* 
             const int enabled = ASensorEventQueue_enableSensor(host, sensor);
             const int rated = ASensorEventQueue_setEventRate(host, sensor, command.rate);
             if (LogAllowed("sensor-host-enable", 8)) {
-                ARMBAT_LOG_INFO("Armbat", "sensors: host enable type %d rate %d -> %d/%d", type,
+                TESSELLA_LOG_INFO("Tessella", "sensors: host enable type %d rate %d -> %d/%d", type,
                                 command.rate, enabled, rated);
             }
             break;
@@ -270,7 +270,7 @@ void ApplyCommand(const std::shared_ptr<SensorQueue>& queue, ASensorEventQueue* 
         case CommandKind::Disable:
             ASensorEventQueue_disableSensor(host, sensor);
             if (LogAllowed("sensor-host-disable", 8)) {
-                ARMBAT_LOG_INFO("Armbat", "sensors: host disable type %d", type);
+                TESSELLA_LOG_INFO("Tessella", "sensors: host disable type %d", type);
             }
             break;
         case CommandKind::Rate:
@@ -296,23 +296,23 @@ void DrainCommands(const std::shared_ptr<SensorQueue>& queue, ASensorEventQueue*
 }
 
 void QueueThread(std::shared_ptr<SensorQueue> queue, ASensorManager* manager) {
-    pthread_setname_np(pthread_self(), "armbat-sensors");
+    pthread_setname_np(pthread_self(), "tessella-sensors");
     ALooper* looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
     if (looper == nullptr) {
-        ARMBAT_LOG_WARN("Armbat", "sensors: the queue has no looper");
+        TESSELLA_LOG_WARN("Tessella", "sensors: the queue has no looper");
         return;
     }
     ASensorEventQueue* host =
         ASensorManager_createEventQueue(manager, looper, kSensorIdent, nullptr, nullptr);
     if (host == nullptr) {
-        ARMBAT_LOG_WARN("Armbat", "sensors: the host refused an event queue");
+        TESSELLA_LOG_WARN("Tessella", "sensors: the host refused an event queue");
         return;
     }
     if (queue->command_read >= 0) {
         const int added = ALooper_addFd(looper, queue->command_read, kCommandIdent,
                                        ALOOPER_EVENT_INPUT, nullptr, nullptr);
         if (LogAllowed("sensor-pump", 2)) {
-            ARMBAT_LOG_INFO("Armbat", "sensors: queue up, command fd %d addFd=%d",
+            TESSELLA_LOG_INFO("Tessella", "sensors: queue up, command fd %d addFd=%d",
                             queue->command_read, added);
         }
     }
@@ -327,7 +327,7 @@ void QueueThread(std::shared_ptr<SensorQueue> queue, ASensorManager* manager) {
             DrainEvents(queue, host);
         } else if (ident >= 0) {
             if (LogAllowed("sensor-ident", 8)) {
-                ARMBAT_LOG_INFO("Armbat", "sensors: unexpected looper ident %d", ident);
+                TESSELLA_LOG_INFO("Tessella", "sensors: unexpected looper ident %d", ident);
             }
         }
     }
@@ -429,13 +429,13 @@ bool EnsureSensors() {
     ASensorManager* manager = ASensorManager_getInstance();
 #pragma GCC diagnostic pop
     if (manager == nullptr) {
-        ARMBAT_LOG_WARN("Armbat", "sensors: no sensor manager on the host");
+        TESSELLA_LOG_WARN("Tessella", "sensors: no sensor manager on the host");
         return false;
     }
     ASensorList host_list = nullptr;
     const int host_count = ASensorManager_getSensorList(manager, &host_list);
     if (host_count <= 0 || host_list == nullptr) {
-        ARMBAT_LOG_WARN("Armbat", "sensors: the host exposes none");
+        TESSELLA_LOG_WARN("Tessella", "sensors: the host exposes none");
         return false;
     }
     for (int i = 0; i < host_count; ++i) {
@@ -471,7 +471,7 @@ bool EnsureSensors() {
         cells[i] = state.sensors[i].token;
     }
     state.manager = manager;
-    ARMBAT_LOG_INFO("Armbat", "sensors: %zu from the host", state.sensors.size());
+    TESSELLA_LOG_INFO("Tessella", "sensors: %zu from the host", state.sensors.size());
     return true;
 }
 
@@ -543,7 +543,7 @@ void RegisterSensorFunctions(HleRegistry& registry) {
         }
         const std::uint32_t token = DefaultSensor(call.Arg(1));
         if (LogAllowed("sensor-default", 16)) {
-            ARMBAT_LOG_INFO("Armbat", "sensors: default for type %u -> 0x%08x", call.Arg(1),
+            TESSELLA_LOG_INFO("Tessella", "sensors: default for type %u -> 0x%08x", call.Arg(1),
                             token);
         }
         call.Return(token);
@@ -602,7 +602,7 @@ void RegisterSensorFunctions(HleRegistry& registry) {
             handle = state.next_handle++;
             state.queues[handle] = queue;
         }
-        ARMBAT_LOG_INFO("Armbat", "sensors: queue %u on looper %u ident %d cb=0x%08x data=0x%08x",
+        TESSELLA_LOG_INFO("Tessella", "sensors: queue %u on looper %u ident %d cb=0x%08x data=0x%08x",
                         handle, queue->looper, static_cast<int>(queue->ident), queue->callback,
                         queue->data);
         call.Return(handle);
@@ -622,7 +622,7 @@ void RegisterSensorFunctions(HleRegistry& registry) {
             queue = it->second;
             state.queues.erase(it);
         }
-        ARMBAT_LOG_INFO("Armbat", "sensors: destroy queue %u", call.Arg(1));
+        TESSELLA_LOG_INFO("Tessella", "sensors: destroy queue %u", call.Arg(1));
         // Disabling the sensors is the queue's own business: destroying the host
         // queue does it for every sensor still enabled on it.
         StopQueue(queue);
@@ -654,7 +654,7 @@ void RegisterSensorFunctions(HleRegistry& registry) {
         }
         Post(queue, Command{CommandKind::Enable, slot, rate});
         if (LogAllowed("sensor-enable", 16)) {
-            ARMBAT_LOG_INFO("Armbat", "sensors: enable queue %u slot %u rate %d", call.Arg(0),
+            TESSELLA_LOG_INFO("Tessella", "sensors: enable queue %u slot %u rate %d", call.Arg(0),
                             slot, rate);
         }
         call.Return(0);
@@ -683,7 +683,7 @@ void RegisterSensorFunctions(HleRegistry& registry) {
         }
         Post(queue, Command{CommandKind::Disable, slot, 0});
         if (LogAllowed("sensor-disable", 16)) {
-            ARMBAT_LOG_INFO("Armbat", "sensors: disable queue %u slot %u", call.Arg(0), slot);
+            TESSELLA_LOG_INFO("Tessella", "sensors: disable queue %u slot %u", call.Arg(0), slot);
         }
         call.Return(0);
     });
@@ -711,7 +711,7 @@ void RegisterSensorFunctions(HleRegistry& registry) {
             Post(queue, Command{CommandKind::Rate, slot, rate});
         }
         if (LogAllowed("sensor-rate", 16)) {
-            ARMBAT_LOG_INFO("Armbat", "sensors: rate queue %u slot %d -> %d", call.Arg(0), index,
+            TESSELLA_LOG_INFO("Tessella", "sensors: rate queue %u slot %d -> %d", call.Arg(0), index,
                             rate);
         }
         call.Return(0);
@@ -807,4 +807,4 @@ void StopGuestSensors() {
     g_registry = nullptr;
 }
 
-}  // namespace armbat
+}  // namespace tessella

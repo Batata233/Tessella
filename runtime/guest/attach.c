@@ -23,7 +23,7 @@
 #include <stdint.h>
 
 /* Layout shared with the container (runtime/src/runtime/guest_container.cpp). */
-struct armbat_context {
+struct tessella_context {
     /* 0 until the fields below are valid; the container waits for it. */
     uint32_t ready;
     uint32_t tls;
@@ -35,7 +35,7 @@ struct armbat_context {
 };
 
 /* Keep the park's frames clear of the stack a borrowed call starts on. */
-#define ARMBAT_CONTEXT_MARGIN 0x8000u
+#define TESSELLA_CONTEXT_MARGIN 0x8000u
 
 /*
  * The thread pointer, read the way a 32-bit ARM process reads it. The compiler
@@ -43,7 +43,7 @@ struct armbat_context {
  * here resolves imports against the platform table first: an ARM register read
  * has neither problem.
  */
-static uint32_t armbat_thread_pointer(void) {
+static uint32_t tessella_thread_pointer(void) {
     uint32_t pointer;
     __asm__ __volatile__("mrc p15, 0, %0, c13, c0, 3" : "=r"(pointer));
     return pointer;
@@ -54,7 +54,7 @@ static uint32_t armbat_thread_pointer(void) {
  * named `syscall` would be answered by the platform table -- where it returns
  * ENOSYS -- instead of by bionic's libc.
  */
-static void armbat_park(uint32_t *address) {
+static void tessella_park(uint32_t *address) {
     register long r0 __asm__("r0") = (long)address;
     register long r1 __asm__("r1") = 0;   /* FUTEX_WAIT */
     register long r2 __asm__("r2") = 0;   /* wait while *address == 0 */
@@ -67,7 +67,7 @@ static void armbat_park(uint32_t *address) {
 }
 
 /* This thread's id, inline for the same reason as the park below. */
-static uint32_t armbat_gettid(void) {
+static uint32_t tessella_gettid(void) {
     register long r0 __asm__("r0");
     register long r7 __asm__("r7") = 224; /* __NR_gettid */
     __asm__ __volatile__("svc #0" : "=r"(r0) : "r"(r7) : "memory");
@@ -75,16 +75,16 @@ static uint32_t armbat_gettid(void) {
 }
 
 /* Thread entry point. The container creates it through bionic's pthread_create. */
-void *armbat_lender(void *argument) {
-    struct armbat_context *context = (struct armbat_context *)argument;
-    context->tls = armbat_thread_pointer();
+void *tessella_lender(void *argument) {
+    struct tessella_context *context = (struct tessella_context *)argument;
+    context->tls = tessella_thread_pointer();
     /* The frames of this loop sit at the top of the stack; a call that starts
      * 32 KiB lower grows down from there and can never reach them. */
-    context->sp = ((uint32_t)__builtin_frame_address(0) - ARMBAT_CONTEXT_MARGIN) & ~7u;
-    context->tid = armbat_gettid();
+    context->sp = ((uint32_t)__builtin_frame_address(0) - TESSELLA_CONTEXT_MARGIN) & ~7u;
+    context->tid = tessella_gettid();
     __atomic_store_n(&context->ready, 1, __ATOMIC_RELEASE);
     for (;;) {
-        armbat_park(&context->park);
+        tessella_park(&context->park);
     }
     return 0;
 }

@@ -33,7 +33,7 @@ class HardwareTelemetryTest {
     @Test
     fun procSelfStatParsesUtimePlusStimeEvenWithSpacesAndParensInComm() {
         // pid (comm with ) spaces) state ppid pgrp session tty_nr tpgid flags minflt cminflt majflt cmajflt utime stime ...
-        val line = "4210 (dev.armbat: (guest 1)) R 100 4210 4210 0 -1 4194304 123 0 5 0 250 75 0 0 20 0 4"
+        val line = "4210 (dev.tessella.runtime: (guest 1)) R 100 4210 4210 0 -1 4194304 123 0 5 0 250 75 0 0 20 0 4"
         assertEquals(325L, parseProcSelfStatTicks(line))
         assertNull(parseProcSelfStatTicks("malformed without rparen"))
         assertNull(parseProcSelfStatTicks("4210 (short) R 1 2 3"))

@@ -7,7 +7,7 @@ import android.content.SharedPreferences
  * Como o código ARM 32-bit do jogo vira código ARM64.
  *
  * - [DYNAMIC_JIT]: o Dynarmic traduz cada bloco quando ele roda pela primeira vez
- *   (comportamento original do armbat, sem nada a mais).
+ *   (comportamento original do tessella, sem nada a mais).
  * - [STATIC_RECOMP_FULL]: o Game Inspector analisa as bibliotecas do jogo e toda
  *   entrada de código descoberta é traduzida antes da execução; o que a análise não
  *   alcança cai no JIT (fallback).

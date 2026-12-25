@@ -9,7 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "armbat/tessella_aot.h"
+#include "tessella/tessella_aot.h"
 
 namespace {
 
@@ -32,52 +32,52 @@ int main() {
     printf("aot_hot_segregation_test\n");
 
     // 1. Default execution mode remains DynamicJit.
-    Check(armbat::tessella::Mode() == armbat::tessella::ExecutionMode::DynamicJit,
+    Check(tessella::engine::Mode() == tessella::engine::ExecutionMode::DynamicJit,
           "default execution mode is DynamicJit");
 
     // 2. Thread role normalization and audio/aux exclusion.
-    Check(armbat::tessella::NormalizeThreadRole("UnityMain") == "UnityMain",
+    Check(tessella::engine::NormalizeThreadRole("UnityMain") == "UnityMain",
           "UnityMain keeps exact role");
-    Check(armbat::tessella::NormalizeThreadRole("__MONO__") == "__MONO__",
+    Check(tessella::engine::NormalizeThreadRole("__MONO__") == "__MONO__",
           "__MONO__ keeps exact role");
-    Check(armbat::tessella::NormalizeThreadRole("GLThread 17") == "GLThread #",
+    Check(tessella::engine::NormalizeThreadRole("GLThread 17") == "GLThread #",
           "GLThread 17 normalizes to GLThread #");
-    Check(armbat::tessella::NormalizeThreadRole("GLThread 402") == "GLThread #",
+    Check(tessella::engine::NormalizeThreadRole("GLThread 402") == "GLThread #",
           "GLThread 402 shares normalized role GLThread #");
-    Check(armbat::tessella::IsAuxiliaryThreadName("FMOD mixer"),
+    Check(tessella::engine::IsAuxiliaryThreadName("FMOD mixer"),
           "FMOD mixer detected as auxiliary audio thread");
-    Check(armbat::tessella::IsAuxiliaryThreadName("AudioTrack"),
+    Check(tessella::engine::IsAuxiliaryThreadName("AudioTrack"),
           "AudioTrack detected as auxiliary audio thread");
-    Check(armbat::tessella::IsAuxiliaryThreadName("OpenSL_Out"),
+    Check(tessella::engine::IsAuxiliaryThreadName("OpenSL_Out"),
           "OpenSL_Out detected as auxiliary audio thread");
-    Check(armbat::tessella::IsAuxiliaryThreadName("AAudioThread"),
+    Check(tessella::engine::IsAuxiliaryThreadName("AAudioThread"),
           "AAudioThread detected as auxiliary audio thread");
-    Check(!armbat::tessella::IsAuxiliaryThreadName("UnityMain"),
+    Check(!tessella::engine::IsAuxiliaryThreadName("UnityMain"),
           "UnityMain is not auxiliary");
-    Check(!armbat::tessella::IsAuxiliaryThreadName("__MONO__"),
+    Check(!tessella::engine::IsAuxiliaryThreadName("__MONO__"),
           "__MONO__ is not auxiliary");
 
     // 3. Per-thread hot block segregation + precompiled exclusion + 0 audio overhead.
-    armbat::tessella::ThreadHotProfile profile;
+    tessella::engine::ThreadHotProfile profile;
     const std::unordered_set<std::uint32_t> precompiled = {0x1000u};
     const std::vector<std::uint32_t> unity_blocks = {0x1000u, 0x2000u, 0x2011u};
     const std::vector<std::uint32_t> mono_blocks = {0x9000u, 0x9041u};
     const std::vector<std::uint32_t> audio_blocks = {0x5000u, 0x5010u};
 
     const std::size_t added_unity =
-        armbat::tessella::RecordThreadHotBlocks(profile, "UnityMain", unity_blocks, precompiled);
+        tessella::engine::RecordThreadHotBlocks(profile, "UnityMain", unity_blocks, precompiled);
     const std::size_t added_mono =
-        armbat::tessella::RecordThreadHotBlocks(profile, "__MONO__", mono_blocks, precompiled);
+        tessella::engine::RecordThreadHotBlocks(profile, "__MONO__", mono_blocks, precompiled);
     const std::size_t added_audio =
-        armbat::tessella::RecordThreadHotBlocks(profile, "FMOD mixer", audio_blocks, precompiled);
+        tessella::engine::RecordThreadHotBlocks(profile, "FMOD mixer", audio_blocks, precompiled);
 
     Check(added_unity == 2, "UnityMain recorded 2 lazy blocks and excluded precompiled 0x1000");
     Check(added_mono == 2, "__MONO__ recorded 2 lazy blocks");
     Check(added_audio == 0, "FMOD mixer audio thread recorded 0 blocks (0 overhead)");
 
-    const auto sel_unity = armbat::tessella::SelectHotBlocksForThread(profile, "UnityMain");
-    const auto sel_mono = armbat::tessella::SelectHotBlocksForThread(profile, "__MONO__");
-    const auto sel_audio = armbat::tessella::SelectHotBlocksForThread(profile, "AudioTrack");
+    const auto sel_unity = tessella::engine::SelectHotBlocksForThread(profile, "UnityMain");
+    const auto sel_mono = tessella::engine::SelectHotBlocksForThread(profile, "__MONO__");
+    const auto sel_audio = tessella::engine::SelectHotBlocksForThread(profile, "AudioTrack");
 
     Check(sel_unity.size() == 2 && Contains(sel_unity, 0x2000u) && Contains(sel_unity, 0x2011u) &&
               !Contains(sel_unity, 0x9000u) && !Contains(sel_unity, 0x1000u),
@@ -90,16 +90,16 @@ int main() {
     // 4. Disk round-trip preserves strict per-thread segregation.
     const std::string hot_file =
         "/data/local/tmp/tessella_hot_seg_test_" + std::to_string(::getpid()) + ".hot";
-    Check(armbat::tessella::SaveThreadHotProfileFile(hot_file, profile),
+    Check(tessella::engine::SaveThreadHotProfileFile(hot_file, profile),
           "SaveThreadHotProfileFile writes TSHP v2 file");
 
-    armbat::tessella::ThreadHotProfile loaded;
-    Check(armbat::tessella::LoadThreadHotProfileFile(hot_file, &loaded),
+    tessella::engine::ThreadHotProfile loaded;
+    Check(tessella::engine::LoadThreadHotProfileFile(hot_file, &loaded),
           "LoadThreadHotProfileFile reloads TSHP v2 file");
     ::unlink(hot_file.c_str());
 
-    const auto reloaded_unity = armbat::tessella::SelectHotBlocksForThread(loaded, "UnityMain");
-    const auto reloaded_mono = armbat::tessella::SelectHotBlocksForThread(loaded, "__MONO__");
+    const auto reloaded_unity = tessella::engine::SelectHotBlocksForThread(loaded, "UnityMain");
+    const auto reloaded_mono = tessella::engine::SelectHotBlocksForThread(loaded, "__MONO__");
     Check(reloaded_unity == sel_unity, "reloaded UnityMain hot profile matches exactly");
     Check(reloaded_mono == sel_mono, "reloaded __MONO__ hot profile matches exactly");
 

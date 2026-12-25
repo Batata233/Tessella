@@ -1,7 +1,7 @@
 // A C++ library built the ordinary way: it links against libc++_shared.so and
 // uses the standard library rather than declaring its own operators.
 //
-// Loading it through Armbat exercises the whole chain: the loader resolves
+// Loading it through Tessella exercises the whole chain: the loader resolves
 // DT_NEEDED to the real libc++ image that was opened first, the app's mangled
 // imports are satisfied from libc++'s exports, and the std:: code then calls
 // back into libc (malloc, memcpy) through HLE.

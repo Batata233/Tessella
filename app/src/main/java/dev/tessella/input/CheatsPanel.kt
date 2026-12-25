@@ -32,10 +32,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.armbat.GuestCheats
-import dev.armbat.GuestCheats.Compare
-import dev.armbat.GuestCheats.Width
-import dev.armbat.R
+import dev.tessella.runtime.GuestCheats
+import dev.tessella.runtime.GuestCheats.Compare
+import dev.tessella.runtime.GuestCheats.Width
+import dev.tessella.runtime.R
 import kotlinx.coroutines.delay
 
 /** Estado do painel de cheats (thread principal; o trabalho pesado vai para GuestCheats.worker). */

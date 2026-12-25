@@ -33,7 +33,7 @@
 #    define R_ARM_IRELATIVE 160
 #endif
 
-namespace armbat::detail {
+namespace tessella::detail {
 namespace {
 
 std::string Hex(std::uint32_t value) {
@@ -236,4 +236,4 @@ bool ApplyRelocations(const RelocationContext& ctx, bool is_plt, std::uint32_t* 
     return true;
 }
 
-}  // namespace armbat::detail
+}  // namespace tessella::detail

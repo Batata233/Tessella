@@ -45,10 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.armbat.GuestController
-import dev.armbat.GuestImage
-import dev.armbat.GuestScreen
-import dev.armbat.R
+import dev.tessella.runtime.GuestController
+import dev.tessella.runtime.GuestImage
+import dev.tessella.runtime.GuestScreen
+import dev.tessella.runtime.R
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.monitor.MonitorOrientation
 

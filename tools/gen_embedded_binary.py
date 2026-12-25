@@ -9,7 +9,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--namespace", required=True, help="e.g. armbat::generated")
+    parser.add_argument("--namespace", required=True, help="e.g. tessella::generated")
     parser.add_argument("--name", required=True, help="C++ identifier prefix")
     args = parser.parse_args()
 

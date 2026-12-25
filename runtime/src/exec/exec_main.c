@@ -4,7 +4,7 @@
 // only extracts files named like libraries, and only the extracted native
 // library directory may hold files an application executes.
 //
-// The emulator lives in libarmbat_jni.so next to it; this file only finds that
+// The emulator lives in libtessella_jni.so next to it; this file only finds that
 // library and hands over argc/argv (see tessella_exec_main).
 #include <dlfcn.h>
 #include <limits.h>
@@ -13,7 +13,7 @@
 #include <unistd.h>
 
 int main(int argc, char** argv) {
-    static const char kLibrary[] = "libarmbat_jni.so";
+    static const char kLibrary[] = "libtessella_jni.so";
     char path[PATH_MAX];
     const ssize_t length = readlink("/proc/self/exe", path, sizeof(path) - 1);
     if (length <= 0) {

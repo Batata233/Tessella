@@ -1,4 +1,4 @@
-#include "armbat/guest_signal.h"
+#include "tessella/guest_signal.h"
 
 #include <signal.h>
 #include <cerrno>
@@ -20,15 +20,15 @@
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_modules.h"
-#include "armbat/guest_pthread.h"
-#include "armbat/trace.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_modules.h"
+#include "tessella/guest_pthread.h"
+#include "tessella/trace.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // A signal frame per thread. The page sits between the page the platform lended
@@ -186,7 +186,7 @@ void InitGuestSignals(GuestArena& arena) {
     g_arena = &arena;
     if (!arena.IsMapped(kFrameBase, kFrameSlots * kFrameSlotSize) &&
         !arena.Map(kFrameBase, kFrameSlots * kFrameSlotSize)) {
-        ARMBAT_LOG_ERROR("Armbat",
+        TESSELLA_LOG_ERROR("Tessella",
                             "signals: cannot map the signal frame page");
         return;
     }
@@ -198,7 +198,7 @@ void InitGuestSignals(GuestArena& arena) {
     // so it can reach the safe point that runs the handler.
     action.sa_flags = 0;
     if (::sigaction(kWakeupSignal, &action, nullptr) != 0) {
-        ARMBAT_LOG_ERROR("Armbat",
+        TESSELLA_LOG_ERROR("Tessella",
                             "signals: cannot install the wakeup handler");
         return;
     }
@@ -227,10 +227,10 @@ void SetGuestSignalAction(int signal, std::uint32_t handler, std::uint32_t flags
         const std::uint64_t bit = 1ull << (signal - 1);
         if ((reported.fetch_or(bit, std::memory_order_relaxed) & bit) == 0) {
             if (signal == kSiSegv) {
-                ARMBAT_LOG_INFO("Armbat", "signals: SIGSEGV handler at 0x%08x flags=0x%x",
+                TESSELLA_LOG_INFO("Tessella", "signals: SIGSEGV handler at 0x%08x flags=0x%x",
                                 handler, flags);
             } else {
-                ARMBAT_LOG_INFO("Armbat", "signals: handler %d at 0x%08x flags=0x%x", signal,
+                TESSELLA_LOG_INFO("Tessella", "signals: handler %d at 0x%08x flags=0x%x", signal,
                                 handler, flags);
             }
         }
@@ -659,14 +659,14 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {
             last_address = address;
             if (reported.fetch_add(1, std::memory_order_relaxed) < 64) {
                 const char* hle = machine.HleCallName();
-                ARMBAT_LOG_ERROR(
-                    "Armbat",
+                TESSELLA_LOG_ERROR(
+                    "Tessella",
                     "fault delivered: sig=%d addr=%s pc=%s lr=%s sp=0x%08x fp=0x%08x "
                     "r0=%08x r1=%08x r2=%08x r3=%08x r4=%08x r5=%08x r6=%08x r7=%08x "
                     "r8=%08x hle=%s",
-                    signal, armbat::DescribeGuestAddress(address).c_str(),
-                    armbat::DescribeGuestAddress(pc).c_str(),
-                    armbat::DescribeGuestAddress(machine.Reg(14)).c_str(),
+                    signal, tessella::DescribeGuestAddress(address).c_str(),
+                    tessella::DescribeGuestAddress(pc).c_str(),
+                    tessella::DescribeGuestAddress(machine.Reg(14)).c_str(),
                     machine.Reg(13), machine.Reg(11), machine.Reg(0), machine.Reg(1),
                     machine.Reg(2), machine.Reg(3), machine.Reg(4), machine.Reg(5),
                     machine.Reg(6), machine.Reg(7), machine.Reg(8),
@@ -676,7 +676,7 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {
     }
     // A guest access the arena could not serve: how long the guest's own handler
     // runs on it is part of the timeline, not an invisible detour.
-    ARMBAT_ZONE("guest.fault");
+    TESSELLA_ZONE("guest.fault");
     // One fault at a time on this thread: a handler that faults again is a guest
     // that cannot recover, and running a second handler on top of the first one
     // would only bury the first fault.
@@ -778,18 +778,18 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {
     static thread_local bool logged = false;
     if (!logged) {
         logged = true;
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                         "fault: signal %u at 0x%08x (%s) taken by the guest, pc=%s lr=%s "
                         "r0=0x%08x r1=0x%08x r2=0x%08x r3=0x%08x sp=0x%08x",
-                        signo, address, armbat::DescribeGuestAddress(address).c_str(),
-                        armbat::DescribeGuestAddress(interrupted[15]).c_str(),
-                        armbat::DescribeGuestAddress(interrupted[14]).c_str(), interrupted[0],
+                        signo, address, tessella::DescribeGuestAddress(address).c_str(),
+                        tessella::DescribeGuestAddress(interrupted[15]).c_str(),
+                        tessella::DescribeGuestAddress(interrupted[14]).c_str(), interrupted[0],
                         interrupted[1], interrupted[2], interrupted[3], interrupted[13]);
     }
     std::uint32_t guard_after = 0;
     std::memcpy(&guard_after, g_arena->Ptr(guard_address), sizeof(guard_after));
     if (guard_after != guard) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                         "signal: frame 0x%08x overwritten while the handler ran", frame);
     }
 
@@ -798,7 +798,7 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {
     // the pc the handler wanted to resume at.
     if (retry_pc == interrupted[15] && retry_lr == interrupted[14]) {
         if (++retries > kRetryLimit) {
-            ARMBAT_LOG_ERROR("Armbat",
+            TESSELLA_LOG_ERROR("Tessella",
                              "fault: 0x%08x faulted %d times from 0x%08x and every handler "
                              "returned to it; stopping the run",
                              retry_pc, retries, retry_lr);
@@ -837,4 +837,4 @@ bool DeliverGuestFault(A32Machine& machine, std::uint32_t address, int signal) {
     return true;
 }
 
-}  // namespace armbat
+}  // namespace tessella

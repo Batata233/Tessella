@@ -43,7 +43,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.armbat.R
+import dev.tessella.runtime.R
 import dev.tessella.ui.components.tessellaFocusRing
 import dev.tessella.ui.theme.LocalTessella
 import java.util.concurrent.CopyOnWriteArrayList

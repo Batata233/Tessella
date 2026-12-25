@@ -62,7 +62,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import dev.armbat.R
+import dev.tessella.runtime.R
 import dev.tessella.ui.glass.GlassPanel
 import dev.tessella.ui.glass.LocalBackdrop
 import dev.tessella.ui.theme.ColorMath

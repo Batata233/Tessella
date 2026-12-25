@@ -7,10 +7,10 @@
 
 #include <elf.h>
 
-#include "armbat/elf32_loader.h"
-#include "armbat/guest_arena.h"
+#include "tessella/elf32_loader.h"
+#include "tessella/guest_arena.h"
 
-namespace armbat::detail {
+namespace tessella::detail {
 
 // Everything relocation processing needs, gathered while walking PT_DYNAMIC.
 struct RelocationContext {
@@ -35,4 +35,4 @@ bool ApplyRelocations(const RelocationContext& ctx, bool is_plt, std::uint32_t* 
 
 const char* SymbolName(const RelocationContext& ctx, std::uint32_t index);
 
-}  // namespace armbat::detail
+}  // namespace tessella::detail

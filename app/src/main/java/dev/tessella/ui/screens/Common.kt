@@ -70,8 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import dev.armbat.R
-import dev.armbat.rememberApkIcon
+import dev.tessella.runtime.R
+import dev.tessella.runtime.rememberApkIcon
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.ui.components.SectionHeader
 import dev.tessella.ui.components.tessellaFocusRing

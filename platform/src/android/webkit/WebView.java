@@ -46,22 +46,22 @@ public class WebView extends View {
 
     public WebView(Context context) {
         super(context);
-        Log.i("ArmbatWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
+        Log.i("TessellaWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
     }
 
     public WebView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        Log.i("ArmbatWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
+        Log.i("TessellaWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
     }
 
     public WebView(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        Log.i("ArmbatWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
+        Log.i("TessellaWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
     }
 
     public WebView(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
         super(context, attrs, defStyleAttr, defStyleRes);
-        Log.i("ArmbatWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
+        Log.i("TessellaWebkit", "stand-in WebView created on " + Thread.currentThread().getName());
     }
 
     public static void setDataDirectorySuffix(String suffix) {
@@ -76,7 +76,7 @@ public class WebView extends View {
 
     public void loadUrl(String url) {
         this.url = url == null ? "" : url;
-        Log.i("ArmbatWebkit", "stand-in WebView loadUrl: " + this.url);
+        Log.i("TessellaWebkit", "stand-in WebView loadUrl: " + this.url);
         notifyPage(this.url);
     }
 
@@ -85,7 +85,7 @@ public class WebView extends View {
     }
 
     public void loadData(String data, String mimeType, String encoding) {
-        Log.i("ArmbatWebkit", "stand-in WebView loadData: " + mimeType);
+        Log.i("TessellaWebkit", "stand-in WebView loadData: " + mimeType);
         notifyPage("");
     }
 
@@ -95,7 +95,7 @@ public class WebView extends View {
     // archive's own progress screens open and close.
     public void loadDataWithBaseURL(String baseUrl, String data, String mimeType,
                                     String encoding, String historyUrl) {
-        Log.i("ArmbatWebkit", "stand-in WebView loadDataWithBaseURL: " + mimeType);
+        Log.i("TessellaWebkit", "stand-in WebView loadDataWithBaseURL: " + mimeType);
         notifyPage("");
     }
 
@@ -119,20 +119,20 @@ public class WebView extends View {
                 try {
                     target.onPageStarted(WebView.this, shown, null);
                 } catch (Throwable t) {
-                    Log.w("ArmbatWebkit", "onPageStarted threw", t);
+                    Log.w("TessellaWebkit", "onPageStarted threw", t);
                 }
                 if (remote) {
                     try {
                         target.onReceivedError(WebView.this, -2 /* ERROR_HOST_LOOKUP */,
                                 "offline", shown);
                     } catch (Throwable t) {
-                        Log.w("ArmbatWebkit", "onReceivedError threw", t);
+                        Log.w("TessellaWebkit", "onReceivedError threw", t);
                     }
                 }
                 try {
                     target.onPageFinished(WebView.this, shown);
                 } catch (Throwable t) {
-                    Log.w("ArmbatWebkit", "onPageFinished threw", t);
+                    Log.w("TessellaWebkit", "onPageFinished threw", t);
                 }
             }
         });

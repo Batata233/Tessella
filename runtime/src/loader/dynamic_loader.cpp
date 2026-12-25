@@ -1,8 +1,8 @@
-﻿#include "armbat/dynamic_loader.h"
+﻿#include "tessella/dynamic_loader.h"
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 
 #include <algorithm>
 #include <atomic>
@@ -16,12 +16,12 @@
 #include <utility>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_modules.h"
-#include "armbat/hle.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_modules.h"
+#include "tessella/hle.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 constexpr std::uint32_t kBaseStep = 0x00100000;  // 1 MiB between modules
@@ -62,7 +62,7 @@ std::mutex g_exidx_mutex;
 
 void PublishExidx(const LoadedLibrary& library) {
     if (library.exidx == 0 || library.exidx_count == 0) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                             "exidx: '%s' base=0x%08x has no .ARM.exidx, exceptions "
                             "cannot cross it",
                             library.soname.c_str(), library.base);
@@ -76,7 +76,7 @@ void PublishExidx(const LoadedLibrary& library) {
     g_exidx[index] = ExidxEntry{library.base, library.image_size, library.exidx,
                                 library.exidx_count};
     g_exidx_count.store(index + 1, std::memory_order_release);
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                         "exidx: '%s' base=0x%08x size=0x%08x table=0x%08x entries=%u (n=%zu)",
                         library.soname.c_str(), library.base, library.image_size, library.exidx,
                         library.exidx_count, index + 1);
@@ -253,7 +253,7 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
             ok = WriteWord(arena, entry + 0x88, 0xe8bd8038u);
         }
         if (!ok) {
-            ARMBAT_LOG_WARN("Armbat",
+            TESSELLA_LOG_WARN("Tessella",
                             "license compat: '%s' inline gate 0x%08x could not be written; "
                             "leaving it alone",
                             soname.c_str(), entry);
@@ -263,7 +263,7 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
             machine->InvalidateCacheRange(entry, 0x90);
         }
         g_native_start_patched.store(true, std::memory_order_release);
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                         "license compat: inline dual-lock native start gate patched in '%s' "
                         "(entry=0x%08x)",
                         soname.c_str(), entry);
@@ -279,7 +279,7 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
     const std::uint32_t end = entry + (1u << 25);
     if (gate + 0x5c > end || !arena.IsMapped(gate, 0x5c) ||
         !MatchNativeStartGate(arena, gate)) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                         "license compat: '%s' exports a native start gate whose "
                         "shape is not the known one (0x%08x); leaving it alone",
                         soname.c_str(), entry);
@@ -288,7 +288,7 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
     const std::uint32_t epilogue =
         FindNativeStartEpilogue(arena, gate, std::min(end, gate + 0x400u));
     if (epilogue == 0) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                         "license compat: '%s' gate 0x%08x has no epilogue to skip "
                         "the callback to; leaving it alone",
                         soname.c_str(), gate);
@@ -305,7 +305,7 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
             ? (static_cast<std::int64_t>(epilogue) - static_cast<std::int64_t>(gate) - 0x6cu) / 4
             : (static_cast<std::int64_t>(epilogue) - static_cast<std::int64_t>(gate) - 0x60) / 4;
     if (jump < -(1ll << 23) || jump >= (1ll << 23)) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                         "license compat: '%s' gate 0x%08x epilogue out of branch "
                         "range; leaving it alone",
                         soname.c_str(), gate);
@@ -336,7 +336,7 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
                        0xea000000u | (static_cast<std::uint32_t>(jump) & 0x00ffffffu));
     }
     if (!ok) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                         "license compat: '%s' gate 0x%08x could not be written; "
                         "leaving it alone",
                         soname.c_str(), gate);
@@ -346,7 +346,7 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
         machine->InvalidateCacheRange(gate, has_license_slot ? 0x68 : 0x60);
     }
     g_native_start_patched.store(true, std::memory_order_release);
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                     "license compat: native start gate patched in '%s' "
                     "(gate=0x%08x epilogue=0x%08x)",
                     soname.c_str(), gate, epilogue);
@@ -401,7 +401,7 @@ bool SeedLicenseCompatWord(GuestArena& arena, std::uint32_t address,
         return false;
     }
     const std::string label(name);
-    ARMBAT_LOG_INFO("Armbat", "license compat: seeded '%s' 0x%08x = %u (was 0)",
+    TESSELLA_LOG_INFO("Tessella", "license compat: seeded '%s' 0x%08x = %u (was 0)",
                     label.c_str(), address, value);
     return true;
 }
@@ -466,7 +466,7 @@ std::uint32_t DynamicLoader::Open(const std::string& host_path, A32Machine& mach
                      std::chrono::steady_clock::now() - map_started)
                      .count();        library->path = host_path;
 
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                             "map %s base=0x%08x size=0x%x init=0x%08x", library->soname.c_str(),
                             library->base, library->image_size, library->init_array);
 
@@ -477,7 +477,7 @@ std::uint32_t DynamicLoader::Open(const std::string& host_path, A32Machine& mach
         // only answer for libraries it already knows.
         next_base_ += ((library->image_size + kBaseStep - 1) / kBaseStep) * kBaseStep;
         libraries_.push_back(std::move(*library));
-        ARMBAT_LOG_INFO("Armbat",
+        TESSELLA_LOG_INFO("Tessella",
                             "loader %p: pushed '%s' base=0x%08x n=%zu", static_cast<void*>(this),
                             libraries_.back().soname.c_str(), libraries_.back().base,
                             libraries_.size());
@@ -516,14 +516,14 @@ std::uint32_t DynamicLoader::Open(const std::string& host_path, A32Machine& mach
     init_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                   std::chrono::steady_clock::now() - init_started)
                   .count();
-    ARMBAT_LOG_INFO("Armbat", "load: '%s' map=%lld ms init=%lld ms",
+    TESSELLA_LOG_INFO("Tessella", "load: '%s' map=%lld ms init=%lld ms",
                         snapshot.soname.c_str(), map_ms, init_ms);
     if (!initializers_ok) {
         // Remove the image that failed, not "whatever is last": a constructor may
         // have opened another module before it faulted.
         {
             const std::lock_guard lock(mutex_);
-            ARMBAT_LOG_WARN("Armbat", "loader %p: erasing failed image base=0x%08x",
+            TESSELLA_LOG_WARN("Tessella", "loader %p: erasing failed image base=0x%08x",
                                 static_cast<void*>(this), handle);
             for (auto it = libraries_.begin(); it != libraries_.end(); ++it) {
                 if (it->base == handle) {
@@ -551,14 +551,14 @@ std::uint32_t DynamicLoader::OpenEmbedded(const void* image, std::size_t size,
     next_base_ += ((library->image_size + kBaseStep - 1) / kBaseStep) * kBaseStep;
     const std::uint32_t handle = library->base;
     libraries_.push_back(std::move(*library));
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                         "loader %p: pushed '%s' base=0x%08x n=%zu", static_cast<void*>(this),
                         libraries_.back().soname.c_str(), libraries_.back().base,
                         libraries_.size());
     PublishExidx(libraries_.back());
     // These images never go through the kernel's mmap, so nothing else would
     // register them: without this a thread parked in a lent context reports a
-    // bare `0x061013cc` instead of `libarmbat_attach.so+0x13cc`.
+    // bare `0x061013cc` instead of `libtessella_attach.so+0x13cc`.
     RegisterGuestModuleMapping(libraries_.back().base, libraries_.back().image_size, soname);
     loader_.AddVirtualLibrary(soname);
     return handle;
@@ -618,7 +618,7 @@ void DynamicLoader::RegisterFunctions(HleRegistry& registry) {
         if (handle == 0) {
             const std::string message = error.empty() ? "dlopen failed" : error;
             RememberError(message);
-            ARMBAT_LOG_ERROR("Armbat", "dlopen %s failed: %s", path.c_str(),
+            TESSELLA_LOG_ERROR("Tessella", "dlopen %s failed: %s", path.c_str(),
                                 message.c_str());
         } else {
             ForgetError();
@@ -711,4 +711,4 @@ void DynamicLoader::RegisterFunctions(HleRegistry& registry) {
     });
 }
 
-}  // namespace armbat
+}  // namespace tessella

@@ -1,4 +1,4 @@
-#include "armbat/guest_sysroot.h"
+#include "tessella/guest_sysroot.h"
 
 #include <cerrno>
 #include <cstdio>
@@ -11,7 +11,7 @@
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 
 #include "guest_boot.h"
 #include "guest_net.h"
@@ -39,7 +39,7 @@
 #include "sysroot_libstdcpp.h"
 #include "sysroot_libz.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 struct Image {
@@ -54,7 +54,7 @@ struct Image {
 // generates from the NDK's API-24 stubs, exporting the Android API as traps into
 // the HLE registry (see tools/gen_platform_shims.py).
 const Image kImages[] = {
-    {"armbat_boot", "/system/bin/armbat_boot", guest_boot::kBootImage, guest_boot::kBootSize},
+    {"tessella_boot", "/system/bin/tessella_boot", guest_boot::kBootImage, guest_boot::kBootSize},
     {"linker", "/system/bin/linker", sysroot_linker::kLinkerImage, sysroot_linker::kLinkerSize},
     {"libc.so", "/system/lib/libc.so", sysroot_libc::kLibcImage, sysroot_libc::kLibcSize},
     {"libm.so", "/system/lib/libm.so", sysroot_libm::kLibmImage, sysroot_libm::kLibmSize},
@@ -104,11 +104,11 @@ const Image kImages[] = {
      shims::kTsecSize},
     // Not part of the platform image: the container's answer to a name lookup,
     // mapped before the application so its getaddrinfo() is the one that wins.
-    {"libarmbat_net.so", "/system/lib/libarmbat_net.so", guest_net::kNetImage,
+    {"libtessella_net.so", "/system/lib/libtessella_net.so", guest_net::kNetImage,
      guest_net::kNetSize},
     // The same for the property reads: bionic has no property area in this
     // container, so __system_property_get() answers from the guest profile.
-    {"libarmbat_props.so", "/system/lib/libarmbat_props.so", guest_props::kPropsImage,
+    {"libtessella_props.so", "/system/lib/libtessella_props.so", guest_props::kPropsImage,
      guest_props::kPropsSize},
 };
 
@@ -201,7 +201,7 @@ bool GuestSysroot::Materialize(std::string* error) {
         disk += std::string(disk.empty() ? "" : ", ") + image.relative_path + "=" +
                 std::to_string(actual);
     }
-    ARMBAT_LOG_INFO("Armbat", "sysroot: %s (%s) disk: %s",
+    TESSELLA_LOG_INFO("Tessella", "sysroot: %s (%s) disk: %s",
                         directory_.c_str(), Inventory().c_str(), disk.c_str());
     return true;
 }
@@ -291,4 +291,4 @@ std::string GuestSysroot::Inventory() const {
     return text;
 }
 
-}  // namespace armbat
+}  // namespace tessella

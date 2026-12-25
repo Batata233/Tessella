@@ -1,4 +1,4 @@
-// Checks armbat::MatchUniformPrecision against the device's own GLES driver in a
+// Checks tessella::MatchUniformPrecision against the device's own GLES driver in a
 // pbuffer context. Runs on the device, because the point is what a real driver
 // refuses, and what the program and its shaders look like to the guest after the
 // match: the shaders are shared objects, so other programs must still see the
@@ -9,7 +9,7 @@
 
 #include <string>
 
-#include "armbat/hle.h"
+#include "tessella/hle.h"
 
 namespace {
 
@@ -79,7 +79,7 @@ std::string SourceOf(GLuint shader) {
 // What the HLE glLinkProgram does: the guest's link, then the match.
 void GuestLink(GLuint program) {
     glLinkProgram(program);
-    armbat::MatchUniformPrecision(program, glLinkProgram);
+    tessella::MatchUniformPrecision(program, glLinkProgram);
 }
 
 // Draws a triangle over the whole surface and reads the centre back. WaveTime
@@ -140,7 +140,7 @@ int main() {
     }
 
     printf("the guest's link is refused, then matched\n");
-    armbat::MatchUniformPrecision(mismatched, glLinkProgram);
+    tessella::MatchUniformPrecision(mismatched, glLinkProgram);
     Check(Linked(mismatched), "the program links");
     Check(glGetError() == GL_NO_ERROR, "no GL error is left for the guest");
 

@@ -1,7 +1,7 @@
 // A stand-in for the platform libc, used only at link time: it makes the test
 // library record DT_NEEDED libc.so exactly like a real NDK build does.
 //
-// These bodies never execute. Armbat resolves the same symbols to HLE stubs, so
+// These bodies never execute. Tessella resolves the same symbols to HLE stubs, so
 // if one of them ever returns 0 the DT_NEEDED test fails loudly.
 
 typedef unsigned int u32;

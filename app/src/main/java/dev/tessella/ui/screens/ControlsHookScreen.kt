@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import dev.armbat.R
+import dev.tessella.runtime.R
 import dev.tessella.ui.theme.LocalTessella
 
 /**

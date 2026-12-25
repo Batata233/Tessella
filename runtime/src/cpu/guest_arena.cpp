@@ -1,5 +1,5 @@
-﻿#include "armbat/guest_arena.h"
-#include "armbat/trace.h"
+﻿#include "tessella/guest_arena.h"
+#include "tessella/trace.h"
 
 #include <sys/mman.h>
 #include <unistd.h>
@@ -9,7 +9,7 @@
 #include <cstring>
 #include <mutex>
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 std::uint64_t RealHostPageSize() {
@@ -516,4 +516,4 @@ void GuestArena::Normalize() {
     mapped_.swap(merged);
 }
 
-}  // namespace armbat
+}  // namespace tessella

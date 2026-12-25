@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-#include "armbat/guest_container.h"
+#include "tessella/guest_container.h"
 
 extern char** environ;
 
@@ -48,7 +48,7 @@ extern "C" __attribute__((visibility("default"))) int tessella_exec_main(int arg
     }
     // Owned for the life of the process: guest threads may still run when the
     // program exits, and the arena must outlive them, so it is never destroyed.
-    auto* container = new armbat::GuestContainer();
+    auto* container = new tessella::GuestContainer();
     container->SetGuestStorage(Env("TESSELLA_DATA_ROOT"), Env("TESSELLA_OBB_ROOT"),
                                Env("TESSELLA_PACKAGE"), Env("TESSELLA_SHARED_ROOT"));
     std::string error;

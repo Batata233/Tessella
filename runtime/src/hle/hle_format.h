@@ -5,7 +5,7 @@
 #include <functional>
 #include <string>
 
-namespace armbat {
+namespace tessella {
 
 class HleCall;
 
@@ -37,4 +37,4 @@ ArgumentReader MakeCallReader(HleCall& call, std::size_t first_argument);
 ArgumentReader MakeVaListReader(HleCall& call, std::uint32_t va_list);
 
 }  // namespace detail
-}  // namespace armbat
+}  // namespace tessella

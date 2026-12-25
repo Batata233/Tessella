@@ -1,7 +1,7 @@
 package dev.tessella.engine
 
-import dev.armbat.ArmbatLog
-import dev.armbat.GuestStorage
+import dev.tessella.runtime.TessellaLog
+import dev.tessella.runtime.GuestStorage
 import dev.tessella.mods.MiniJson
 import java.io.File
 import java.io.StringWriter
@@ -115,7 +115,7 @@ data class LastRunReport(
             sessionStartMs = System.currentTimeMillis()
             runCatching {
                 TessellaNative.beginSessionReport(packageName, mode.key, cacheDir.absolutePath)
-            }.onFailure { ArmbatLog.w(TAG, "beginSessionReport failed: $it") }
+            }.onFailure { TessellaLog.w(TAG, "beginSessionReport failed: $it") }
 
             if (!uncaughtInstalled) {
                 synchronized(this) {

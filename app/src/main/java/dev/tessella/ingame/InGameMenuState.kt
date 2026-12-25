@@ -2,9 +2,9 @@ package dev.tessella.ingame
 
 import android.content.Context
 import android.content.SharedPreferences
-import dev.armbat.GuestController
-import dev.armbat.GuestImage
-import dev.armbat.GuestScreen
+import dev.tessella.runtime.GuestController
+import dev.tessella.runtime.GuestImage
+import dev.tessella.runtime.GuestScreen
 import dev.tessella.engine.EngineSettings
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.monitor.HardwareMonitorConfig

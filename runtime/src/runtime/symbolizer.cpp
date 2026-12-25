@@ -1,4 +1,4 @@
-#include "armbat/symbolizer.h"
+#include "tessella/symbolizer.h"
 
 #include <elf.h>
 #include <fcntl.h>
@@ -19,7 +19,7 @@
 
 #include <cxxabi.h>
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // A symbol table of a 25 MB game library is a few thousand entries; the cap is
@@ -265,4 +265,4 @@ void ForgetSymbols() {
     g_images.clear();
 }
 
-}  // namespace armbat
+}  // namespace tessella

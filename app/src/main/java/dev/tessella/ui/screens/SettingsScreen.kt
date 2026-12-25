@@ -42,11 +42,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.armbat.GuestController
-import dev.armbat.GuestImage
-import dev.armbat.GuestScreen
-import dev.armbat.R
-import dev.armbat.Updates
+import dev.tessella.runtime.GuestController
+import dev.tessella.runtime.GuestImage
+import dev.tessella.runtime.GuestScreen
+import dev.tessella.runtime.R
+import dev.tessella.runtime.Updates
 import dev.tessella.engine.ExecutionMode
 import dev.tessella.monitor.HardwareMonitorConfig
 import dev.tessella.monitor.MonitorOrientation
@@ -85,9 +85,8 @@ private fun sectionTitle(section: SettingsSection): String = stringResource(
     },
 )
 
-/** Repositório do Tessella e do armbat original (em "Sobre"). */
+/** Repositório do Tessella (em "Sobre"). */
 const val TESSELLA_REPO_URL = "https://github.com/dfdx047/Tessella"
-const val ARMBAT_REPO_URL = "https://github.com/dima-xd/armbat"
 
 private enum class SettingsDialog {
     RESOLUTION,
@@ -604,12 +603,6 @@ private fun AboutBody(version: String, appCount: Int, onOpenLink: (String) -> Un
         stringResource(R.string.ui_about_repo),
         { onOpenLink(TESSELLA_REPO_URL) },
         summary = TESSELLA_REPO_URL.removePrefix("https://"),
-        glyph = Glyph.Link,
-    )
-    NavRow(
-        stringResource(R.string.ui_about_upstream),
-        { onOpenLink(ARMBAT_REPO_URL) },
-        summary = ARMBAT_REPO_URL.removePrefix("https://"),
         glyph = Glyph.Link,
     )
     Spacer(Modifier.height(tokens.spacing.s))

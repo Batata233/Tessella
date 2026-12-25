@@ -1,4 +1,4 @@
-#include "armbat/selftest.h"
+#include "tessella/selftest.h"
 
 #include <algorithm>
 #include <csignal>
@@ -13,20 +13,20 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include "armbat/a32_machine.h"
-#include "armbat/crash_handler.h"
-#include "armbat/detail/report.h"
-#include "armbat/guest_apk.h"
-#include "armbat/dynamic_loader.h"
-#include "armbat/elf32_loader.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_heap.h"
-#include "armbat/guest_kernel.h"
-#include "armbat/guest_libc.h"
-#include "armbat/hle.h"
-#include "armbat/guest_pthread.h"
-#include "armbat/guest_stdio.h"
-#include "armbat/kernel_helpers.h"
+#include "tessella/a32_machine.h"
+#include "tessella/crash_handler.h"
+#include "tessella/detail/report.h"
+#include "tessella/guest_apk.h"
+#include "tessella/dynamic_loader.h"
+#include "tessella/elf32_loader.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_heap.h"
+#include "tessella/guest_kernel.h"
+#include "tessella/guest_libc.h"
+#include "tessella/hle.h"
+#include "tessella/guest_pthread.h"
+#include "tessella/guest_stdio.h"
+#include "tessella/kernel_helpers.h"
 #include "guest_lib.h"
 #include "guest_lib_cpp.h"
 #include "guest_lib_imports.h"
@@ -42,7 +42,7 @@
 #include "guest_lib_stdio.h"
 #include "guest_lib_syscalls.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // Clear of the HLE data area the registry below carves out of
@@ -69,7 +69,7 @@ constexpr std::uint32_t kHaltInstruction = 0xEFFFFFFFu;
 
 SuiteReport RunLoaderSelftest() {
     detail::Reporter report;
-    const std::string header = "armbat ELF32 loader\n";
+    const std::string header = "tessella ELF32 loader\n";
 
     auto finish = [&]() {
         SuiteReport result;
@@ -156,7 +156,7 @@ SuiteReport RunLoaderSelftest() {
         return finish();
     }
 
-    hle.Add("__armbat_probe_missing", [](HleCall& call) { call.Return(0); });
+    hle.Add("__tessella_probe_missing", [](HleCall& call) { call.Return(0); });
 
     GuestPthread pthread(hle);
     std::uint32_t thread_pointer = 0;
@@ -391,8 +391,8 @@ SuiteReport RunLoaderSelftest() {
     // --- Library with libc imports, resolved to HLE stubs --------------------
     const std::uint32_t text_address = kDataAddr + 0x100;
     const std::uint32_t other_address = kDataAddr + 0x200;
-    const char kText[] = "armbat";
-    const char kOther[] = "armbaT";
+    const char kText[] = "tessella";
+    const char kOther[] = "tessellA";
     std::memcpy(arena.Ptr(text_address), kText, sizeof(kText));
     std::memcpy(arena.Ptr(other_address), kOther, sizeof(kOther));
 
@@ -412,11 +412,11 @@ SuiteReport RunLoaderSelftest() {
     }
 
     const std::uint32_t imported_len = call_in(*imports, "lib_strlen", {text_address});
-    report.Check("imports.strlen", imported_len == 6,
+    report.Check("imports.strlen", imported_len == 8,
                  detail::Format("lib_strlen(\"%s\")=%u", kText, imported_len));
 
     const std::uint32_t checksum = call_in(*imports, "lib_checksum", {text_address});
-    report.Check("imports.memcpy", checksum == 631,
+    report.Check("imports.memcpy", checksum == 861,
                  detail::Format("lib_checksum(\"%s\")=%u", kText, checksum));
 
     const std::uint32_t fill = call_in(*imports, "lib_fill", {0x7F, 4});
@@ -576,7 +576,7 @@ SuiteReport RunLoaderSelftest() {
         candidates.emplace_back("/data/local/tmp");
 
         for (const std::string& directory : candidates) {
-            const std::string candidate = directory + "/armbat-syscall-test.bin";
+            const std::string candidate = directory + "/tessella-syscall-test.bin";
             std::FILE* probe = std::fopen(candidate.c_str(), "wb");
             if (probe != nullptr) {
                 std::fclose(probe);
@@ -596,7 +596,7 @@ SuiteReport RunLoaderSelftest() {
     const std::uint32_t syscall_buffer = kDataAddr + 0x500;
     const std::uint32_t missing_path = kDataAddr + 0x600;
     const char kPayload[] = "hello syscall";
-    const char kMissing[] = "/nonexistent/armbat-test";
+    const char kMissing[] = "/nonexistent/tessella-test";
     std::memcpy(arena.Ptr(syscall_path), temp_path.c_str(), temp_path.size() + 1);
     std::memcpy(arena.Ptr(syscall_text), kPayload, sizeof(kPayload));
     std::memcpy(arena.Ptr(missing_path), kMissing, sizeof(kMissing));
@@ -786,13 +786,13 @@ SuiteReport RunLoaderSelftest() {
                                                   dependencies.c_str()));
 
         const std::uint32_t needed_len = call_in(*needed, "lib_needed_strlen", {text_address});
-        report.Check("needed.strlen", needed_len == 6,
+        report.Check("needed.strlen", needed_len == 8,
                      detail::Format("lib_needed_strlen(\"%s\")=%u (stub would return 0)",
                                     kText, needed_len));
 
         const std::uint32_t needed_sum =
             call_in(*needed, "lib_needed_checksum", {text_address});
-        report.Check("needed.hle_binding", needed_sum == 631,
+        report.Check("needed.hle_binding", needed_sum == 861,
                      detail::Format("lib_needed_checksum(\"%s\")=%u", kText, needed_sum));
     }
     {
@@ -809,7 +809,7 @@ SuiteReport RunLoaderSelftest() {
     // --- dlopen/dlsym from guest code ----------------------------------------
     {
         const std::string directory = temp_path.substr(0, temp_path.find_last_of('/'));
-        const std::string dlopen_path = directory + "/armbat-dlopen.so";
+        const std::string dlopen_path = directory + "/tessella-dlopen.so";
         std::FILE* output = std::fopen(dlopen_path.c_str(), "wb");
         bool written = false;
         if (output != nullptr) {
@@ -827,7 +827,7 @@ SuiteReport RunLoaderSelftest() {
 
         const std::uint32_t opened = call_in(*imports, "lib_dlopen_strlen",
                                              {dlopen_path_address, text_address});
-        report.Check("dlopen.call", opened == 6,
+        report.Check("dlopen.call", opened == 8,
                      detail::Format("dlsym'd lib_needed_strlen(\"%s\")=%u", kText, opened));
 
         const std::uint32_t missing_symbol =
@@ -859,7 +859,7 @@ SuiteReport RunLoaderSelftest() {
                                                     dependencies.c_str()));
 
             const std::uint32_t real_len = call_in(*real, "real_strlen", {text_address});
-            report.Check("real.strlen", real_len == 6,
+            report.Check("real.strlen", real_len == 8,
                          detail::Format("real_strlen(\"%s\")=%u", kText, real_len));
 
             const std::uint32_t real_sum = call_in(*real, "real_alloc_sum", {10});
@@ -1285,10 +1285,10 @@ SuiteReport RunLoaderSelftest() {
 
     // --- libc++ diagnostics -------------------------------------------------
     //
-    // Set ARMBAT_LIBCXX_TRACE=1 to load libc++ on its own and report where an
+    // Set TESSELLA_LIBCXX_TRACE=1 to load libc++ on its own and report where an
     // initializer stops when its budget runs out: the halt reason, the program
     // counter and the last import that was dispatched.
-    if (std::getenv("ARMBAT_LIBCXX_TRACE") != nullptr) {
+    if (std::getenv("TESSELLA_LIBCXX_TRACE") != nullptr) {
         static const std::vector<std::uint8_t> image(guest_libcxx::kLibcxxImage,
                                                      guest_libcxx::kLibcxxImage +
                                                          guest_libcxx::kLibcxxSize);
@@ -1327,8 +1327,8 @@ SuiteReport RunLoaderSelftest() {
     // itself runs under the JIT; only its libc imports come back through HLE.
     {
         const std::string directory = temp_path.substr(0, temp_path.find_last_of('/'));
-        const std::string libcxx_path = directory + "/armbat-libc++_shared.so";
-        const std::string cppstd_path = directory + "/armbat-cppstdlib.so";
+        const std::string libcxx_path = directory + "/tessella-libc++_shared.so";
+        const std::string cppstd_path = directory + "/tessella-cppstdlib.so";
 
         const auto write_image = [](const std::string& path, const unsigned char* data,
                                     std::size_t size) {
@@ -1453,8 +1453,8 @@ SuiteReport RunLoaderSelftest() {
     // --- An APK, read the way the container will read it ---------------------
     {
         const std::string directory = temp_path.substr(0, temp_path.find_last_of('/'));
-        const std::string apk_path = directory + "/armbat-fixture.apk";
-        const std::string lib_path = directory + "/armbat-apk-lib.so";
+        const std::string apk_path = directory + "/tessella-fixture.apk";
+        const std::string lib_path = directory + "/tessella-apk-lib.so";
 
         std::FILE* apk_file = std::fopen(apk_path.c_str(), "wb");
         bool written = false;
@@ -1555,7 +1555,7 @@ SuiteReport RunLoaderSelftest() {
             // entry in the fixture is what Android packages when an application
             // has no v7a code, and it must not win over the real directory.
             {
-                const std::string legacy_path = directory + "/armbat-fixture-armeabi.apk";
+                const std::string legacy_path = directory + "/tessella-fixture-armeabi.apk";
                 std::FILE* legacy_file = std::fopen(legacy_path.c_str(), "wb");
                 bool legacy_written = false;
                 if (legacy_file != nullptr) {
@@ -1759,4 +1759,4 @@ SuiteReport RunLoaderSelftest() {
     return finish();
 }
 
-}  // namespace armbat
+}  // namespace tessella

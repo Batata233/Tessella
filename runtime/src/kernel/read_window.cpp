@@ -1,10 +1,10 @@
-#include "armbat/read_window.h"
+#include "tessella/read_window.h"
 
 #include <algorithm>
 #include <cerrno>
 #include <unistd.h>
 
-namespace armbat {
+namespace tessella {
 
 std::int64_t ReadWindow::Fill(int fd, std::uint8_t* out, std::uint32_t length,
                               std::uint64_t generation) {
@@ -75,4 +75,4 @@ bool ReadWindow::Seek(std::int64_t offset, int whence, std::int64_t* result) {
     return true;
 }
 
-}  // namespace armbat
+}  // namespace tessella

@@ -1,4 +1,4 @@
-#include "armbat/image_enhance.h"
+#include "tessella/image_enhance.h"
 
 #include <dlfcn.h>
 
@@ -10,8 +10,8 @@
 #include <string>
 #include <thread>
 
-#include "armbat/log.h"
-#include "armbat/tessella_tweaks.h"
+#include "tessella/log.h"
+#include "tessella/tessella_tweaks.h"
 #include "smaa_tables.h"
 
 // What this file is for is in the header. The mechanics worth knowing before
@@ -29,7 +29,7 @@
 //   * when the setting is off, no EGL or GL call is made at all. The path is
 //     exactly the one the container had before this module existed.
 
-namespace armbat::image {
+namespace tessella::image {
 namespace {
 
 // GL ES 2.0 constants. The header of the platform's GLES library is not on the
@@ -628,7 +628,7 @@ Gl LoadGl() {
         // this process resolved against is not the driver it expects to be.
         // Saying so once is the difference between "the setting does nothing"
         // and a null call that takes the process down.
-        ARMBAT_LOG_WARN("Armbat", "image: GL entry points missing, the pass stays off");
+        TESSELLA_LOG_WARN("Tessella", "image: GL entry points missing, the pass stays off");
     }
     return gl;
 }
@@ -1066,12 +1066,12 @@ bool BuildTarget(Gl& gl, Target& target, int width, int height, int depth_bits,
     const unsigned status = gl.CheckFramebufferStatus(kFramebuffer);
     target.ready = status == kFramebufferComplete;
     if (!target.ready) {
-        ARMBAT_LOG_WARN("Armbat", "image: offscreen frame incomplete (0x%x), passing through",
+        TESSELLA_LOG_WARN("Tessella", "image: offscreen frame incomplete (0x%x), passing through",
                         status);
         ReleaseTarget(gl, target);
         return false;
     }
-    ARMBAT_LOG_INFO("Armbat", "image: offscreen frame %dx%d depth=%d stencil=%d", width, height,
+    TESSELLA_LOG_INFO("Tessella", "image: offscreen frame %dx%d depth=%d stencil=%d", width, height,
                     built_depth, stencil_bits > 0 ? 8 : 0);
     return true;
 }
@@ -1137,7 +1137,7 @@ unsigned CompileShader(Gl& gl, unsigned type, const char* source) {
     int status = 0;
     gl.GetShaderiv(shader, kCompileStatus, &status);
     if (status == 0) {
-        ARMBAT_LOG_WARN("Armbat", "image: %s shader was refused",
+        TESSELLA_LOG_WARN("Tessella", "image: %s shader was refused",
                         type == kVertexShader ? "vertex" : "fragment");
         // The driver's own words, once, at the only moment they exist. Without
         // them a refused SMAA shader is a setting that silently does nothing.
@@ -1145,7 +1145,7 @@ unsigned CompileShader(Gl& gl, unsigned type, const char* source) {
             char reason[512] = {0};
             gl.GetShaderInfoLog(shader, static_cast<int>(sizeof(reason)), nullptr, reason);
             if (reason[0] != 0) {
-                ARMBAT_LOG_WARN("Armbat", "image: %s", reason);
+                TESSELLA_LOG_WARN("Tessella", "image: %s", reason);
             }
         }
         if (gl.DeleteShader != nullptr) {
@@ -1180,7 +1180,7 @@ unsigned LinkProgram(Gl& gl, const char* fragment, const char* name) {
     int status = 0;
     gl.GetProgramiv(id, kLinkStatus, &status);
     if (status == 0) {
-        ARMBAT_LOG_WARN("Armbat", "image: %s pass was not linked, passing through", name);
+        TESSELLA_LOG_WARN("Tessella", "image: %s pass was not linked, passing through", name);
         if (gl.DeleteProgram != nullptr) {
             gl.DeleteProgram(id);
         }
@@ -1206,7 +1206,7 @@ bool EnsureProgram(Gl& gl) {
     program.frame = gl.GetUniformLocation(id, "u_frame");
     program.texel = gl.GetUniformLocation(id, "u_texel");
     program.peak = gl.GetUniformLocation(id, "u_peak");
-    ARMBAT_LOG_INFO("Armbat", "image: sharpening pass ready");
+    TESSELLA_LOG_INFO("Tessella", "image: sharpening pass ready");
     return true;
 }
 
@@ -1229,7 +1229,7 @@ bool BuildScratch(Gl& gl, Target& target, int width, int height) {
     const unsigned status = gl.CheckFramebufferStatus(kFramebuffer);
     target.ready = status == kFramebufferComplete;
     if (!target.ready) {
-        ARMBAT_LOG_WARN("Armbat", "image: smaa frame incomplete (0x%x), passing through",
+        TESSELLA_LOG_WARN("Tessella", "image: smaa frame incomplete (0x%x), passing through",
                         status);
         ReleaseTarget(gl, target);
         return false;
@@ -1284,7 +1284,7 @@ bool EnsureSmaa(Gl& gl, int width, int height) {
         smaa.blend.frame = gl.GetUniformLocation(smaa.blend.id, "u_frame");
         smaa.blend.texel = gl.GetUniformLocation(smaa.blend.id, "u_texel");
         smaa.blend.blend = gl.GetUniformLocation(smaa.blend.id, "u_blend");
-        ARMBAT_LOG_INFO("Armbat", "image: smaa passes ready");
+        TESSELLA_LOG_INFO("Tessella", "image: smaa passes ready");
     }
     if (smaa.mask.failed || smaa.weights_frame.failed) {
         return false;
@@ -1334,7 +1334,7 @@ void Configure(int mode) {
     // The one line that says what the run does with the frame, for the case
     // where the library and the container disagree about the setting.
     const char* name = next == Mode::Smaa ? "smaa" : next == Mode::Sharpen ? "sharpen" : "off";
-    ARMBAT_LOG_INFO("Armbat", "image: output %s", name);
+    TESSELLA_LOG_INFO("Tessella", "image: output %s", name);
 }
 
 Mode Current() {
@@ -1342,7 +1342,7 @@ Mode Current() {
 }
 
 bool Enabled() {
-    return g_state.mode != Mode::Off && armbat::tessella::Msaa() <= 1;
+    return g_state.mode != Mode::Off && tessella::engine::Msaa() <= 1;
 }
 
 namespace {
@@ -1357,13 +1357,13 @@ bool Processable() {
 }  // namespace
 
 void SurfaceCreated(void* display, void* config, void* surface) {
-    if (g_state.mode != Mode::Off && armbat::tessella::Msaa() > 1) {
+    if (g_state.mode != Mode::Off && tessella::engine::Msaa() > 1) {
         static std::atomic<bool> logged_msaa_bypass{false};
         if (!logged_msaa_bypass.exchange(true)) {
-            ARMBAT_LOG_INFO(
+            TESSELLA_LOG_INFO(
                 "Tessella",
                 "image: sharpening/SMAA FBO 1x desabilitado porque MSAA %dx está ativo",
-                armbat::tessella::Msaa());
+                tessella::engine::Msaa());
         }
         return;
     }
@@ -1390,7 +1390,7 @@ void SurfaceCreated(void* display, void* config, void* surface) {
     // is redirected anyway: a slightly aliased edge is worth less than the
     // sharpening of every edge, and the setting is the user's to refuse.
     if (egl.GetConfigAttrib(display, config, kEglSampleBuffers, &samples) != 0 && samples > 0) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                         "image: window is multisampled, the pass renders it without MSAA");
     }
 }
@@ -1439,13 +1439,13 @@ bool IsInternalFramebuffer(unsigned id) {
 // context, so it is the honest place to say the setting does not apply here:
 // an ES 1.x context is the guest's choice and the pass never touches it.
 void ReportEs1() {
-    armbat::tessella::RecordImageEffectEs1Blocked();
+    tessella::engine::RecordImageEffectEs1Blocked();
     static bool reported = false;
     if (reported) {
         return;
     }
     reported = true;
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                     "image: guest context is OpenGL ES 1.x, the output effect needs 2.0 "
                     "(setting ignored)");
 }
@@ -1478,7 +1478,7 @@ void Present(void* /*display*/, void* surface) {
     // the driver is warm and the call sits where every engine expects GL work.
     if (!EnsureTarget(gl) || !g_state.target.ready) {
         if (g_state.target.failed) {
-            armbat::tessella::RecordImageEffectFailed();
+            tessella::engine::RecordImageEffectFailed();
         }
         return;
     }
@@ -1516,7 +1516,7 @@ void Present(void* /*display*/, void* surface) {
         return;
     }
     if (!EnsureEffect(gl, g_state.target.width, g_state.target.height)) {
-        armbat::tessella::RecordImageEffectFailed();
+        tessella::engine::RecordImageEffectFailed();
         return;
     }
     const Target& target = g_state.target;
@@ -1526,13 +1526,13 @@ void Present(void* /*display*/, void* surface) {
     gl.BindFramebuffer(kFramebuffer, 0);
     DrawEffect(gl, target.color, 0, 0, target.width, target.height);
     Restore(gl, saved, units);
-    armbat::tessella::RecordImageEffectApplied();
+    tessella::engine::RecordImageEffectApplied();
     // One line, once: without it the log cannot tell a pass that runs from a
     // setting that never reached the window.
     static bool announced = false;
     if (!announced) {
         announced = true;
-        ARMBAT_LOG_INFO("Armbat", "image: %s the presented frame %dx%d",
+        TESSELLA_LOG_INFO("Tessella", "image: %s the presented frame %dx%d",
                         g_state.mode == Mode::Smaa ? "smoothing" : "sharpening",
                         static_cast<int>(target.width), static_cast<int>(target.height));
     }
@@ -1601,7 +1601,7 @@ void PresentNow() {
         return;
     }
     if (!EnsureEffect(gl, width, height)) {
-        armbat::tessella::RecordImageEffectFailed();
+        tessella::engine::RecordImageEffectFailed();
         return;
     }
     // Taking the window over, once and for all following frames. The binding is
@@ -1629,10 +1629,10 @@ void PresentNow() {
         Restore(gl, saved);
         if (!built) {
             t_java.failed = true;
-            armbat::tessella::RecordImageEffectFailed();
+            tessella::engine::RecordImageEffectFailed();
             return;
         }
-        ARMBAT_LOG_INFO("Armbat", "image: java window %dx%d taken over, %s from the next frame",
+        TESSELLA_LOG_INFO("Tessella", "image: java window %dx%d taken over, %s from the next frame",
                         width, height,
                         g_state.mode == Mode::Smaa ? "smoothed" : "sharpened");
         adopt();
@@ -1659,11 +1659,11 @@ void PresentNow() {
         DrawEffect(gl, t_java.color, x, y, width, height);
         Restore(gl, saved, units);
         t_presenting = false;
-        armbat::tessella::RecordImageEffectApplied();
+        tessella::engine::RecordImageEffectApplied();
         static bool announced = false;
         if (!announced) {
             announced = true;
-            ARMBAT_LOG_INFO("Armbat", "image: %s the presented java frame %dx%d",
+            TESSELLA_LOG_INFO("Tessella", "image: %s the presented java frame %dx%d",
                             g_state.mode == Mode::Smaa ? "smoothing" : "sharpening", width,
                             height);
         }
@@ -1753,4 +1753,4 @@ void ProbeFile(const char* path) {
     }
 }
 
-}  // namespace armbat::image
+}  // namespace tessella::image

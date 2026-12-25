@@ -14,12 +14,12 @@
 #include <thread>
 #include <unistd.h>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_kernel.h"
-#include "armbat/guest_pthread.h"
-#include "armbat/guest_signal.h"
-#include "armbat/hle.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_kernel.h"
+#include "tessella/guest_pthread.h"
+#include "tessella/guest_signal.h"
+#include "tessella/hle.h"
 
 namespace {
 
@@ -32,11 +32,11 @@ void Check(bool condition, const char* what) {
     }
 }
 
-void WriteWord(armbat::GuestArena& arena, std::uint32_t addr, std::uint32_t value) {
+void WriteWord(tessella::GuestArena& arena, std::uint32_t addr, std::uint32_t value) {
     std::memcpy(arena.Ptr(addr), &value, sizeof(value));
 }
 
-std::uint32_t ReadWord(armbat::GuestArena& arena, std::uint32_t addr) {
+std::uint32_t ReadWord(tessella::GuestArena& arena, std::uint32_t addr) {
     std::uint32_t value = 0;
     std::memcpy(&value, arena.Ptr(addr), sizeof(value));
     return value;
@@ -48,7 +48,7 @@ int main() {
     printf("signal_sleep_test\n");
 
     constexpr std::uint64_t kArenaBytes = 32u << 20;
-    armbat::GuestArena arena(kArenaBytes);
+    tessella::GuestArena arena(kArenaBytes);
     Check(arena.Ok(), "guest arena reserved");
     if (!arena.Ok()) {
         return 1;
@@ -68,23 +68,23 @@ int main() {
     // Return trap: SVC #0xFFFFFF (halts the JIT without colliding with Linux SVC #0).
     WriteWord(arena, kTrapAddr, 0xefffffffu);
 
-    armbat::A32Machine::Config cfg;
+    tessella::A32Machine::Config cfg;
     cfg.fastmem = false;
-    armbat::A32Machine machine(arena, cfg);
+    tessella::A32Machine machine(arena, cfg);
     machine.SetReturnTrap(kTrapAddr);
     machine.SetSp(kStackBase + kStackSize - 0x100);
 
-    armbat::KernelConfig kcfg;
+    tessella::KernelConfig kcfg;
     kcfg.mmap_start = 0x01000000;
     kcfg.mmap_limit = 0x01800000;
     kcfg.brk_base = 0x01800000;
     kcfg.brk_limit = 0x01c00000;
-    armbat::GuestKernel kernel(machine, arena, kcfg);
+    tessella::GuestKernel kernel(machine, arena, kcfg);
     std::string error;
     Check(kernel.Prepare(&error), "GuestKernel::Prepare succeeds");
 
-    armbat::InitGuestSignals(arena);
-    machine.SetSafePointHandler(&armbat::DeliverGuestSignals);
+    tessella::InitGuestSignals(arena);
+    machine.SetSafePointHandler(&tessella::DeliverGuestSignals);
 
     // ---------------------------------------------------------------------
     // Test 1: Signal wakes a guest thread sleeping in a 5-second nanosleep
@@ -131,16 +131,16 @@ int main() {
     WriteWord(arena, kTimespecAddr + 0, 5);  // tv_sec = 5
     WriteWord(arena, kTimespecAddr + 4, 0);  // tv_nsec = 0
 
-    armbat::SetGuestSignalAction(kTestSig, kHandlerAddr, 0, 0, 0);
-    Check(armbat::HasGuestSignalHandler(kTestSig), "SIGUSR1 guest handler installed");
+    tessella::SetGuestSignalAction(kTestSig, kHandlerAddr, 0, 0, 0);
+    Check(tessella::HasGuestSignalHandler(kTestSig), "SIGUSR1 guest handler installed");
 
     std::atomic<std::uint32_t> worker_tid{0};
     std::atomic<std::int32_t> sleep_ret{0};
     std::atomic<long long> elapsed_ms{0};
 
     std::thread sleeper([&]() {
-        armbat::UnblockGuestSignalWakeup();
-        armbat::RegisterLiveGuestThread(machine);
+        tessella::UnblockGuestSignalWakeup();
+        tessella::RegisterLiveGuestThread(machine);
         const std::uint32_t tid = static_cast<std::uint32_t>(::gettid());
         worker_tid.store(tid, std::memory_order_release);
 
@@ -152,7 +152,7 @@ int main() {
         elapsed_ms.store(
             std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count(),
             std::memory_order_release);
-        armbat::UnregisterLiveGuestThread(machine);
+        tessella::UnregisterLiveGuestThread(machine);
     });
 
     while (worker_tid.load(std::memory_order_acquire) == 0) {
@@ -162,7 +162,7 @@ int main() {
     // so the signal arrives while the thread is asleep in the kernel, not before JIT entry.
     bool saw_worker = false;
     for (int i = 0; i < 400; ++i) {
-        const auto live_before = armbat::LiveGuestThreads();
+        const auto live_before = tessella::LiveGuestThreads();
         for (const auto& st : live_before) {
             if (static_cast<std::uint32_t>(st.tid) == worker_tid.load() && st.syscall == 162) {
                 saw_worker = true;
@@ -176,7 +176,7 @@ int main() {
     }
     Check(saw_worker, "LiveGuestThreads reports sleeping guest worker in nanosleep");
 
-    const bool sent = armbat::SendGuestSignal(worker_tid.load(), kTestSig);
+    const bool sent = tessella::SendGuestSignal(worker_tid.load(), kTestSig);
     Check(sent, "SendGuestSignal queues signal on sleeping worker");
     sleeper.join();
 
@@ -246,8 +246,8 @@ int main() {
     // ---------------------------------------------------------------------
     // Test 3: GLES 3.0 uniform block & transform feedback HLE registration
     // ---------------------------------------------------------------------
-    armbat::HleRegistry hle(machine, arena, 0x00500000);
-    armbat::RegisterGlesFunctions(hle);
+    tessella::HleRegistry hle(machine, arena, 0x00500000);
+    tessella::RegisterGlesFunctions(hle);
     Check(hle.Prepare(&error), "HleRegistry::Prepare succeeds");
     Check(hle.Resolve("glGetUniformBlockIndex") != 0, "glGetUniformBlockIndex registered");
     Check(hle.Resolve("glGetActiveUniformBlockiv") != 0, "glGetActiveUniformBlockiv registered");

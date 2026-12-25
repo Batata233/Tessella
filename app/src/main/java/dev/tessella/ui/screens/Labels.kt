@@ -5,12 +5,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import dev.armbat.ArmbatLog
-import dev.armbat.GuestController
-import dev.armbat.GuestImage
-import dev.armbat.GuestScreen
-import dev.armbat.R
-import dev.armbat.Updates
+import dev.tessella.runtime.TessellaLog
+import dev.tessella.runtime.GuestController
+import dev.tessella.runtime.GuestImage
+import dev.tessella.runtime.GuestScreen
+import dev.tessella.runtime.R
+import dev.tessella.runtime.Updates
 import dev.tessella.monitor.MonitorOrientation
 import java.text.DateFormat
 import java.util.Date
@@ -31,16 +31,16 @@ fun languageName(tag: String): String = when (tag) {
 /** O texto de um nível de log; o próprio log grava o nome em inglês. */
 @StringRes
 fun logLevelLabel(level: Int): Int = when (level) {
-    ArmbatLog.OFF -> R.string.log_level_off
-    ArmbatLog.ERROR -> R.string.log_level_error
-    ArmbatLog.WARN -> R.string.log_level_warn
-    ArmbatLog.DEBUG -> R.string.log_level_debug
-    ArmbatLog.TRACE -> R.string.log_level_trace
+    TessellaLog.OFF -> R.string.log_level_off
+    TessellaLog.ERROR -> R.string.log_level_error
+    TessellaLog.WARN -> R.string.log_level_warn
+    TessellaLog.DEBUG -> R.string.log_level_debug
+    TessellaLog.TRACE -> R.string.log_level_trace
     else -> R.string.log_level_info
 }
 
 /** Do mais silencioso ao mais verboso. */
-val LOG_LEVELS = listOf(ArmbatLog.OFF, ArmbatLog.ERROR, ArmbatLog.WARN, ArmbatLog.INFO, ArmbatLog.DEBUG, ArmbatLog.TRACE)
+val LOG_LEVELS = listOf(TessellaLog.OFF, TessellaLog.ERROR, TessellaLog.WARN, TessellaLog.INFO, TessellaLog.DEBUG, TessellaLog.TRACE)
 
 @Composable
 fun channelName(channel: String): String = stringResource(

@@ -145,9 +145,8 @@
     <string name="ui_about_version">Versión %1$s</string>
     <string name="ui_about_description">Ejecuta juegos Android ARM de 32 bits en dispositivos de 64 bits, con traducción dinámica y anticipada.</string>
     <string name="ui_about_repo">Tessella en GitHub</string>
-    <string name="ui_about_upstream">armbat (el proyecto original)</string>
     <string name="ui_about_credits">Créditos</string>
-    <string name="ui_about_credits_body">Tessella es un fork de armbat, de dima-xd, bajo la licencia Apache-2.0. Traducción ARM por Dynarmic (0BSD). Avisos completos en el archivo NOTICE del repositorio.</string>
+    <string name="ui_about_credits_body">Tessella es software de código abierto bajo la licencia Apache-2.0. Traducción ARM32 por Dynarmic (0BSD). Avisos completos de terceros en LICENSE y NOTICE.</string>
 
     <!-- Assistente -->
     <string name="ui_ob_step">Paso %1$d de %2$d</string>

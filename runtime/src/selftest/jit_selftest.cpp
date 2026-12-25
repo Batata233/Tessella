@@ -1,4 +1,4 @@
-#include "armbat/selftest.h"
+#include "tessella/selftest.h"
 
 #include <atomic>
 #include <chrono>
@@ -10,10 +10,10 @@
 #include <thread>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/detail/report.h"
-#include "armbat/guest_arena.h"
-#include "armbat/version.h"
+#include "tessella/a32_machine.h"
+#include "tessella/detail/report.h"
+#include "tessella/guest_arena.h"
+#include "tessella/version.h"
 #include "guest_blob.h"
 
 extern "C" {
@@ -24,7 +24,7 @@ unsigned native_bench_mem(unsigned* dst, const unsigned* src, unsigned count, un
 void native_bench_neon_reg(unsigned iterations);
 }
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 constexpr std::uint32_t kCodeAddr = 0x00001000;
@@ -62,7 +62,7 @@ double MeasureNs(Fn&& fn, int runs = 3) {
 
 SuiteReport RunJitSelftest() {
     Reporter report;
-    std::string header = std::string("armbat ") + VersionString() + " JIT selftest\n";
+    std::string header = std::string("tessella ") + VersionString() + " JIT selftest\n";
 
     GuestArena arena;
     if (!arena.Ok()) {
@@ -607,5 +607,5 @@ SuiteReport RunJitSelftest() {
     return result;
 }
 
-}  // namespace armbat
+}  // namespace tessella
 

@@ -2,14 +2,14 @@
 #include <cstdlib>
 #include <string>
 
-#include "armbat/guest_container.h"
+#include "tessella/guest_container.h"
 
 // Headless container: maps an APK's ARMv7 libraries and prints the same report
 // the shell shows. This is how a real application is inspected without a UI, and
 // how the runtime is exercised on an emulator or over adb.
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: armbat-apk <application.apk> [cache-directory] [target-sdk]\n");
+        std::fprintf(stderr, "usage: tessella-apk <application.apk> [cache-directory] [target-sdk]\n");
         return 2;
     }
 
@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
         cache = directory != nullptr ? directory : "/data/local/tmp";
     }
 
-    armbat::GuestContainer container;
+    tessella::GuestContainer container;
     std::string error;
     if (!container.Start(&error)) {
         std::fprintf(stderr, "container: %s\n", error.c_str());

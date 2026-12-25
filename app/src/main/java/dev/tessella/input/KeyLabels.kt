@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.KeyEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
-import dev.armbat.R
+import dev.tessella.runtime.R
 
 /** Nomes curtos de teclas e fontes para a interface. */
 internal object KeyLabels {

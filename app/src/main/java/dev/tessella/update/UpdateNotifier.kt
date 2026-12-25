@@ -8,9 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import dev.armbat.MainActivity
-import dev.armbat.R
-import dev.armbat.Updates
+import dev.tessella.runtime.MainActivity
+import dev.tessella.runtime.R
+import dev.tessella.runtime.Updates
 import java.util.Locale
 
 /** Notificação "nova versão disponível", aberta direto no cartão de atualização. */

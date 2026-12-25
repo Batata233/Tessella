@@ -1,4 +1,4 @@
-#include "armbat/bionic_boot.h"
+#include "tessella/bionic_boot.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -8,13 +8,13 @@
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 #include <sys/random.h>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_signal.h"
-#include "armbat/guest_arena.h"
-#include "armbat/guest_cpu.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_signal.h"
+#include "tessella/guest_arena.h"
+#include "tessella/guest_cpu.h"
 
 #include "guest_boot.h"
 #include "sysroot_linker.h"
@@ -37,7 +37,7 @@ constexpr std::uint32_t kPageSize = 4096;
 // The core is described once, in guest_cpu.h: the linker's AT_HWCAP, the
 // getauxval HLE call and /proc/cpuinfo have to agree or a library picks a code
 // path from one descriptor that the others deny.
-constexpr std::uint32_t kHwcap = armbat::kGuestHwcap;
+constexpr std::uint32_t kHwcap = tessella::kGuestHwcap;
 
 constexpr std::uint32_t AtNull = 0;
 constexpr std::uint32_t AtPhdr = 3;
@@ -65,7 +65,7 @@ constexpr std::uint32_t AlignUp(std::uint32_t value) {
 
 }  // namespace
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 void WriteU32(GuestArena& arena, std::uint32_t address, std::uint32_t value) {
@@ -215,7 +215,7 @@ bool BionicBoot::BuildStack(std::uint32_t top, const std::string& exec_path, std
         "ANDROID_ROOT=/system",
         "ANDROID_DATA=/data",
         "ANDROID_ASSETS=/system/app",
-        "LD_LIBRARY_PATH=/system/lib:/armbat/app-libs",
+        "LD_LIBRARY_PATH=/system/lib:/tessella/app-libs",
         "PATH=/system/bin",
     };
     std::vector<std::uint32_t> env_addresses;
@@ -333,12 +333,12 @@ bool BionicBoot::Boot(std::string* error) {
     std::memset(arena_.Ptr(scratch_), 0, kScratchSize);
 
     std::uint32_t sp = 0;
-    if (!BuildStack(machine_.Sp(), "/system/bin/armbat_boot", boot_phdr, boot_phnum, boot_entry, &sp,
+    if (!BuildStack(machine_.Sp(), "/system/bin/tessella_boot", boot_phdr, boot_phnum, boot_entry, &sp,
                     &local)) {
         return fail("initial stack: " + local);
     }
 
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                         "bionic: linker=0x%08x entry=0x%08x boot=0x%08x entry=0x%08x sp=0x%08x "
                         "hwcap=0x%08x",
                         linker_base_, linker_entry, boot_base_, boot_entry, sp, kHwcap);
@@ -371,7 +371,7 @@ bool BionicBoot::Boot(std::string* error) {
             }
             std::uint32_t words[4];
             std::memcpy(words, arena_.Ptr(stack_pointer + offset), sizeof(words));
-            ARMBAT_LOG_INFO("Armbat",
+            TESSELLA_LOG_INFO("Tessella",
                                 "boot stack +%02x: %08x %08x %08x %08x", offset, words[0],
                                 words[1], words[2], words[3]);
         }
@@ -381,7 +381,7 @@ bool BionicBoot::Boot(std::string* error) {
         return fail("bionic boot API: " + local);
     }
     booted_ = true;
-    ARMBAT_LOG_INFO("Armbat",
+    TESSELLA_LOG_INFO("Tessella",
                         "bionic: libc initialized, dlopen=0x%08x dlsym=0x%08x malloc=0x%08x",
                         api_.dlopen, api_.dlsym, api_.malloc);
     return true;
@@ -487,17 +487,17 @@ void BionicBoot::SetTargetSdk(std::uint32_t target_sdk) {
     // archive has and every library it dlopens later.
     const std::uint32_t libdl = Dlopen("libdl.so", 2 /*RTLD_NOW*/);
     if (libdl == 0) {
-        ARMBAT_LOG_WARN("Armbat", "bionic: no libdl for the target sdk");
+        TESSELLA_LOG_WARN("Tessella", "bionic: no libdl for the target sdk");
         return;
     }
     const std::uint32_t setter = Dlsym(libdl, "android_set_application_target_sdk_version");
     if (setter == 0) {
-        ARMBAT_LOG_WARN("Armbat",
+        TESSELLA_LOG_WARN("Tessella",
                             "bionic: libdl has no android_set_application_target_sdk_version");
         return;
     }
     Call(setter, {target_sdk});
-    ARMBAT_LOG_INFO("Armbat", "bionic: target sdk %u",
+    TESSELLA_LOG_INFO("Tessella", "bionic: target sdk %u",
                         static_cast<unsigned>(target_sdk));
 }
 
@@ -546,4 +546,4 @@ std::string BionicBoot::Describe() const {
     return buffer;
 }
 
-}  // namespace armbat
+}  // namespace tessella

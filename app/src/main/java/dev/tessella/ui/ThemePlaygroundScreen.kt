@@ -24,7 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.armbat.R
+import dev.tessella.runtime.R
 import dev.tessella.ui.components.ThemeCustomizer
 import dev.tessella.ui.glass.BackdropHost
 import dev.tessella.ui.glass.GlassCard

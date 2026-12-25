@@ -23,9 +23,9 @@
 #include <array>
 #include <string>
 
-#include "armbat/hle.h"
+#include "tessella/hle.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 constexpr std::uint32_t kMediaErrorUnknown = static_cast<std::uint32_t>(-10000);   // AMEDIA_ERROR_UNKNOWN
@@ -318,4 +318,4 @@ void RegisterMediaFunctions(HleRegistry& registry) {
     }
 }
 
-}  // namespace armbat
+}  // namespace tessella

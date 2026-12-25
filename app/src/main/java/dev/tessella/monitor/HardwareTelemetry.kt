@@ -9,7 +9,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
-import dev.armbat.GuestNatives
+import dev.tessella.runtime.GuestNatives
 import java.io.File
 import kotlin.math.abs
 

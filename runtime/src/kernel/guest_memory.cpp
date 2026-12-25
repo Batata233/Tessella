@@ -1,4 +1,4 @@
-#include "armbat/guest_memory.h"
+#include "tessella/guest_memory.h"
 #include <cstdio>
 #include <string>
 
@@ -11,11 +11,11 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include "armbat/guest_arena.h"
-#include "armbat/jni_bridge.h"
-#include "armbat/log.h"
+#include "tessella/guest_arena.h"
+#include "tessella/jni_bridge.h"
+#include "tessella/log.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 constexpr std::uint64_t kPageSize = 4096;
@@ -645,4 +645,4 @@ void GuestMemory::DescribeBreak(std::string& out) const {
     }
 }
 
-}  // namespace armbat
+}  // namespace tessella

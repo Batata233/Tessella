@@ -25,12 +25,12 @@ import java.util.List;
  * its calls against these descriptors, so a shape that differs from the
  * platform's is a method the archive never finds.
  *
- * The device list comes from dev.armbat.GuestController, reached without a
+ * The device list comes from dev.tessella.runtime.GuestController, reached without a
  * compile-time dependency exactly like the NativeActivity stand-in: this dex
  * is built on its own and only meets the container at runtime.
  */
 public class InputDevice {
-    private static final String TAG = "Armbat";
+    private static final String TAG = "Tessella";
 
     // The source constants an archive of that era reads, with the platform's
     // own values.
@@ -102,7 +102,7 @@ public class InputDevice {
     private static long currentGeneration() {
         try {
             if (generationMethod == null) {
-                Class<?> type = Class.forName("dev.armbat.GuestController");
+                Class<?> type = Class.forName("dev.tessella.runtime.GuestController");
                 controllerInstance = type.getField("INSTANCE").get(null);
                 generationMethod = type.getMethod("getSnapshotGeneration");
                 snapshotMethod = type.getMethod("getSnapshotJson");
@@ -127,7 +127,7 @@ public class InputDevice {
             List<InputDevice> parsed;
             try {
                 if (snapshotMethod == null) {
-                    Class<?> type = Class.forName("dev.armbat.GuestController");
+                    Class<?> type = Class.forName("dev.tessella.runtime.GuestController");
                     controllerInstance = type.getField("INSTANCE").get(null);
                     generationMethod = type.getMethod("getSnapshotGeneration");
                     snapshotMethod = type.getMethod("getSnapshotJson");

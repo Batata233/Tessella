@@ -2,7 +2,7 @@
 #include <SLES/OpenSLES_Android.h>
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 
 #include <condition_variable>
 #include <cstddef>
@@ -16,8 +16,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "armbat/guest_arena.h"
-#include "armbat/hle.h"
+#include "tessella/guest_arena.h"
+#include "tessella/hle.h"
 
 // OpenSL ES is the one platform API the container cannot forward by pointer: the
 // guest calls an object through a 32-bit vtable of ARMv7 addresses, while the
@@ -47,7 +47,7 @@
 //    platform calls them from its audio thread and only the container can hand
 //    a host thread a guest context.
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 // Vtables are longer than the largest real interface: a slot past the end of the
@@ -111,7 +111,7 @@ bool KeyIs(const char* key, const char* wanted) {
 
 void LogOnce(const char* category, const std::string& line) {
     if (LogAllowed(category, 1)) {
-        ARMBAT_LOG_INFO("Armbat", "%s", line.c_str());
+        TESSELLA_LOG_INFO("Tessella", "%s", line.c_str());
     }
 }
 
@@ -1164,7 +1164,7 @@ void EngineCreateAudioPlayer(HleCall& call) {
             buffers = source_data.plain.numBuffers;
         }
         if (pcm != nullptr) {
-            ARMBAT_LOG_INFO("Armbat",
+            TESSELLA_LOG_INFO("Tessella",
                             "opensles: platform player %u Hz %u ch %u-bit, %u buffers, "
                             "%u interfaces",
                             static_cast<unsigned>(pcm->samplesPerSec / 1000),
@@ -1588,7 +1588,7 @@ void QueueEnqueue(HleCall& call) {
         const auto queue = static_cast<SLAndroidSimpleBufferQueueItf>(block->host);
         const SLresult result = (*queue)->Enqueue(queue, data, size);
         if (LogAllowed("opensles-enqueue", 1)) {
-            ARMBAT_LOG_INFO("Armbat", "opensles: first buffer of %u bytes, result %u",
+            TESSELLA_LOG_INFO("Tessella", "opensles: first buffer of %u bytes, result %u",
                             static_cast<unsigned>(size), static_cast<unsigned>(result));
         }
         call.Return(result);
@@ -2094,7 +2094,7 @@ void RegisterOpenslesFunctions(HleRegistry& registry) {
     registry.Add("sl.outputmix.ReRoute", MixReRoute);
 }
 
-}  // namespace armbat
+}  // namespace tessella
 
 
 

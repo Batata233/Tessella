@@ -1,5 +1,5 @@
 // Tessella — Last Run Report implementation (Clean-Room).
-#include "armbat/last_run_report.h"
+#include "tessella/last_run_report.h"
 
 #include <atomic>
 #include <chrono>
@@ -13,12 +13,12 @@
 #include <unistd.h>
 #include <vector>
 
-#include "armbat/a32_machine.h"
-#include "armbat/guest_modules.h"
-#include "armbat/guest_pthread.h"
-#include "armbat/tessella_tweaks.h"
+#include "tessella/a32_machine.h"
+#include "tessella/guest_modules.h"
+#include "tessella/guest_pthread.h"
+#include "tessella/tessella_tweaks.h"
 
-namespace armbat::tessella::report {
+namespace tessella::engine::report {
 namespace {
 
 constexpr std::size_t kPathCap = 512;
@@ -358,7 +358,7 @@ void WriteFromSignalHandler(int signal_number, int signal_code, std::uintptr_t f
     const std::int64_t start = g_start_mono_ms.load(std::memory_order_relaxed);
     const std::int64_t now = NowMonoMs();
     input.duration_ms = (start > 0 && now >= start) ? (now - start) : 0;
-    input.swap_count = armbat::tessella::SwapCount();
+    input.swap_count = tessella::engine::SwapCount();
     input.gles_errors = g_gles_errors.load(std::memory_order_relaxed);
     input.sw_decode_mask = g_sw_decode_mask.load(std::memory_order_relaxed);
     input.sw_decode_uploads = g_sw_decode_uploads.load(std::memory_order_relaxed);
@@ -404,7 +404,7 @@ std::string WriteSessionReport(const std::string& exit_reason, const std::string
     const std::int64_t start = g_start_mono_ms.load(std::memory_order_relaxed);
     const std::int64_t now = NowMonoMs();
     const std::int64_t duration_ms = (start > 0 && now >= start) ? (now - start) : 0;
-    const std::uint64_t swaps = armbat::tessella::SwapCount();
+    const std::uint64_t swaps = tessella::engine::SwapCount();
     const double avg_fps =
         (swaps > 0 && duration_ms > 0) ? (static_cast<double>(swaps) * 1000.0 / duration_ms) : 0.0;
     const std::uint64_t gles_errors = g_gles_errors.load(std::memory_order_relaxed);
@@ -515,4 +515,4 @@ std::string WriteSessionReport(const std::string& exit_reason, const std::string
     return payload;
 }
 
-}  // namespace armbat::tessella::report
+}  // namespace tessella::engine::report

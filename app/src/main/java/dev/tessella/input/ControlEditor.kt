@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.armbat.R
+import dev.tessella.runtime.R
 import dev.tessella.input.ProfileEdits.applyFpsDualStickPreset
 import dev.tessella.input.ProfileEdits.deletePreset
 import dev.tessella.input.ProfileEdits.loadPreset

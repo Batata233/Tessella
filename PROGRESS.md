@@ -2,7 +2,7 @@
 
 - **HEAD ativo (`master`):** Evolução arquitetural Blocos 1–5 concluída e validada no **AYN Thor (Adreno 740)** com APK Release R8.
 - **Commits dos 5 blocos:**
-  - `9f4ccec` — **Bloco 1 (Runtime/Services/GLES):** port cirúrgico Apache 2.0 do `armbat` (`Dlopen`/`Dlsym` na thread chamadora, queries UBO ES 3.0, `LiveGuestThreads`), resolução segura de intents implícitos de `Service` pré-Lollipop e entrega a `BroadcastReceiver` estáticos (`signal_sleep_test` + `GuestServiceResolutionTest`).
+  - `9f4ccec` — **Bloco 1 (Runtime/Services/GLES):** port cirúrgico Apache 2.0 do `tessella` (`Dlopen`/`Dlsym` na thread chamadora, queries UBO ES 3.0, `LiveGuestThreads`), resolução segura de intents implícitos de `Service` pré-Lollipop e entrega a `BroadcastReceiver` estáticos (`signal_sleep_test` + `GuestServiceResolutionTest`).
   - `c05b49c` — **Bloco 2 (Importador `.obb`/`.zip`):** extração atômica em staging com rollback completo em erro/cancelamento, auto-renomeação por `versionCode`, validação de espaço livre e entrada direta em `GamePageScreen` (`GuestDataTest`).
   - `08af94e` — **Bloco 3 (Last Run Report):** registrador `:guest` async-signal-safe (`last_run_report.json` em saída limpa, exceção Java e sinais fatais com PC/módulo/offset, threads e contadores GLES/SW) + seção **Última execução** com Ver/Copiar/Exportar JSON (`LastRunReportTest` + `last_run_report_test`).
   - `a432595` — **Bloco 4 (Scanner de Memória In-Game):** motor `GuestArena` blindado com guarda `sigsetjmp` em leituras/escritas, `ReadAddresses`, freeze 120 ms limpo ao encerrar + painel compacto **Memória / Cheats** no `InGameDrawer` (`memory_scanner_test`).

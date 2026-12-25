@@ -8,11 +8,11 @@
         não uma chamada à API restrita do androidx.
     -->
     <issue id="GestureBackNavigation">
-        <ignore path="src/main/java/dev/armbat/GuestActivity.kt" />
-        <ignore path="src/main/java/dev/armbat/MainActivity.kt" />
+        <ignore path="src/main/java/dev/tessella/runtime/GuestActivity.kt" />
+        <ignore path="src/main/java/dev/tessella/runtime/MainActivity.kt" />
     </issue>
     <issue id="RestrictedApi">
-        <ignore path="src/main/java/dev/armbat/GuestActivity.kt" />
-        <ignore path="src/main/java/dev/armbat/MainActivity.kt" />
+        <ignore path="src/main/java/dev/tessella/runtime/GuestActivity.kt" />
+        <ignore path="src/main/java/dev/tessella/runtime/MainActivity.kt" />
     </issue>
 </lint>

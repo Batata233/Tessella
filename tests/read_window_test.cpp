@@ -1,4 +1,4 @@
-// Checks armbat::ReadWindow against what a guest's read()/lseek() mean: the
+// Checks tessella::ReadWindow against what a guest's read()/lseek() mean: the
 // window changes where the bytes come from, nothing else. Runs on the device
 // against a real file, because the point of the window is the storage underneath
 // it and the position bookkeeping is what a wrong answer would corrupt.
@@ -10,7 +10,7 @@
 
 #include <vector>
 
-#include "armbat/read_window.h"
+#include "tessella/read_window.h"
 
 namespace {
 
@@ -35,7 +35,7 @@ std::vector<std::uint8_t> MakeContent(std::size_t size) {
     return bytes;
 }
 
-std::int64_t ReadAt(armbat::ReadWindow& window, int fd, std::uint8_t* out, std::uint32_t length,
+std::int64_t ReadAt(tessella::ReadWindow& window, int fd, std::uint8_t* out, std::uint32_t length,
                     std::uint64_t generation) {
     if (window.Holds(generation, length)) {
         window.CopyHeld(out, length);
@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    armbat::ReadWindow window;
+    tessella::ReadWindow window;
     window.SetSize(size);
     std::vector<std::uint8_t> buffer(256 * 1024);
 
@@ -161,7 +161,7 @@ int main(int argc, char** argv) {
         window.Seek(0, SEEK_SET, &moved);
         ReadAt(window, fd, buffer.data(), 4096, 0);  // fills at generation 0
         Check(window.Holds(0, 4096), "the window holds the next read", 1, 1);
-        window.Seek(armbat::ReadWindow::kBytes, SEEK_SET, &moved);
+        window.Seek(tessella::ReadWindow::kBytes, SEEK_SET, &moved);
         Check(!window.Holds(0, 4096), "the window does not hold a read past it", 0, 0);
         window.Seek(0, SEEK_SET, &moved);
         Check(!window.Holds(1, 4096), "a write drops it", 0, 0);

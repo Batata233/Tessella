@@ -1,11 +1,11 @@
 package dev.tessella.engine
 
 import android.content.Context
-import dev.armbat.ArmbatLog
-import dev.armbat.GuestImage
-import dev.armbat.GuestNatives
-import dev.armbat.GuestScreen
-import dev.armbat.R
+import dev.tessella.runtime.TessellaLog
+import dev.tessella.runtime.GuestImage
+import dev.tessella.runtime.GuestNatives
+import dev.tessella.runtime.GuestScreen
+import dev.tessella.runtime.R
 import dev.tessella.mods.MiniJson
 import java.io.File
 
@@ -252,7 +252,7 @@ object EnhancementDiagnostics {
                 file.writeText(toJson(notices))
                 tmp.delete()
             }
-        }.onFailure { ArmbatLog.w(TAG, "save effect notices failed: $it") }
+        }.onFailure { TessellaLog.w(TAG, "save effect notices failed: $it") }
     }
 
     fun load(cacheDir: File): List<EffectNotice> {

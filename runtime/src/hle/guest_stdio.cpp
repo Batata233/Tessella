@@ -1,4 +1,4 @@
-#include "armbat/guest_stdio.h"
+#include "tessella/guest_stdio.h"
 
 #include <cerrno>
 #include <climits>
@@ -11,17 +11,17 @@
 
 #include <android/log.h>
 
-#include "armbat/log.h"
+#include "tessella/log.h"
 #include <unistd.h>
 
 #include <atomic>
 
-#include "armbat/guest_arena.h"
-#include "armbat/hle.h"
+#include "tessella/guest_arena.h"
+#include "tessella/hle.h"
 
 #include "hle_format.h"
 
-namespace armbat {
+namespace tessella {
 namespace {
 
 constexpr std::uint32_t kMaxStreams = 64;
@@ -56,7 +56,7 @@ void EchoFileWrite(const void* data, std::size_t length) {
             item = ' ';
         }
     }
-    ARMBAT_LOG_INFO("Armbat", "guest file: %s", text.c_str());
+    TESSELLA_LOG_INFO("Tessella", "guest file: %s", text.c_str());
 }
 
 StdioWriteSink& Sink() {
@@ -802,4 +802,4 @@ bool GuestStdio::Install(std::string* error) {
     return true;
 }
 
-}  // namespace armbat
+}  // namespace tessella

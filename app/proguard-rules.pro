@@ -2,7 +2,7 @@
 #
 # O container é guiado por nomes: o código nativo (runtime/) acha classes do host
 # por nome via JNI, a reescrita de dex dos jogos aponta chamadas para classes
-# dev.armbat.* e o ClassLoader dos jogos tem o ClassLoader do app como pai
+# dev.tessella.runtime.* e o ClassLoader dos jogos tem o ClassLoader do app como pai
 # (parent-first). Um jogo que usa androidx/kotlin/guava acaba usando a cópia do
 # host; se o R8 renomeasse ou cortasse membros dela, o jogo quebraria com
 # NoSuchMethodError. Por isso só o código de UI do Tessella (Compose) é encolhido
@@ -12,8 +12,8 @@
 # Inclui GuestNatives (swapCount/setTargetFps/setFpsUnlocked), GuestTask,
 # GuestMotionEvent, GuestContentQuery, GuestLicense, GuestPresent, GuestController e GuestDex.
 # Nota: assets/guestplatform.dex (platform/src/android/**) é compilado via d8 fora do R8.
--keep class dev.armbat.** { *; }
--keep interface dev.armbat.** { *; }
+-keep class dev.tessella.runtime.** { *; }
+-keep interface dev.tessella.runtime.** { *; }
 
 # Ponte NVIDIA Tegra/Shield alcançada via JNI FindClass e ClassLoader pai.
 -keep class com.nvidia.nvsi.** { *; }

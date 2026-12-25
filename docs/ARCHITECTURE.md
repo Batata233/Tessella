@@ -1,15 +1,15 @@
 # Arquitetura do Tessella
 
-O Tessella é um fork do [armbat](https://github.com/dima-xd/armbat) (Apache-2.0).
-O armbat já faz o difícil: roda APKs Android ARM 32-bit (`armeabi-v7a`/`armeabi`)
-sem modificação num aparelho só-64-bit. O Tessella acrescenta modos de execução com
-tradução antecipada, um mapeador de jogos, uma camada de mods (patches, overlays e
-hooks por plugin), controles físicos e por toque, a UI nova e o atualizador.
+O Tessella (Apache-2.0) executa APKs Android ARM 32-bit (`armeabi-v7a`/`armeabi`)
+sem modificação em aparelhos só-64-bit, combinando tradução A32→ARM64 (JIT dinâmico,
+Híbrido automático e Recompilação estática), mapeador de jogos, camada de mods
+(patches, overlays e hooks por plugin), controles físicos e por toque, interface
+moderna em Compose e atualizador integrado.
 
 ```
 ┌──────────────────────────── app (Kotlin, processo principal) ───────────────────────────┐
 │  dev.tessella.ui      tema (Liquid/Frosted Glass, Synthwave), wallpapers, telas, wizard │
-│  dev.tessella.update  changelog multilíngue, notificação         dev.armbat.Updates     │
+│  dev.tessella.update  changelog multilíngue, notificação         dev.tessella.runtime.Updates     │
 │  dev.tessella.input   gamepad, remapeamento, toque virtual, editor de overlay           │
 │  dev.tessella.engine  ExecutionMode, EngineSettings, TessellaSession, InspectorAnalyzer │
 │  dev.tessella.inspector  ELF32/APK → tessella_map.json                                  │
@@ -17,10 +17,10 @@ hooks por plugin), controles físicos e por toque, a UI nova e o atualizador.
 └─────────────────────────────────────┬────────────────────────────────────────────────────┘
                                       │ intent / GuestLauncher.prepare
 ┌─────────────────────────── processo :guest (um jogo por vez) ───────────────────────────┐
-│  dev.armbat.GuestLauncher  Activity/Resources/ClassLoader do jogo (Java roda no host)   │
+│  dev.tessella.runtime.GuestLauncher  Activity/Resources/ClassLoader do jogo (Java roda no host)   │
 │  TessellaSession.prepare → JNI (TessellaNative) → runtime nativo                        │
 │                                                                                          │
-│  libarmbat_jni.so (C++)                                                                  │
+│  libtessella_jni.so (C++)                                                                  │
 │   ├─ GuestArena: 4 GiB planos de memória do guest                                       │
 │   ├─ A32Machine: Dynarmic A32→ARM64, uma máquina/Jit por thread do guest                │
 │   │    └─ tessella_aot: pré-tradução por fatia (perfis quentes / entradas estáticas)    │
@@ -36,7 +36,7 @@ hooks por plugin), controles físicos e por toque, a UI nova e o atualizador.
 
 | Modo | O que faz |
 |---|---|
-| `DYNAMIC_JIT` | Comportamento do armbat: o Dynarmic traduz cada bloco na primeira execução. |
+| `DYNAMIC_JIT` | Comportamento do tessella: o Dynarmic traduz cada bloco na primeira execução. |
 | `HYBRID_AUTO` | Grava um **perfil quente por papel de thread** (nome normalizado: `GLThread #`, `UnityMain`...). Nas sessões seguintes, threads pesadas ou dedicadas pré-traduzem esse perfil antes de rodar. |
 | `STATIC_RECOMP_FULL` | Antes do jogo, o Game Inspector indexa todo o código das `.so` (símbolos, `.ARM.exidx`, alvos de desvio, init arrays) e o motor pré-traduz também essas entradas, além do perfil quente. |
 
@@ -127,7 +127,7 @@ Quatro detalhes de entrada que valem para qualquer tela nova:
 
 ## Atualizador
 
-`dev.armbat.Updates` consulta a API de releases do GitHub (`dfdx047/Tessella`),
+`dev.tessella.runtime.Updates` consulta a API de releases do GitHub (`dfdx047/Tessella`),
 compara versão/código do asset `tessella-<versão>-<código>.apk`, baixa com progresso,
 confere tamanho e SHA-256 (`digest` da API) e entrega ao instalador do sistema via
 `FileProvider` (alvo explícito, pois o próprio Tessella abre APKs). O changelog vem
@@ -139,5 +139,5 @@ ou `<!-- lang:xx -->`), mostrado no idioma ativo com fallback para inglês.
 - AGP 9 / Kotlin / Compose BOM 2025.09; NDK 29.0.14206865; CMake 3.30.3; JDK 17.
 - `runtime/sysroot/tools/fetch-sysroot.sh` extrai o sysroot bionic do Android 7.
 - Release com R8 (`app/proguard-rules.pro`): o ClassLoader dos jogos tem o do app
-  como pai, então `dev.armbat.**`, androidx (exceto Compose), kotlin, guava e dexlib2
+  como pai, então `dev.tessella.runtime.**`, androidx (exceto Compose), kotlin, guava e dexlib2
   ficam intactos; só a UI é encolhida/ofuscada.

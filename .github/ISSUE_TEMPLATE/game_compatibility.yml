@@ -1,5 +1,5 @@
 name: Game compatibility
-description: Report how far an app or game gets in Armbat
+description: Report how far an app or game gets in Tessella
 labels: ["compatibility"]
 body:
   - type: checkboxes
@@ -38,9 +38,9 @@ body:
       required: true
 
   - type: input
-    id: armbat-build
+    id: tessella-build
     attributes:
-      label: Armbat build
+      label: Tessella build
       description: Version if it's a release, or commit hash if it's a nightly build.
       placeholder: 0.1.2
     validations:
@@ -98,7 +98,7 @@ body:
     attributes:
       label: Log file
       description: |
-        Drag and drop `/sdcard/armbat/logs/current.log` (or `current.1.log` if
+        Drag and drop `/sdcard/Tessella/logs/current.log` (or `current.1.log` if
         the failure happened in the previous launch). If the file is not
         accepted, rename it to `current.log.txt` first.
     validations:
