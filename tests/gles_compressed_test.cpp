@@ -596,11 +596,58 @@ void TestGles1HleUploadAndRender() {
     eglTerminate(display);
 }
 
+void TestAtcDecoders() {
+    // GL_ATC_RGB_AMD (0x8C92): 8-byte block, method 0, color0=red (31,0,0), color1=blue (0,0,31)
+    // indices = all 0 (c0=red) on first 8 pixels, all 3 (c1=blue) on last 8 pixels.
+    constexpr unsigned kAtcRgb = 0x8c92;
+    constexpr unsigned kAtcRgbaExplicit = 0x8c93;
+    constexpr unsigned kAtcRgbaInterpolated = 0x87ee;
+
+    std::array<unsigned char, 8> rgb_blk{};
+    const std::uint16_t c0 = static_cast<std::uint16_t>((31u << 10) | (0u << 5) | 0u);  // method=0, red
+    const std::uint16_t c1 = static_cast<std::uint16_t>((0u << 11) | (0u << 5) | 31u);  // blue
+    rgb_blk[0] = static_cast<unsigned char>(c0 & 0xFF);
+    rgb_blk[1] = static_cast<unsigned char>(c0 >> 8);
+    rgb_blk[2] = static_cast<unsigned char>(c1 & 0xFF);
+    rgb_blk[3] = static_cast<unsigned char>(c1 >> 8);
+    // pixels 0..7 => index 0 (0x0000), pixels 8..15 => index 3 (0xFFFF)
+    rgb_blk[4] = 0x00;
+    rgb_blk[5] = 0x00;
+    rgb_blk[6] = 0xFF;
+    rgb_blk[7] = 0xFF;
+
+    const auto dec_rgb = tessella::DecodeCompressedTexture(kAtcRgb, rgb_blk.data(), rgb_blk.size(), 4, 4);
+    Check(dec_rgb.size() == 64 && dec_rgb[0] == 255 && dec_rgb[1] == 0 && dec_rgb[2] == 0 && dec_rgb[3] == 255 &&
+              dec_rgb[8 * 4 + 0] == 0 && dec_rgb[8 * 4 + 1] == 0 && dec_rgb[8 * 4 + 2] == 255 && dec_rgb[8 * 4 + 3] == 255,
+          "ATC_RGB (0x8C92) software decode produces exact red/blue RGBA8888 pixels");
+
+    // GL_ATC_RGBA_EXPLICIT_ALPHA_AMD (0x8C93): 8 bytes explicit 4-bit alpha + 8 bytes ATC_RGB
+    std::array<unsigned char, 16> exp_blk{};
+    exp_blk.fill(0x88);  // alpha 0x8 -> 0x88 (136) for every pixel
+    std::copy(rgb_blk.begin(), rgb_blk.end(), exp_blk.begin() + 8);
+    const auto dec_exp =
+        tessella::DecodeCompressedTexture(kAtcRgbaExplicit, exp_blk.data(), exp_blk.size(), 4, 4);
+    Check(dec_exp.size() == 64 && dec_exp[0] == 255 && dec_exp[3] == 0x88 &&
+              dec_exp[8 * 4 + 2] == 255 && dec_exp[8 * 4 + 3] == 0x88,
+          "ATC_RGBA_EXPLICIT_ALPHA (0x8C93) software decode preserves explicit alpha");
+
+    // GL_ATC_RGBA_INTERPOLATED_ALPHA_AMD (0x87EE): a0=200, a1=40, all index 0 -> alpha=200
+    std::array<unsigned char, 16> interp_blk{};
+    interp_blk[0] = 200;
+    interp_blk[1] = 40;
+    std::copy(rgb_blk.begin(), rgb_blk.end(), interp_blk.begin() + 8);
+    const auto dec_interp = tessella::DecodeCompressedTexture(
+        kAtcRgbaInterpolated, interp_blk.data(), interp_blk.size(), 4, 4);
+    Check(dec_interp.size() == 64 && dec_interp[0] == 255 && dec_interp[3] == 200,
+          "ATC_RGBA_INTERPOLATED_ALPHA (0x87EE) software decode preserves interpolated alpha");
+}
+
 }  // namespace
 
 int main() {
     TestS3tcAndEtc1Decoders();
     TestPvrtcDecoders();
+    TestAtcDecoders();
     TestGles1HleUploadAndRender();
     printf("%s (%d failures)\n", failures == 0 ? "PASS" : "FAIL", failures);
     return failures == 0 ? 0 : 1;

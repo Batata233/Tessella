@@ -163,6 +163,23 @@ int main() {
     Check(SourceOf(fragment) == kFragmentLow, "the fragment shader still has the guest's source");
     Check(glGetError() == GL_NO_ERROR, "no GL error is left for the guest");
 
+    printf("gl_FragDepth ES 1.00 compatibility rewrite\n");
+    const char* const kFragDepthShader =
+        "precision mediump float;\n"
+        "void main() {\n"
+        "  gl_FragColor = vec4(0.25, 0.5, 0.75, 1.0);\n"
+        "  gl_FragDepth = 0.5;\n"
+        "}\n";
+    const GLuint frag_depth = Compile(GL_FRAGMENT_SHADER, kFragDepthShader);
+    if (!Compiled(frag_depth)) {
+        Check(tessella::FixFragDepthShader(frag_depth, glCompileShader),
+              "FixFragDepthShader rewrites ES 1.00 gl_FragDepth shader cleanly");
+        Check(Compiled(frag_depth), "rewritten gl_FragDepth shader compiles");
+    } else {
+        Check(true, "host driver compiled ES 1.00 gl_FragDepth natively");
+    }
+    glDeleteShader(frag_depth);
+
     glDeleteProgram(agreeing);
     glDeleteProgram(mismatched);
     glDeleteShader(vertex_high);

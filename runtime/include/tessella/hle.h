@@ -264,6 +264,7 @@ void RegisterGlesFunctions(HleRegistry& registry);
 // drivers of an archive's era accepted, matches them and links again. Declared
 // here for tests/gles_precision_test.cpp.
 void MatchUniformPrecision(unsigned int program, void (*link)(unsigned int));
+bool FixFragDepthShader(unsigned int shader, void (*compile)(unsigned int));
 
 // Stages a guest client-side index array into `out` under the guest read probe
 // and computes its largest index. Returns false if the range is invalid or a

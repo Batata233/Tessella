@@ -1748,10 +1748,54 @@ constexpr unsigned kS3tcRgbDxt1Ext = 0x83f0;   // GL_COMPRESSED_RGB_S3TC_DXT1_EX
 constexpr unsigned kS3tcRgbaDxt1Ext = 0x83f1;  // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
 constexpr unsigned kS3tcRgbaDxt3Ext = 0x83f2;  // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
 constexpr unsigned kS3tcRgbaDxt5Ext = 0x83f3;  // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+constexpr unsigned kAtcRgbAmd = 0x8c92;        // GL_ATC_RGB_AMD
+constexpr unsigned kAtcRgbaExplicitAmd = 0x8c93;     // GL_ATC_RGBA_EXPLICIT_ALPHA_AMD
+constexpr unsigned kAtcRgbaInterpolatedAmd = 0x87ee; // GL_ATC_RGBA_INTERPOLATED_ALPHA_AMD
 
 bool IsPvrtcFormat(unsigned format) {
     return format == kPvrtcRgb4Bpp || format == kPvrtcRgb2Bpp ||
            format == kPvrtcRgba4Bpp || format == kPvrtcRgba2Bpp;
+}
+
+bool IsAtcFormat(unsigned format) {
+    return format == kAtcRgbAmd || format == kAtcRgbaExplicitAmd ||
+           format == kAtcRgbaInterpolatedAmd;
+}
+
+bool HasGlExtensionToken(const char* extensions, std::string_view token) {
+    if (extensions == nullptr || token.empty()) {
+        return false;
+    }
+    std::string_view view(extensions);
+    std::size_t pos = 0;
+    while (pos < view.size()) {
+        while (pos < view.size() && view[pos] == ' ') {
+            ++pos;
+        }
+        const std::size_t end = view.find(' ', pos);
+        const std::string_view item =
+            end == std::string_view::npos ? view.substr(pos) : view.substr(pos, end - pos);
+        if (item == token) {
+            return true;
+        }
+        if (end == std::string_view::npos) {
+            break;
+        }
+        pos = end + 1;
+    }
+    return false;
+}
+
+bool HostDriverSupportsAtc() {
+    static const bool supported = [] {
+        const auto get_string = Gl<const unsigned char* (*)(unsigned int)>("glGetString");
+        if (get_string == nullptr) {
+            return false;
+        }
+        const char* ext = reinterpret_cast<const char*>(get_string(0x1f03 /* GL_EXTENSIONS */));
+        return HasGlExtensionToken(ext, "GL_AMD_compressed_ATC_texture");
+    }();
+    return supported;
 }
 
 bool IsSoftwareDecodedCompressedFormat(unsigned format) {
@@ -1766,6 +1810,12 @@ bool IsSoftwareDecodedCompressedFormat(unsigned format) {
         case kS3tcRgbaDxt3Ext:
         case kS3tcRgbaDxt5Ext:
             return true;
+        case kAtcRgbAmd:
+        case kAtcRgbaExplicitAmd:
+        case kAtcRgbaInterpolatedAmd:
+            // Adreno supports ATC natively in hardware; Arm Mali and other GPUs
+            // reject 0x8C92/0x8C93/0x87EE with GL_INVALID_ENUM, so decode in SW.
+            return !HostDriverSupportsAtc();
         default:
             return false;
     }
@@ -2671,6 +2721,132 @@ std::vector<unsigned char> DecodeCompressedTexture(unsigned int format, const vo
         }
         return decoded;
     }
+    if (IsAtcFormat(format)) {
+        // Software decoder for GL_AMD_compressed_ATC_texture (0x8C92 / 0x8C93 / 0x87EE)
+        // on non-Adreno GPUs such as Arm Mali where hardware ATC is absent.
+        if (data == nullptr || width <= 0 || height <= 0) {
+            return {};
+        }
+        const std::size_t bx = static_cast<std::size_t>((width + 3) / 4);
+        const std::size_t by = static_cast<std::size_t>((height + 3) / 4);
+        const std::size_t block_bytes = (format == kAtcRgbAmd) ? 8 : 16;
+        const std::size_t needed = bx * by * block_bytes;
+        const std::size_t out_bytes =
+            static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
+        if (size < needed || out_bytes > kEtc1MaxBytes) {
+            return {};
+        }
+        const auto* src = static_cast<const unsigned char*>(data);
+        std::vector<unsigned char> out(out_bytes, 255);
+        for (std::size_t ty = 0; ty < by; ++ty) {
+            for (std::size_t tx = 0; tx < bx; ++tx) {
+                const unsigned char* blk = src + (ty * bx + tx) * block_bytes;
+                unsigned char alpha_lut[16];
+                if (format == kAtcRgbAmd) {
+                    std::fill(std::begin(alpha_lut), std::end(alpha_lut), 255);
+                } else if (format == kAtcRgbaExplicitAmd) {
+                    std::uint64_t abits = 0;
+                    for (int i = 0; i < 8; ++i) {
+                        abits |= static_cast<std::uint64_t>(blk[i]) << (i * 8);
+                    }
+                    for (int p = 0; p < 16; ++p) {
+                        const unsigned a4 = static_cast<unsigned>((abits >> (p * 4)) & 0xFu);
+                        alpha_lut[p] = static_cast<unsigned char>((a4 << 4) | a4);
+                    }
+                } else {
+                    const int a0 = blk[0];
+                    const int a1 = blk[1];
+                    int pal[8];
+                    pal[0] = a0;
+                    pal[1] = a1;
+                    if (a0 > a1) {
+                        for (int i = 1; i <= 6; ++i) {
+                            pal[i + 1] = ((7 - i) * a0 + i * a1) / 7;
+                        }
+                    } else {
+                        for (int i = 1; i <= 4; ++i) {
+                            pal[i + 1] = ((5 - i) * a0 + i * a1) / 5;
+                        }
+                        pal[6] = 0;
+                        pal[7] = 255;
+                    }
+                    std::uint64_t aidx = 0;
+                    for (int i = 0; i < 6; ++i) {
+                        aidx |= static_cast<std::uint64_t>(blk[2 + i]) << (i * 8);
+                    }
+                    for (int p = 0; p < 16; ++p) {
+                        alpha_lut[p] = static_cast<unsigned char>(pal[(aidx >> (p * 3)) & 7u]);
+                    }
+                }
+
+                const unsigned char* cblk = (format == kAtcRgbAmd) ? blk : (blk + 8);
+                const std::uint16_t raw0 =
+                    static_cast<std::uint16_t>(cblk[0] | (cblk[1] << 8));
+                const std::uint16_t raw1 =
+                    static_cast<std::uint16_t>(cblk[2] | (cblk[3] << 8));
+                const bool method1 = (raw0 & 0x8000u) != 0;
+
+                const int r0_5 = (raw0 >> 10) & 0x1F;
+                const int g0_5 = (raw0 >> 5) & 0x1F;
+                const int b0_5 = raw0 & 0x1F;
+                const int r0 = (r0_5 << 3) | (r0_5 >> 2);
+                const int g0 = (g0_5 << 3) | (g0_5 >> 2);
+                const int b0 = (b0_5 << 3) | (b0_5 >> 2);
+
+                const int r1_5 = (raw1 >> 11) & 0x1F;
+                const int g1_6 = (raw1 >> 5) & 0x3F;
+                const int b1_5 = raw1 & 0x1F;
+                const int r1 = (r1_5 << 3) | (r1_5 >> 2);
+                const int g1 = (g1_6 << 2) | (g1_6 >> 4);
+                const int b1 = (b1_5 << 3) | (b1_5 >> 2);
+
+                int c[4][3];
+                if (!method1) {
+                    c[0][0] = r0; c[0][1] = g0; c[0][2] = b0;
+                    c[1][0] = (5 * r0 + 3 * r1) / 8;
+                    c[1][1] = (5 * g0 + 3 * g1) / 8;
+                    c[1][2] = (5 * b0 + 3 * b1) / 8;
+                    c[2][0] = (3 * r0 + 5 * r1) / 8;
+                    c[2][1] = (3 * g0 + 5 * g1) / 8;
+                    c[2][2] = (3 * b0 + 5 * b1) / 8;
+                    c[3][0] = r1; c[3][1] = g1; c[3][2] = b1;
+                } else {
+                    c[0][0] = 0; c[0][1] = 0; c[0][2] = 0;
+                    c[1][0] = std::clamp(r0 - r1 / 4, 0, 255);
+                    c[1][1] = std::clamp(g0 - g1 / 4, 0, 255);
+                    c[1][2] = std::clamp(b0 - b1 / 4, 0, 255);
+                    c[2][0] = r0; c[2][1] = g0; c[2][2] = b0;
+                    c[3][0] = r1; c[3][1] = g1; c[3][2] = b1;
+                }
+
+                const std::uint32_t indices =
+                    static_cast<std::uint32_t>(cblk[4]) |
+                    (static_cast<std::uint32_t>(cblk[5]) << 8) |
+                    (static_cast<std::uint32_t>(cblk[6]) << 16) |
+                    (static_cast<std::uint32_t>(cblk[7]) << 24);
+                for (int py = 0; py < 4; ++py) {
+                    const int y = static_cast<int>(ty * 4) + py;
+                    if (y >= height) break;
+                    for (int px = 0; px < 4; ++px) {
+                        const int x = static_cast<int>(tx * 4) + px;
+                        if (x >= width) break;
+                        const int p = py * 4 + px;
+                        const unsigned ci = (indices >> (p * 2)) & 3u;
+                        const std::size_t dst_off =
+                            (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
+                             static_cast<std::size_t>(x)) * 4u;
+                        out[dst_off + 0] = static_cast<unsigned char>(c[ci][0]);
+                        out[dst_off + 1] = static_cast<unsigned char>(c[ci][1]);
+                        out[dst_off + 2] = static_cast<unsigned char>(c[ci][2]);
+                        out[dst_off + 3] = alpha_lut[p];
+                    }
+                }
+            }
+        }
+        tessella::engine::report::RecordSwDecode(
+            tessella::engine::report::SwDecodeFormat::kS3tc);
+        return out;
+    }
     return {};
 }
 
@@ -2822,6 +2998,189 @@ void MatchUniformPrecision(unsigned int program, void (*link)(unsigned int)) {
                         "gles: matching uniform precision did not let program %u link; left "
                         "as the guest built it", program);
     }
+}
+
+namespace {
+
+std::size_t FindAfterVersionDirective(const std::string& source) {
+    std::size_t pos = 0;
+    while (pos < source.size()) {
+        const std::size_t line_start = pos;
+        std::size_t line_end = source.find('\n', pos);
+        if (line_end == std::string::npos) {
+            line_end = source.size();
+        } else {
+            ++line_end;
+        }
+        std::size_t p = line_start;
+        while (p < line_end && (source[p] == ' ' || source[p] == '\t' || source[p] == '\r')) {
+            ++p;
+        }
+        if (p == line_end || source[p] == '\n' ||
+            (p + 1 < line_end && source[p] == '/' && source[p + 1] == '/')) {
+            pos = line_end;
+            continue;
+        }
+        if (source.compare(p, 8, "#version") == 0) {
+            return line_end;
+        }
+        return line_start;
+    }
+    return 0;
+}
+
+std::size_t FindAfterPreprocessorDirectives(const std::string& source) {
+    std::size_t pos = FindAfterVersionDirective(source);
+    while (pos < source.size()) {
+        const std::size_t line_start = pos;
+        std::size_t line_end = source.find('\n', pos);
+        if (line_end == std::string::npos) {
+            line_end = source.size();
+        } else {
+            ++line_end;
+        }
+        std::size_t p = line_start;
+        while (p < line_end && (source[p] == ' ' || source[p] == '\t' || source[p] == '\r')) {
+            ++p;
+        }
+        if (p == line_end || source[p] == '\n' ||
+            (p + 1 < line_end && source[p] == '/' && source[p + 1] == '/') ||
+            source.compare(p, 10, "#extension") == 0 ||
+            source.compare(p, 9, "precision") == 0) {
+            pos = line_end;
+            continue;
+        }
+        return line_start;
+    }
+    return pos;
+}
+
+std::string ReplaceStandaloneIdentifier(const std::string& source, std::string_view from,
+                                        std::string_view to, bool* replaced) {
+    std::string out;
+    out.reserve(source.size() + 64);
+    std::size_t pos = 0;
+    bool hit = false;
+    while (pos < source.size()) {
+        const std::size_t found = source.find(from, pos);
+        if (found == std::string::npos) {
+            out.append(source, pos, source.size() - pos);
+            break;
+        }
+        const bool left_ok = found == 0 || !IdentifierChar(source[found - 1]);
+        const std::size_t after = found + from.size();
+        const bool right_ok = after >= source.size() || !IdentifierChar(source[after]);
+        out.append(source, pos, found - pos);
+        if (left_ok && right_ok) {
+            out.append(to);
+            hit = true;
+        } else {
+            out.append(from);
+        }
+        pos = after;
+    }
+    if (replaced != nullptr) {
+        *replaced = hit;
+    }
+    return out;
+}
+
+}  // namespace
+
+bool FixFragDepthShader(unsigned int shader, void (*compile)(unsigned int)) {
+    static const auto get_shader = Gl<void (*)(unsigned int, unsigned int, int*)>("glGetShaderiv");
+    static const auto get_log =
+        Gl<void (*)(unsigned int, int, int*, char*)>("glGetShaderInfoLog");
+    static const auto get_source =
+        Gl<void (*)(unsigned int, int, int*, char*)>("glGetShaderSource");
+    static const auto set_source =
+        Gl<void (*)(unsigned int, int, const char* const*, const int*)>("glShaderSource");
+    static const auto get_string = Gl<const unsigned char* (*)(unsigned int)>("glGetString");
+    if (compile == nullptr || get_shader == nullptr || get_log == nullptr ||
+        get_source == nullptr || set_source == nullptr) {
+        return false;
+    }
+    int status = 1;
+    get_shader(shader, 0x8b81 /* GL_COMPILE_STATUS */, &status);
+    if (status != 0) {
+        return false;
+    }
+    int type = 0;
+    get_shader(shader, 0x8b4f /* GL_SHADER_TYPE */, &type);
+    if (type != 0x8b30 /* GL_FRAGMENT_SHADER */) {
+        return false;
+    }
+    char log[1024] = {};
+    int log_written = 0;
+    get_log(shader, static_cast<int>(sizeof(log)), &log_written, log);
+    if (std::string_view(log, static_cast<std::size_t>(std::max(0, log_written)))
+            .find("gl_FragDepth") == std::string_view::npos) {
+        return false;
+    }
+    int src_len = 0;
+    get_shader(shader, 0x8b88 /* GL_SHADER_SOURCE_LENGTH */, &src_len);
+    if (src_len <= 1) {
+        return false;
+    }
+    std::string original(static_cast<std::size_t>(src_len), '\0');
+    int src_written = 0;
+    get_source(shader, src_len, &src_written, original.data());
+    original.resize(static_cast<std::size_t>(std::clamp(src_written, 0, src_len - 1)));
+    if (original.find("#version 300") != std::string::npos ||
+        original.find("#version 310") != std::string::npos ||
+        original.find("#version 320") != std::string::npos) {
+        return false;
+    }
+    bool replaced = false;
+    const std::string ext_body =
+        ReplaceStandaloneIdentifier(original, "gl_FragDepth", "gl_FragDepthEXT", &replaced);
+    if (!replaced) {
+        return false;
+    }
+    const auto try_compile = [&](const std::string& candidate) -> bool {
+        const char* ptr = candidate.c_str();
+        const int len = static_cast<int>(candidate.size());
+        set_source(shader, 1, &ptr, &len);
+        compile(shader);
+        int ok = 0;
+        get_shader(shader, 0x8b81 /* GL_COMPILE_STATUS */, &ok);
+        return ok != 0;
+    };
+    const char* ext_str = get_string != nullptr
+                              ? reinterpret_cast<const char*>(get_string(0x1f03 /* GL_EXTENSIONS */))
+                              : nullptr;
+    if (HasGlExtensionToken(ext_str, "GL_EXT_frag_depth")) {
+        std::string with_ext = ext_body;
+        if (with_ext.find("GL_EXT_frag_depth") == std::string::npos) {
+            const std::size_t at = FindAfterVersionDirective(with_ext);
+            with_ext.insert(at, "#extension GL_EXT_frag_depth : enable\n");
+        }
+        if (try_compile(with_ext)) {
+            if (LogAllowed("gles-fragdepth-ext", 4)) {
+                TESSELLA_LOG_INFO("Tessella",
+                                  "gles: shader %u compiled after GL_EXT_frag_depth compat rewrite",
+                                  shader);
+            }
+            return true;
+        }
+    }
+    std::string fallback = original;
+    const std::size_t insert_at = FindAfterPreprocessorDirectives(fallback);
+    fallback.insert(insert_at,
+                    "float _tessella_frag_depth;\n#define gl_FragDepth _tessella_frag_depth\n");
+    if (try_compile(fallback)) {
+        if (LogAllowed("gles-fragdepth-fallback", 4)) {
+            TESSELLA_LOG_INFO("Tessella",
+                              "gles: shader %u compiled after gl_FragDepth local fallback rewrite",
+                              shader);
+        }
+        return true;
+    }
+    const char* ptr = original.c_str();
+    const int len = static_cast<int>(original.size());
+    set_source(shader, 1, &ptr, &len);
+    compile(shader);
+    return false;
 }
 
 // Tessella: the OpenGL ES 3.0 entry points that had no handler. GL_VERSION
@@ -4240,6 +4599,9 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         int status = 1;
         get_shaderiv(call.Arg(0), 0x8b81 /* GL_COMPILE_STATUS */, &status);
         if (status != 0) {
+            return;
+        }
+        if (FixFragDepthShader(call.Arg(0), function)) {
             return;
         }
         static std::atomic<unsigned> reported{0};
@@ -6655,6 +7017,13 @@ void RegisterGlesFunctions(HleRegistry& registry) {
                 if (!logged_pvrtc.exchange(true)) {
                     TESSELLA_LOG_INFO("Tessella",
                                     "gles: software-decoding PVRTC format=0x%x %dx%d (es%d)",
+                                    format, width, height, context_version);
+                }
+            } else if (IsAtcFormat(format)) {
+                static std::atomic<bool> logged_atc{false};
+                if (!logged_atc.exchange(true)) {
+                    TESSELLA_LOG_INFO("Tessella",
+                                    "gles: software-decoding ATC format=0x%x %dx%d (es%d)",
                                     format, width, height, context_version);
                 }
             } else if (format != kEtc1Rgb8Oes) {
