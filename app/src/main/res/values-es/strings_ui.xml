@@ -266,4 +266,22 @@
     <string name="silence_json_template">Plantilla JSON</string>
     <string name="silence_json_valid">JSON válido · %1$d regla(s) activa(s)</string>
     <string name="silence_json_invalid">JSON inválido — corrige antes de guardar.</string>
+    <string name="ui_view_mode_carousel">Vista carrusel</string>
+    <string name="ui_view_mode_grid">Vista cuadrícula</string>
+    <string name="ui_carousel_prev">Juego anterior</string>
+    <string name="ui_carousel_next">Siguiente juego</string>
+    <string name="ui_carousel_counter">%1$d / %2$d</string>
+    <string name="ui_carousel_no_session">Sin sesiones</string>
+    <string name="ui_carousel_last_clean">Última: %1$s</string>
+    <string name="ui_carousel_last_fps">Última: %1$s · %2$d FPS</string>
+    <string name="ui_carousel_last_fault">Fallo: %1$s</string>
+    <string name="ui_carousel_action_settings">Ajustes</string>
+    <string name="ui_carousel_action_details">Detalles</string>
+    <string name="ui_carousel_action_map_details">Mapear / Detalles</string>
+    <string name="ui_carousel_mods_none">0 mods</string>
+    <plurals name="ui_carousel_mods_active">
+        <item quantity="zero">0 mods</item>
+        <item quantity="one">%1$d mod activo</item>
+        <item quantity="other">%1$d mods activos</item>
+    </plurals>
 </resources>

@@ -263,4 +263,22 @@
     <string name="silence_json_template">JSON template</string>
     <string name="silence_json_valid">Valid JSON · %1$d active rule(s)</string>
     <string name="silence_json_invalid">Invalid JSON syntax — fix before saving.</string>
+    <string name="ui_view_mode_carousel">Carousel view</string>
+    <string name="ui_view_mode_grid">Grid view</string>
+    <string name="ui_carousel_prev">Previous game</string>
+    <string name="ui_carousel_next">Next game</string>
+    <string name="ui_carousel_counter">%1$d / %2$d</string>
+    <string name="ui_carousel_no_session">No sessions yet</string>
+    <string name="ui_carousel_last_clean">Last: %1$s</string>
+    <string name="ui_carousel_last_fps">Last: %1$s · %2$d FPS</string>
+    <string name="ui_carousel_last_fault">Crash: %1$s</string>
+    <string name="ui_carousel_action_settings">Settings</string>
+    <string name="ui_carousel_action_details">Details</string>
+    <string name="ui_carousel_action_map_details">Map / Details</string>
+    <string name="ui_carousel_mods_none">0 mods</string>
+    <plurals name="ui_carousel_mods_active">
+        <item quantity="zero">0 mods</item>
+        <item quantity="one">%1$d active mod</item>
+        <item quantity="other">%1$d active mods</item>
+    </plurals>
 </resources>

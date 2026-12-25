@@ -51,6 +51,8 @@ import dev.tessella.ui.screens.GameMenuDialog
 import dev.tessella.ui.screens.Glyph
 import dev.tessella.ui.screens.GamepadProbe
 import dev.tessella.ui.screens.LibraryScreen
+import dev.tessella.ui.screens.LibraryViewMode
+import dev.tessella.ui.screens.LibraryViewPrefs
 import dev.tessella.ui.screens.MessageDialog
 import dev.tessella.ui.screens.OnboardingScreen
 import dev.tessella.ui.screens.SettingsScreen
@@ -107,6 +109,21 @@ class MainActivity : ComponentActivity() {
     private var backKeyDelivered = false
 
     /**
+     * Intercepts system Back only while an embedded guest session is running.
+     * Keeping it disabled in the launcher shell avoids interfering with Compose
+     * [BackHandler] and Android 15+/16 predictive back across Activity
+     * recreations (e.g. changing language in portrait Settings).
+     */
+    private val guestBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (!guest.pressBack()) {
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }
+        }
+    }
+
+    /**
      * Work the shell wants repeated when this activity comes back into view --
      * returning from the platform's install-permission screen is the one case.
      * Set while the shell is composed and cleared with it.
@@ -157,21 +174,7 @@ class MainActivity : ComponentActivity() {
         // about it ends itself, and the launcher comes back. The callback is
         // added before the shell is composed, so every screen of the shell
         // keeps priority over it.
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    if (guest.pressBack()) {
-                        return
-                    }
-                    // No archive on screen: behave exactly as before, with the
-                    // shell's own handlers and then the platform's default.
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    isEnabled = true
-                }
-            },
-        )
+        onBackPressedDispatcher.addCallback(this, guestBackCallback)
         library = Library(this)
         storageReady = GuestStorage.isAvailable()
         // Tessella: o tema (estilo, cores, papel de parede) é lido antes da
@@ -658,6 +661,7 @@ class MainActivity : ComponentActivity() {
      * the same archive again the moment it is composed.
      */
     private fun showLibrary() {
+        guestBackCallback.isEnabled = false
         intent?.removeExtra(EXTRA_LAUNCH)
         setContent { ShellRoot() }
     }
@@ -734,6 +738,7 @@ class MainActivity : ComponentActivity() {
             )
         }
         val theme by ThemeStore.settings.collectAsState()
+        var viewMode by remember { mutableStateOf(LibraryViewPrefs.load(context)) }
         var globalMode by remember { mutableStateOf(EngineSettings.globalMode(context)) }
         // Muda quando um modo por jogo muda, para os selos da biblioteca.
         var modeVersion by remember { mutableIntStateOf(0) }
@@ -932,9 +937,13 @@ class MainActivity : ComponentActivity() {
             // The native world is built on a worker thread: booting the guest
             // userland and mapping the archive's libraries takes seconds, and
             // this thread is the one the platform watches.
+            guestBackCallback.isEnabled = true
             guest.launch(app.path) { error ->
                 running = null
                 launchError = error ?: ""
+                if (error != null) {
+                    guestBackCallback.isEnabled = false
+                }
                 keepScreenOn()
             }
         }
@@ -1593,15 +1602,26 @@ class MainActivity : ComponentActivity() {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
         }
 
+        fun navigateTo(next: Screen) {
+            screenKey = when (next) {
+                Screen.Settings -> KEY_SETTINGS
+                is Screen.Onboarding -> if (firstRunDone) KEY_ONBOARDING else ""
+                else -> ""
+            }
+            screen = next
+        }
+
         val firstRunWizard = (screen as? Screen.Onboarding)?.firstRun == true
         BackHandler(enabled = screen != Screen.Home && !firstRunWizard) {
-            screen = when (val current = screen) {
-                is Screen.SilenceEdit -> current.back
-                is Screen.GameSettings -> current.back
-                is Screen.Controls -> current.back
-                is Screen.Onboarding -> Screen.Settings
-                else -> Screen.Home
-            }
+            navigateTo(
+                when (val current = screen) {
+                    is Screen.SilenceEdit -> current.back
+                    is Screen.GameSettings -> current.back
+                    is Screen.Controls -> current.back
+                    is Screen.Onboarding -> Screen.Settings
+                    else -> Screen.Home
+                },
+            )
         }
 
         Box(Modifier.fillMaxSize()) {
@@ -1624,6 +1644,11 @@ class MainActivity : ComponentActivity() {
                         storageReady = storageReady,
                         update = libraryUpdate,
                         focusKey = lastOpened,
+                        viewMode = viewMode,
+                        onViewModeChange = { next ->
+                            viewMode = next
+                            LibraryViewPrefs.save(this@MainActivity, next)
+                        },
                         onLaunch = { app ->
                             lastOpened = app.path
                             run(app)
@@ -1633,9 +1658,18 @@ class MainActivity : ComponentActivity() {
                             menuApp = app
                         },
                         onOpenGame = { openGame(it) },
+                        onGameSettings = { app ->
+                            lastOpened = app.path
+                            navigateTo(Screen.GameSettings(app, back = Screen.Home))
+                        },
+                        onControls = { app ->
+                            lastOpened = app.path
+                            openControls(app.packageName)
+                        },
+                        onOpenMods = { openGame(it) },
                         onAddApk = { picker.launch(arrayOf("*/*")) },
                         onAddData = { dataPicker.launch(arrayOf("*/*")) },
-                        onSettings = { screen = Screen.Settings },
+                        onSettings = { navigateTo(Screen.Settings) },
                         onGrantStorage = { GuestStorage.request(this@MainActivity) },
                         onOpenUpdate = { updateOffer = libraryUpdate },
                         onDismissUpdate = {
@@ -1825,7 +1859,7 @@ class MainActivity : ComponentActivity() {
                             screen = Screen.Onboarding(firstRun = false)
                         },
                         onOpenLink = { openLink(it) },
-                        onBack = { screen = Screen.Home },
+                        onBack = { navigateTo(Screen.Home) },
                     )
 
                     is Screen.Onboarding -> OnboardingScreen(

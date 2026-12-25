@@ -27,7 +27,7 @@ import kotlin.math.sin
 enum class Glyph {
     Add, Data, Settings, Search, Back, Chevron, Close, Up, Down, Play, Refresh, Map,
     Controller, Trash, Info, Check, Link, Folder, Language, Palette, Engine, Display,
-    Update, Sliders, Storage, Home, Layers, Stats, Sparkle, Grid,
+    Update, Sliders, Storage, Home, Layers, Stats, Sparkle, Grid, Carousel,
 }
 
 @Composable
@@ -215,6 +215,11 @@ private class GlyphPen(val scope: DrawScope, val u: Float, val color: Color, val
                 rect(13f, 4f, 7f, 7f, 1.5f)
                 rect(4f, 13f, 7f, 7f, 1.5f)
                 rect(13f, 13f, 7f, 7f, 1.5f)
+            }
+            Glyph.Carousel -> {
+                rect(7.5f, 5f, 9f, 14f, 2f)
+                poly(5f, 7.5f, 3f, 7.5f, 3f, 16.5f, 5f, 16.5f)
+                poly(19f, 7.5f, 21f, 7.5f, 21f, 16.5f, 19f, 16.5f)
             }
         }
     }

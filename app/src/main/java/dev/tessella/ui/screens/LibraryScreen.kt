@@ -100,9 +100,14 @@ fun LibraryScreen(
     storageReady: Boolean,
     update: Updates.Update?,
     focusKey: String?,
+    viewMode: LibraryViewMode = LibraryViewMode.GRID,
+    onViewModeChange: (LibraryViewMode) -> Unit = {},
     onLaunch: (ApkInfo) -> Unit,
     onMenu: (ApkInfo) -> Unit,
     onOpenGame: (ApkInfo) -> Unit,
+    onGameSettings: (ApkInfo) -> Unit = onOpenGame,
+    onControls: (ApkInfo) -> Unit = onOpenGame,
+    onOpenMods: (ApkInfo) -> Unit = onOpenGame,
     onAddApk: () -> Unit,
     onAddData: () -> Unit,
     onSettings: () -> Unit,
@@ -129,7 +134,8 @@ fun LibraryScreen(
     // quando a entrada passa a ser teclado/controle, até um cartão ter foco.
     val inputMode = LocalInputModeManager.current.inputMode
     var cardEverFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(apps.isEmpty(), storageReady, inputMode) {
+    LaunchedEffect(apps.isEmpty(), storageReady, inputMode, viewMode) {
+        if (viewMode == LibraryViewMode.CAROUSEL && storageReady && apps.isNotEmpty()) return@LaunchedEffect
         if (inputMode == InputMode.Keyboard && cardEverFocused) return@LaunchedEffect
         if (!storageReady || apps.isEmpty()) {
             repeat(30) {
@@ -157,6 +163,8 @@ fun LibraryScreen(
                 query = query,
                 onQueryChange = onQueryChange,
                 busy = busy,
+                viewMode = viewMode,
+                onToggleViewMode = { onViewModeChange(viewMode.toggled()) },
                 onAddApk = onAddApk,
                 onAddData = onAddData,
                 onSettings = onSettings,
@@ -210,6 +218,22 @@ fun LibraryScreen(
                         primaryGlyph = Glyph.Close,
                         onPrimary = { onQueryChange("") },
                         focus = ctaFocus,
+                    )
+                    viewMode == LibraryViewMode.CAROUSEL -> LibraryCarousel(
+                        apps = apps,
+                        modes = modes,
+                        overriddenModes = overriddenModes,
+                        running = running,
+                        landscape = landscape,
+                        initialFocusPath = focused?.path ?: focusKey,
+                        onSelectedChanged = { focused = it },
+                        onLaunch = onLaunch,
+                        onGameSettings = onGameSettings,
+                        onControls = onControls,
+                        onMods = onOpenMods,
+                        onOpenGame = onOpenGame,
+                        onMenu = onMenu,
+                        modifier = Modifier.fillMaxSize(),
                     )
                     else -> Row(Modifier.fillMaxSize()) {
                         if (landscape) {
@@ -265,6 +289,8 @@ private fun LibraryHeader(
     query: String,
     onQueryChange: (String) -> Unit,
     busy: Boolean,
+    viewMode: LibraryViewMode,
+    onToggleViewMode: () -> Unit,
     onAddApk: () -> Unit,
     onAddData: () -> Unit,
     onSettings: () -> Unit,
@@ -298,6 +324,16 @@ private fun LibraryHeader(
         if (busy) {
             Pill(stringResource(R.string.ui_importing), emphasized = true, glyph = Glyph.Refresh)
         }
+        val toggleGlyph = if (viewMode == LibraryViewMode.GRID) Glyph.Carousel else Glyph.Grid
+        val toggleLabel = stringResource(
+            if (viewMode == LibraryViewMode.GRID) R.string.ui_view_mode_carousel else R.string.ui_view_mode_grid,
+        )
+        GlassIconButton(
+            glyph = toggleGlyph,
+            contentDescription = toggleLabel,
+            onClick = onToggleViewMode,
+            accent = viewMode == LibraryViewMode.CAROUSEL,
+        )
         if (landscape) {
             GlyphButton(
                 text = stringResource(R.string.ui_add_apk_short),
