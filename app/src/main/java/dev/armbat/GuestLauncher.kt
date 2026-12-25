@@ -1903,10 +1903,36 @@ class GuestLauncher(private val host: Activity) {
             if (startGuestActivity(intent, requestCode)) {
                 return null
             }
+            val guestPackage = session?.prepared?.packageName
+            if (shouldSuppressExternalSettingsIntent(intent, guestPackage)) {
+                ArmbatLog.i(TAG, "guest external settings intent suppressed: $intent")
+                val activity = who as? Activity
+                if (requestCode >= 0 && activity != null) {
+                    val resultTarget = target as? Activity ?: activity
+                    val resultWho = target as? String
+                    android.os.Handler(Looper.getMainLooper()).post {
+                        if (resultWho != null) {
+                            GuestNatives.dispatchActivityResult(
+                                resultTarget,
+                                resultWho,
+                                requestCode,
+                                Activity.RESULT_CANCELED,
+                                null,
+                            )
+                        } else {
+                            deliverActivityResult(resultTarget, requestCode, Activity.RESULT_CANCELED, null)
+                        }
+                    }
+                }
+                return null
+            }
             ArmbatLog.i(TAG, "guest startActivity leaves the container: $intent")
             val activity = who as? Activity
             if (requestCode < 0 || activity == null) {
-                host.startActivity(intent, options)
+                // Keep external activities in their own task so they can never
+                // become rootOfTask in the guest's task and break isTaskRoot().
+                val external = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                host.startActivity(external, options)
                 return null
             }
             val hostCode = allocateExternalRequestCode()
@@ -2409,11 +2435,18 @@ class GuestLauncher(private val host: Activity) {
             prepared.apkPath,
             PackageManager.GET_ACTIVITIES,
         )?.activities?.mapNotNull { it.name }.orEmpty()
-        GuestLicense.bindLaunchContext(declaredActivities, prepared.name) { target ->
-            val live = this.session?.stack?.filter { !it.destroyed && !it.finished }.orEmpty()
-            live.lastOrNull()?.info?.name == target ||
-                (live.size >= 2 && live[live.size - 2].info.name == target)
-        }
+        GuestLicense.bindLaunchContext(
+            declaredActivities = declaredActivities,
+            launchActivity = prepared.name,
+            isActivityAlive = { target ->
+                val live = this.session?.stack?.filter { !it.destroyed && !it.finished }.orEmpty()
+                live.lastOrNull()?.info?.name == target ||
+                    (live.size >= 2 && live[live.size - 2].info.name == target)
+            },
+            currentActivity = {
+                this.session?.stack?.lastOrNull { !it.destroyed && !it.finished }?.activity
+            },
+        )
         // The guest's display cannot be rotated, so the runtime is told how the
         // phone actually stands: the host's sensors report in the panel's frame,
         // and the runtime turns them into the guest's screen frame. The listener
@@ -5020,6 +5053,41 @@ class GuestLauncher(private val host: Activity) {
                 "setPendingResult",
                 "(Landroid/content/BroadcastReceiver\$PendingResult;)V",
             )
+        }
+
+        private val UNINSTALLED_GUEST_SETTINGS_ACTIONS = setOf(
+            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+            "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
+        )
+
+        /**
+         * Returns true when a guest tries to launch an Android Settings screen
+         * for its own uninstalled package (e.g. overlay permission prompts from
+         * floating overlays/SDKs). Android Settings cannot list an uninstalled
+         * guest package and kicking the user out to Settings disrupts gameplay
+         * (and previously contaminated the guest task stack).
+         */
+        internal fun shouldSuppressExternalSettingsIntent(
+            intent: Intent,
+            guestPackage: String?,
+        ): Boolean {
+            val action = intent.action ?: return false
+            if (action !in UNINSTALLED_GUEST_SETTINGS_ACTIONS) return false
+            val data = intent.data
+            if (action == android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION ||
+                action == "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"
+            ) {
+                return data == null ||
+                    (data.scheme == "package" && (guestPackage == null || data.schemeSpecificPart == guestPackage))
+            }
+            if (data != null && data.scheme == "package" && guestPackage != null) {
+                return data.schemeSpecificPart == guestPackage
+            }
+            val extraPkg = intent.getStringExtra("android.provider.extra.APP_PACKAGE")
+            return guestPackage != null && extraPkg == guestPackage
         }
 
         /**

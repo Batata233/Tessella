@@ -448,7 +448,7 @@ class GuestActivity : ComponentActivity() {
                 .putExtra(EXTRA_LABEL, label)
                 .putExtra(EXTRA_ICON, iconPath)
                 .apply { engineMode?.let { putExtra(EXTRA_ENGINE_MODE, it.key) } }
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             context.startActivity(intent)
         }
     }

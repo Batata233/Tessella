@@ -1261,6 +1261,106 @@ class GuestDexRewriteTest {
         assertTrue(GuestDex.isLegacyMasterFileCheck(wbRun))
     }
 
+    @Test
+    fun rewritesUserManagerPendingResultThreadSleepAndTbfvInstallerRun() {
+        val callerClass = "Lcom/example/ContainerCompatCaller;"
+        val calls = listOf(
+            ImmutableInstruction35c(
+                Opcode.INVOKE_VIRTUAL, 2, 0, 1, 0, 0, 0,
+                ImmutableMethodReference(
+                    "Landroid/os/UserManager;",
+                    "getApplicationRestrictions",
+                    listOf("Ljava/lang/String;"),
+                    "Landroid/os/Bundle;",
+                ),
+            ),
+            ImmutableInstruction35c(
+                Opcode.INVOKE_VIRTUAL, 1, 0, 0, 0, 0, 0,
+                ImmutableMethodReference(
+                    "Landroid/content/BroadcastReceiver\$PendingResult;",
+                    "finish",
+                    emptyList(),
+                    "V",
+                ),
+            ),
+            ImmutableInstruction35c(
+                Opcode.INVOKE_STATIC, 2, 0, 1, 0, 0, 0,
+                ImmutableMethodReference(
+                    "Ljava/lang/Thread;",
+                    "sleep",
+                    listOf("J"),
+                    "V",
+                ),
+            ),
+            ImmutableInstruction10x(Opcode.RETURN_VOID),
+        )
+        val holderClass = ImmutableClassDef(
+            callerClass,
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null, null, null, null,
+            listOf(
+                method(
+                    definingClass = callerClass,
+                    name = "probe",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 4,
+                    instructions = calls,
+                ),
+            ),
+        )
+        val dex = writeDex("container-compat.dex", listOf(holderClass))
+        rewriteDex(dex, offlineLicense = false, dataExists = false)
+        val insns = instructionsOf(
+            DexFileFactory.loadDexFile(dex, Opcodes.getDefault()),
+            callerClass,
+            "probe",
+        )
+        val um = insns[0] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, um.opcode)
+        assertEquals("Ldev/armbat/GuestUserManager;", (um.reference as MethodReference).definingClass)
+        assertEquals("getApplicationRestrictions", (um.reference as MethodReference).name)
+
+        val pr = insns[1] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, pr.opcode)
+        assertEquals("Ldev/armbat/GuestBroadcast;", (pr.reference as MethodReference).definingClass)
+        assertEquals("finish", (pr.reference as MethodReference).name)
+
+        val sl = insns[2] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, sl.opcode)
+        assertEquals("Ldev/armbat/GuestSleep;", (sl.reference as MethodReference).definingClass)
+        assertEquals("sleep", (sl.reference as MethodReference).name)
+
+        // Verify main-thread sleep clamping preserves background threads untouched.
+        assertEquals(5000L, GuestSleep.clampDuration(5000L, isMainThread = false))
+        assertEquals(100L, GuestSleep.clampDuration(100L, isMainThread = true))
+        assertEquals(GuestSleep.MAX_MAIN_THREAD_SLEEP_MS, GuestSleep.clampDuration(5000L, isMainThread = true))
+        GuestBroadcast.finish(null)
+
+        // TBFV legacy GameInstaller.run() calling Looper.prepare() + hasSDCard()I is matched.
+        val tbfvInstaller = "Lcom/gameloft/android/TBFV/GloftNOHP/ML/installer/GameInstaller;"
+        val tbfvRun = method(
+            definingClass = tbfvInstaller,
+            name = "run",
+            params = emptyList(),
+            returnType = "V",
+            registerCount = 2,
+            instructions = listOf(
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                    ImmutableMethodReference("Landroid/os/Looper;", "prepare", emptyList(), "V"),
+                ),
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                    ImmutableMethodReference(tbfvInstaller, "hasSDCard", emptyList(), "I"),
+                ),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+        assertTrue(GuestDex.isLegacyMasterFileCheck(tbfvRun))
+    }
+
     private companion object {
         const val PUBLIC = 0x0001
     }

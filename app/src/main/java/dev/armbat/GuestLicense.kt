@@ -86,6 +86,9 @@ object GuestLicense {
     private var activityAliveCheck: ((String) -> Boolean)? = null
 
     @Volatile
+    private var currentActivityProvider: (() -> Any?)? = null
+
+    @Volatile
     internal var lastNativeStartLaunched: String? = null
         private set
 
@@ -103,10 +106,12 @@ object GuestLicense {
         declaredActivities: List<String>,
         launchActivity: String?,
         isActivityAlive: ((String) -> Boolean)? = null,
+        currentActivity: (() -> Any?)? = null,
     ) {
         manifestActivities = declaredActivities
         manifestLaunchActivity = launchActivity
         activityAliveCheck = isActivityAlive
+        currentActivityProvider = currentActivity
     }
 
     /** Clears container launch context when the guest session is destroyed. */
@@ -114,6 +119,7 @@ object GuestLicense {
         manifestActivities = emptyList()
         manifestLaunchActivity = null
         activityAliveCheck = null
+        currentActivityProvider = null
     }
 
     internal fun normalizeActivityName(packageName: String, name: String): String =
@@ -467,6 +473,7 @@ object GuestLicense {
         }
         drmStartFired = true
         val installer = installerActivity(lastLicenseCallback)
+            ?: currentActivityProvider?.invoke()?.takeIf { isInstallerActivity(it.javaClass) }
         if (installer == null) {
             ArmbatLog.w(
                 "Armbat",

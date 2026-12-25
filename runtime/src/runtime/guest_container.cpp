@@ -1445,11 +1445,41 @@ struct GuestContainer::Impl {
             }
             return mapped;
         };
+        // Build all equivalent host spellings of `guest_shared_root` across
+        // Android's shared-storage mount aliases so a canonicalized path such
+        // as `/storage/emulated/0/Tessella/...` is never nested a second time
+        // under `/sdcard/Tessella/Tessella/...`.
+        std::vector<std::string> shared_root_aliases;
+        if (!guest_shared_root.empty()) {
+            shared_root_aliases.push_back(guest_shared_root);
+            constexpr std::array<std::string_view, 4> kSharedPrefixes = {
+                "/sdcard/", "/mnt/sdcard/", "/storage/emulated/0/", "/storage/self/primary/"};
+            for (const std::string_view base : kSharedPrefixes) {
+                if (starts_with_ascii_icase(guest_shared_root, base)) {
+                    const std::string rel = guest_shared_root.substr(base.size());
+                    for (const std::string_view alt : kSharedPrefixes) {
+                        std::string candidate = std::string(alt) + rel;
+                        bool duplicate = false;
+                        for (const std::string& existing : shared_root_aliases) {
+                            if (existing.size() == candidate.size() &&
+                                starts_with_ascii_icase(existing, candidate)) {
+                                duplicate = true;
+                                break;
+                            }
+                        }
+                        if (!duplicate) {
+                            shared_root_aliases.push_back(std::move(candidate));
+                        }
+                    }
+                    break;
+                }
+            }
+        }
         kernel->SetPathMapper([this, host_data_dir, data_alias, lib_links, cache_dir,
                                cpu_info_path, proc_stat_path, cpu_topology_path, auxv_path,
                                own_auxv, guest_package,
                                guest_obb_root, guest_shared_root,
-                               host_shared_dir, starts_with_ascii_icase,
+                               host_shared_dir, shared_root_aliases, starts_with_ascii_icase,
                                resolve_obb_fallback](const std::string& path) -> std::string {
             // A library name resolved through the guest's class loader lands in
             // the container's stand-in directory, whose files are 64-bit: a
@@ -1568,15 +1598,21 @@ struct GuestContainer::Impl {
             // framework hands its Java half absolute host paths, and mapping
             // those again would nest the guest's tree inside itself.
             if (!guest_shared_root.empty()) {
-                if (path == guest_shared_root ||
-                    starts_with_ascii_icase(path, host_shared_dir)) {
-                    return resolve_obb_fallback(path);
+                for (const std::string& alias : shared_root_aliases) {
+                    if (starts_with_ascii_icase(path, alias) &&
+                        (path.size() == alias.size() || path[alias.size()] == '/')) {
+                        const std::string normalized =
+                            guest_shared_root + path.substr(alias.size());
+                        return resolve_obb_fallback(normalized);
+                    }
                 }
-                if (path == "/sdcard") {
+                if (path == "/sdcard" || path == "/mnt/sdcard" ||
+                    path == "/storage/emulated/0" || path == "/storage/self/primary") {
                     return guest_shared_root;
                 }
                 for (const std::string_view shared :
-                     {"/sdcard/", "/storage/emulated/0/", "/storage/self/primary/"}) {
+                     {"/sdcard/", "/mnt/sdcard/", "/storage/emulated/0/",
+                      "/storage/self/primary/"}) {
                     if (path.compare(0, shared.size(), shared) != 0) {
                         continue;
                     }

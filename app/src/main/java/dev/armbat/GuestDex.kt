@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 63
+    private const val CACHE_VERSION = 64
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -334,6 +334,24 @@ object GuestDex {
     private const val GUEST_CANVAS = "Ldev/armbat/GuestCanvas;"
     private const val INPUT_DEVICE_CLASS = "Landroid/view/InputDevice;"
     private const val GUEST_INPUT_DEVICE = "Ldev/armbat/GuestInputDevice;"
+    private const val USER_MANAGER_CLASS = "Landroid/os/UserManager;"
+    private const val GUEST_USER_MANAGER = "Ldev/armbat/GuestUserManager;"
+    private const val PENDING_RESULT_CLASS = "Landroid/content/BroadcastReceiver\$PendingResult;"
+    private const val GUEST_BROADCAST = "Ldev/armbat/GuestBroadcast;"
+    private val PENDING_RESULT_METHODS: Map<String, Pair<List<String>, String>> = mapOf(
+        "finish" to (emptyList<String>() to "V"),
+        "abortBroadcast" to (emptyList<String>() to "V"),
+        "clearAbortBroadcast" to (emptyList<String>() to "V"),
+        "setResultCode" to (listOf("I") to "V"),
+        "setResultData" to (listOf("Ljava/lang/String;") to "V"),
+        "setResultExtras" to (listOf("Landroid/os/Bundle;") to "V"),
+    )
+    private const val THREAD_CLASS = "Ljava/lang/Thread;"
+    private const val GUEST_SLEEP = "Ldev/armbat/GuestSleep;"
+    private val THREAD_SLEEP_SIGNATURES: Set<List<String>> = setOf(
+        listOf("J"),
+        listOf("J", "I"),
+    )
 
     private fun isGandGameInstaller(definingClass: String): Boolean =
         (definingClass.startsWith(GAMELOFT_GAND_PREFIX) ||
@@ -345,7 +363,7 @@ object GuestDex {
         val isLegacyGndInstaller = (cls.startsWith(GAMELOFT_GAND_PREFIX) ||
             cls.startsWith(GAMELOFT_TBFV_PREFIX)) &&
             (cls.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX) || cls.endsWith("/GameInstaller;"))
-        if (isLegacyGndInstaller) {
+                        if (isLegacyGndInstaller) {
             if (method.name == "checkMasterFile" && method.parameterTypes.isEmpty()) return true
             if (method.name == "h" && method.parameterTypes.isEmpty()) {
                 val insns = method.implementation?.instructions ?: return false
@@ -356,14 +374,17 @@ object GuestDex {
                     }
                 }
             }
-            return false
         }
-        // Legacy ANMP HD GameInstaller (e.g. Rainbow Six Shadow Vanguard,
-        // Wild Blood): its background state-machine `run()` calls
-        // `Looper.prepare()` and either `hasSDCard()I` or polls `sbStarted:Z`
-        // after `"HDIDFV_sent"` while contacting dead Gameloft servers.
-        if (cls.startsWith(GAMELOFT_ANMP_PREFIX) &&
-            cls.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX) &&
+        // Legacy Gameloft HD GameInstaller (ANMP, GAND, TBFV — e.g. Rainbow Six
+        // Shadow Vanguard, Wild Blood, N.O.V.A. 1 HD): its background
+        // state-machine `run()` calls `Looper.prepare()` and either
+        // `hasSDCard()I` or polls `sbStarted:Z` after `"HDIDFV_sent"` while
+        // contacting dead Gameloft servers.
+        val isGameloftInstaller = (cls.startsWith(GAMELOFT_ANMP_PREFIX) ||
+            cls.startsWith(GAMELOFT_GAND_PREFIX) ||
+            cls.startsWith(GAMELOFT_TBFV_PREFIX)) &&
+            cls.endsWith(GAMELOFT_GAME_INSTALLER_SUFFIX)
+        if (isGameloftInstaller &&
             method.name == "run" &&
             method.parameterTypes.isEmpty()
         ) {
@@ -602,6 +623,10 @@ object GuestDex {
             SSL_SOCKET_CLASS,
             REGION_OP_CLASS,
             INPUT_DEVICE_CLASS,
+            SHORTCUT_MANAGER_CLASS,
+            USER_MANAGER_CLASS,
+            PENDING_RESULT_CLASS,
+            THREAD_CLASS,
         ) + HTTP_CONNECTION_CLASSES +
             WINDOW_MANAGER_CLASSES +
             LIBRARY_LISTER_PACKAGES +
@@ -741,6 +766,9 @@ object GuestDex {
                         motionEvent(instruction)?.let { return it }
                         connectivityQuery(instruction)?.let { return it }
                         shortcutManagerCompat(instruction)?.let { return it }
+                        userManagerCompat(instruction)?.let { return it }
+                        broadcastPendingResultCompat(instruction)?.let { return it }
+                        mainThreadSleepCompat(instruction)?.let { return it }
                         fileDeleteCompat(instruction)?.let { return it }
                         canvasClipCompat(instruction)?.let { return it }
                         inputDeviceCompat(instruction)?.let { return it }
@@ -1902,6 +1930,97 @@ object GuestDex {
             reference.returnType,
         )
         return asStatic(instruction, target)
+    }
+
+    private fun userManagerCompat(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass != USER_MANAGER_CLASS ||
+            reference.name != "getApplicationRestrictions" ||
+            reference.parameterTypes != listOf("Ljava/lang/String;") ||
+            reference.returnType != "Landroid/os/Bundle;"
+        ) {
+            return null
+        }
+        if (instruction.opcode != Opcode.INVOKE_VIRTUAL &&
+            instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE
+        ) {
+            return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_USER_MANAGER,
+            "getApplicationRestrictions",
+            listOf(USER_MANAGER_CLASS, "Ljava/lang/String;"),
+            "Landroid/os/Bundle;",
+        )
+        return asStatic(instruction, target)
+    }
+
+    private fun broadcastPendingResultCompat(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass != PENDING_RESULT_CLASS) {
+            return null
+        }
+        val expected = PENDING_RESULT_METHODS[reference.name] ?: return null
+        if (reference.parameterTypes != expected.first || reference.returnType != expected.second) {
+            return null
+        }
+        if (instruction.opcode != Opcode.INVOKE_VIRTUAL &&
+            instruction.opcode != Opcode.INVOKE_VIRTUAL_RANGE
+        ) {
+            return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_BROADCAST,
+            reference.name,
+            listOf(PENDING_RESULT_CLASS) + reference.parameterTypes,
+            reference.returnType,
+        )
+        return asStatic(instruction, target)
+    }
+
+    private fun mainThreadSleepCompat(instruction: Instruction): Instruction? {
+        val reference = (instruction as? ReferenceInstruction)?.reference
+            as? MethodReference ?: return null
+        if (reference.definingClass != THREAD_CLASS ||
+            reference.name != "sleep" ||
+            reference.returnType != "V" ||
+            reference.parameterTypes !in THREAD_SLEEP_SIGNATURES
+        ) {
+            return null
+        }
+        val target = ImmutableMethodReference(
+            GUEST_SLEEP,
+            "sleep",
+            reference.parameterTypes,
+            "V",
+        )
+        return when (instruction) {
+            is Instruction35c -> {
+                if (instruction.opcode != Opcode.INVOKE_STATIC) return null
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC,
+                    instruction.registerCount,
+                    instruction.registerC,
+                    instruction.registerD,
+                    instruction.registerE,
+                    instruction.registerF,
+                    instruction.registerG,
+                    target,
+                )
+            }
+            is Instruction3rc -> {
+                if (instruction.opcode != Opcode.INVOKE_STATIC_RANGE) return null
+                ImmutableInstruction3rc(
+                    Opcode.INVOKE_STATIC_RANGE,
+                    instruction.startRegister,
+                    instruction.registerCount,
+                    target,
+                )
+            }
+            else -> null
+        }
     }
 
     private fun connectivityQuery(instruction: Instruction): Instruction? {
