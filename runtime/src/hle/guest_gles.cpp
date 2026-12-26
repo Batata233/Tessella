@@ -3643,12 +3643,15 @@ void RegisterGlesFunctions(HleRegistry& registry) {
         } else if (name == 0x1f03) {  // GL_EXTENSIONS
             // The same list glGetStringi enumerates and GL_NUM_EXTENSIONS
             // counts, so every query path agrees whatever the driver answers.
+            // Keep a trailing space after the final token (matching real
+            // Android GLES drivers): legacy engines such as Irrlicht/Glitch
+            // (`CCommonGLDriverBase::initExtensions`) only commit a token when
+            // they see `' '`, and otherwise silently drop the last extension
+            // (e.g. `GL_AMD_compressed_ATC_texture` appended for SW ATC).
             value.clear();
             for (const std::string& have : AdvertisedExtensions()) {
-                if (!value.empty()) {
-                    value += ' ';
-                }
                 value += have;
+                value += ' ';
             }
         }
         const std::lock_guard lock(state->mutex);

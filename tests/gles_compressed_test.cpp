@@ -419,10 +419,13 @@ void TestGles1HleUploadAndRender() {
             if (!found) has_all_pvrtc_fmts = false;
         }
     }
+    const std::size_t ext_len = std::strlen(ext_str);
     Check(std::strstr(ext_str, "GL_IMG_texture_compression_pvrtc") != nullptr &&
               std::strstr(ext_str, "GL_EXT_texture_compression_s3tc") != nullptr &&
+              std::strstr(ext_str, "GL_AMD_compressed_ATC_texture ") != nullptr &&
+              ext_len > 0 && ext_str[ext_len - 1] == ' ' &&
               has_all_pvrtc_fmts,
-          "GLES1 HLE advertises GL_IMG_texture_compression_pvrtc, S3TC, and 0x8c00..0x8c03");
+          "GLES1 HLE advertises PVRTC, S3TC, ATC with trailing space delimiter, and 0x8c00..0x8c03");
 
     // Solid green 4x4 DXT1 RGB block (c0 = 0x07E0, c1 = 0x0000, all index 0).
     std::array<unsigned char, 8> solid_green_dxt1{};
