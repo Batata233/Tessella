@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 65
+    private const val CACHE_VERSION = 66
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -391,8 +391,10 @@ object GuestDex {
             val insns = method.implementation?.instructions ?: return false
             var callsLooperPrepare = false
             var callsHasSdCard = false
+            var callsGetHeaderInt = false
             var readsSbStarted = false
             var hasHdidfvSent = false
+            var hasExtraFile = false
             for (insn in insns) {
                 val reference = (insn as? ReferenceInstruction)?.reference ?: continue
                 when (reference) {
@@ -404,6 +406,10 @@ object GuestDex {
                             reference.returnType == "I"
                         ) {
                             callsHasSdCard = true
+                        } else if (reference.definingClass == cls &&
+                            reference.name == "getHeaderInt"
+                        ) {
+                            callsGetHeaderInt = true
                         }
                     }
                     is FieldReference -> {
@@ -417,12 +423,22 @@ object GuestDex {
                     is StringReference -> {
                         if (reference.string == "HDIDFV_sent") {
                             hasHdidfvSent = true
+                        } else if (reference.string == "ExtraFile") {
+                            hasExtraFile = true
                         }
                     }
                 }
-                if (callsLooperPrepare && (callsHasSdCard || (readsSbStarted && hasHdidfvSent))) {
-                    return true
-                }
+            }
+            // Modern ANMP OBB-unpacking installers (e.g. N.O.V.A. 3) use
+            // `getHeaderInt` / `"ExtraFile"` alongside `hasSDCard()` to unpack
+            // `patch.*.obb` packs before reaching `installer/s` (which
+            // `skipInstaller` already handles cleanly). Skipping their `run()`
+            // leaves `Android/data/<pkg>/files` empty.
+            if (callsLooperPrepare &&
+                ((readsSbStarted && hasHdidfvSent) ||
+                    (callsHasSdCard && !callsGetHeaderInt && !hasExtraFile))
+            ) {
+                return true
             }
         }
         return false
@@ -608,6 +624,7 @@ object GuestDex {
             SO_LOADER_CLASS,
             PROCESS_BUILDER_CLASS,
             RUNTIME_CLASS,
+            SYSTEM_CLASS,
             ADS_SDK_CLASS,
             PLAY_SERVICES_UTIL_CLASS,
             PLAY_SERVICES_AVAILABILITY_CLASS,
@@ -1228,7 +1245,12 @@ object GuestDex {
             ENVIRONMENT_CLASS ->
                 GUEST_ENVIRONMENT.takeIf { reference.name in ENVIRONMENT_METHODS }
             SYSTEM_CLASS ->
-                GUEST_NATIVES.takeIf { reference.name == "load" && isSingleString(reference) }
+                GUEST_NATIVES.takeIf {
+                    (reference.name == "load" && isSingleString(reference)) ||
+                        (reference.name == "exit" &&
+                            reference.parameterTypes == listOf("I") &&
+                            reference.returnType == "V")
+                }
             SIGNATURE_CLASS ->
                 GUEST_CRYPTO.takeIf {
                     reference.name == "getInstance" &&

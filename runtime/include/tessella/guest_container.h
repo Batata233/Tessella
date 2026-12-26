@@ -63,6 +63,12 @@ public:
     // It needs the archive's class loader, so it must follow RegisterExports.
     bool CallOnLoad(const std::string& library, std::uint32_t* version);
 
+    // Runs `AndroidOS_JNIOnload(JavaVM*)` on any loaded guest library that
+    // exports it while its `AndroidOS_JavaVM` slot is still null (e.g. when
+    // offline license compat stubs a billing init wrapper that would otherwise
+    // call it). Returns true if at least one library was initialized.
+    bool EnsureAndroidOsInitialized();
+
     Elf32Loader& Loader();
     JniBridge& Jni();
 

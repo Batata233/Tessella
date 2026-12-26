@@ -389,6 +389,7 @@ object GuestLicense {
     @JvmStatic
     fun drmBillingInit(context: Context?) {
         logBillingStubbed()
+        runCatching { GuestNatives.ensureAndroidOsInitialized() }
     }
 
     /** The purchase round-trip has no server to talk to: the bundle stays empty. */

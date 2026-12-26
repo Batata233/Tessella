@@ -377,6 +377,16 @@ Java_dev_tessella_runtime_GuestNatives_licenseNativeStartPatched(JNIEnv* /*env*/
     return tessella::LicenseNativeStartPatched() ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_tessella_runtime_GuestNatives_ensureAndroidOsInitialized(JNIEnv* /*env*/,
+                                                                  jobject /*self*/) {
+    tessella::GuestContainer* container = g_container.get();
+    if (container == nullptr) {
+        return JNI_FALSE;
+    }
+    return container->EnsureAndroidOsInitialized() ? JNI_TRUE : JNI_FALSE;
+}
+
 // System.load for guest code. A protector unpacks its stub into the
 // application's data directory and loads it by absolute path; this process's
 // linker cannot map an ARMv7 image, so the guest's own linker maps it here and

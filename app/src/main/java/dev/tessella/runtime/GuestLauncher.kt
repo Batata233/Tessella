@@ -1645,6 +1645,7 @@ class GuestLauncher(private val host: Activity) {
 
     private var session: Session? = null
     private var hosted: Hosted? = null
+    private var closingNonTopActivity = false
 
     /**
      * Whether an archive activity has reached the host's window (see [settle]).
@@ -2427,6 +2428,9 @@ class GuestLauncher(private val host: Activity) {
         }
         val session = Session(prepared, context, application, screen, virtualWidth, virtualHeight)
         this.session = session
+        GuestNatives.shouldSuppressSystemExit = {
+            pending.any { it is Action.Start } || closingNonTopActivity
+        }
         context.activeActivityProvider = {
             session.stack.lastOrNull { !it.destroyed && !it.finished }?.activity
         }
@@ -2634,7 +2638,13 @@ class GuestLauncher(private val host: Activity) {
             // It finished while another activity was on top of it: it is
             // already suspended, and nothing is waiting for its result yet.
             session.stack.remove(hosted)
-            destroyHosted(hosted)
+            val prevClosing = closingNonTopActivity
+            closingNonTopActivity = session.stack.any { !it.finished && !it.destroyed }
+            try {
+                destroyHosted(hosted)
+            } finally {
+                closingNonTopActivity = prevClosing
+            }
             // The activity above it may have been created while this finish was
             // still queued (see open): the archive started the next screen and
             // ended itself from the same onCreate, so the open that built the
@@ -4049,6 +4059,7 @@ class GuestLauncher(private val host: Activity) {
         // callbacks must not outlive the session that started it.
         runCatching { session?.context?.destroyGuestServices() }
         this.session = null
+        GuestNatives.shouldSuppressSystemExit = null
         GuestLicense.clearLaunchContext()
         // The library is a list, and a list belongs to whatever way the user
         // holds the phone; the archive's orientation only applies while it runs.

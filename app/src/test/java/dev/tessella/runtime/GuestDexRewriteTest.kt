@@ -1361,6 +1361,71 @@ class GuestDexRewriteTest {
         assertTrue(GuestDex.isLegacyMasterFileCheck(tbfvRun))
     }
 
+    @Test
+    fun systemExitIsRedirectedAndAnmpObbUnpackerIsNotSkipped() {
+        val callerClass = "Ljavax/microedition/midlet/MIDlet;"
+        val exitHolder = ImmutableClassDef(
+            callerClass,
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null, null, null, null,
+            listOf(
+                method(
+                    definingClass = callerClass,
+                    name = "onDestroy",
+                    params = emptyList(),
+                    returnType = "V",
+                    registerCount = 2,
+                    instructions = listOf(
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0,
+                            ImmutableMethodReference("Ljava/lang/System;", "exit", listOf("I"), "V"),
+                        ),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+        val dex = writeDex("system-exit.dex", listOf(exitHolder))
+        rewriteDex(dex, offlineLicense = false, dataExists = false)
+        val insns = instructionsOf(
+            DexFileFactory.loadDexFile(dex, Opcodes.getDefault()),
+            callerClass,
+            "onDestroy",
+        )
+        val call = insns[0] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, call.opcode)
+        assertEquals("Ldev/tessella/runtime/GuestNatives;", (call.reference as MethodReference).definingClass)
+        assertEquals("exit", (call.reference as MethodReference).name)
+
+        // ANMP OBB-unpacking installer (hasSDCard + getHeaderInt) must NOT be skipped
+        // by isLegacyMasterFileCheck so its patch OBB extraction runs normally.
+        val obbInstaller = "Lcom/gameloft/android/ANMP/GloftN3HM/installer/GameInstaller;"
+        val obbRun = method(
+            definingClass = obbInstaller,
+            name = "run",
+            params = emptyList(),
+            returnType = "V",
+            registerCount = 2,
+            instructions = listOf(
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                    ImmutableMethodReference("Landroid/os/Looper;", "prepare", emptyList(), "V"),
+                ),
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                    ImmutableMethodReference(obbInstaller, "hasSDCard", emptyList(), "I"),
+                ),
+                ImmutableInstruction35c(
+                    Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                    ImmutableMethodReference(obbInstaller, "getHeaderInt", emptyList(), "I"),
+                ),
+                ImmutableInstruction10x(Opcode.RETURN_VOID),
+            ),
+        )
+        assertFalse(GuestDex.isLegacyMasterFileCheck(obbRun))
+    }
+
     private companion object {
         const val PUBLIC = 0x0001
     }

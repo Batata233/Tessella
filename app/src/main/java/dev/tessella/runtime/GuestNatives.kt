@@ -94,6 +94,40 @@ internal object GuestNatives {
     external fun licenseNativeStartPatched(): Boolean
 
     /**
+     * Initializes `AndroidOS_JNIOnload(JavaVM*)` on any mapped guest library
+     * whose `AndroidOS_JavaVM` global is still null after offline billing stubs
+     * skip the wrapper that normally calls it.
+     */
+    external fun ensureAndroidOsInitialized(): Boolean
+
+    /**
+     * Predicate installed by [GuestLauncher] while a guest session is active.
+     * True when a trampoline activity is handing off to another guest activity
+     * (pending [Action.Start] or destroying a non-top activity while another
+     * live guest activity is already running), so `System.exit` from the old
+     * activity's teardown does not terminate the whole `:guest` process.
+     */
+    @Volatile
+    internal var shouldSuppressSystemExit: (() -> Boolean)? = null
+
+    /**
+     * Redirect target for guest `System.exit(int)` calls (rewritten in
+     * [GuestDex]). Suppresses premature exits triggered by trampoline launcher
+     * activities while another guest activity is queued or already active.
+     */
+    @JvmStatic
+    fun exit(status: Int) {
+        if (shouldSuppressSystemExit?.invoke() == true) {
+            TessellaLog.i(
+                "Tessella",
+                "guest System.exit($status) suppressed: pending guest activity transition",
+            )
+            return
+        }
+        System.exit(status)
+    }
+
+    /**
      * An instance method of a platform class that reflection refuses as hidden
      * API, looked up the way the platform's own code would reach it. Only for
      * calls the container makes on the platform's behalf; null when the method

@@ -192,7 +192,32 @@ bool MatchInlineDualLockStartGate(const GuestArena& arena, std::uint32_t entry) 
            (ReadWord(arena, entry + 0x84) & 0x0f000000u) == 0x0b000000u;
 }
 
-// The JNI wrapper of the installer's native start gate; the plain `nativeStart`
+    // Compact optimized Gameloft nativeStart gate (e.g. Gangstar Rio):
+    //   +0x00  push {r4, lr}      e92d4010
+    //   +0x18  cmp r0, #0         e3500000
+    //   +0x1c  beq <exit>         0a......
+    //   +0x20  ldr r0, [r0]       e5900000
+    //   +0x24  lsl r0, r0, #2     e1a00100
+    //   +0x58  mov r4, #1         e3a04001
+    //   +0x5c  str r4, [r1]       e5814000
+    //   +0x60  str r1, [lr]       e58e1000
+    //   +0x78  pop {r4, pc}       e8bd8010
+    bool MatchCompactNativeStartGate(const GuestArena& arena, std::uint32_t gate) {
+        if (!arena.IsMapped(gate, 0x7cu)) {
+            return false;
+        }
+        return ReadWord(arena, gate + 0x00u) == 0xe92d4010u &&
+               ReadWord(arena, gate + 0x18u) == 0xe3500000u &&
+               (ReadWord(arena, gate + 0x1cu) & 0xff000000u) == 0x0a000000u &&
+               ReadWord(arena, gate + 0x20u) == 0xe5900000u &&
+               ReadWord(arena, gate + 0x24u) == 0xe1a00100u &&
+               ReadWord(arena, gate + 0x58u) == 0xe3a04001u &&
+               ReadWord(arena, gate + 0x5cu) == 0xe5814000u &&
+               ReadWord(arena, gate + 0x60u) == 0xe58e1000u &&
+               ReadWord(arena, gate + 0x78u) == 0xe8bd8010u;
+    }
+
+    // The JNI wrapper of the installer's native start gate; the plain `nativeStart`
 // symbol is not distinctive enough to key on.
 constexpr std::string_view kNativeStartExport = "_GameInstaller_nativeStart";
 
@@ -277,6 +302,30 @@ bool PatchNativeStartGateAt(std::uint32_t entry, std::string_view name,
     // this safely (the container's startup load maps through the guest linker
     // and has no LoadedLibrary to hand).
     const std::uint32_t end = entry + (1u << 25);
+    if (gate + 0x7cu <= end && MatchCompactNativeStartGate(arena, gate)) {
+        // NOP the null-state exit branch, seed count = 1, and return right
+        // after storing the allocated lock buffer (skipping the JNI callback
+        // through the uninitialized server environment at +0x64..+0x74).
+        const bool ok = WriteWord(arena, gate + 0x1cu, 0xe1a00000u) &&
+                        WriteWord(arena, gate + 0x20u, 0xe3a00001u) &&
+                        WriteWord(arena, gate + 0x64u, 0xe8bd8010u);
+        if (!ok) {
+            TESSELLA_LOG_WARN("Tessella",
+                            "license compat: '%s' compact gate 0x%08x could not be written; "
+                            "leaving it alone",
+                            soname.c_str(), gate);
+            return false;
+        }
+        if (machine != nullptr) {
+            machine->InvalidateCacheRange(gate, 0x7cu);
+        }
+        g_native_start_patched.store(true, std::memory_order_release);
+        TESSELLA_LOG_INFO("Tessella",
+                        "license compat: compact native start gate patched in '%s' "
+                        "(gate=0x%08x)",
+                        soname.c_str(), gate);
+        return true;
+    }
     if (gate + 0x5c > end || !arena.IsMapped(gate, 0x5c) ||
         !MatchNativeStartGate(arena, gate)) {
         TESSELLA_LOG_WARN("Tessella",

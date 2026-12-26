@@ -2391,6 +2391,61 @@ bool GuestContainer::CallOnLoad(const std::string& library, std::uint32_t* versi
     return true;
 }
 
+bool GuestContainer::EnsureAndroidOsInitialized() {
+#if TESSELLA_GUEST_RUNTIME_BIONIC
+    if (impl_->bionic == nullptr || impl_->jni == nullptr) {
+        return false;
+    }
+    std::vector<std::uint32_t> handles;
+    {
+        const std::lock_guard lock(impl_->exports_mutex);
+        handles.reserve(impl_->loaded_libraries.size());
+        for (const Impl::LoadedLibrary& lib : impl_->loaded_libraries) {
+            handles.push_back(lib.handle);
+        }
+    }
+    const std::uint32_t vm = impl_->jni->GuestVm();
+    bool initialized = false;
+    for (const std::uint32_t handle : handles) {
+        if (handle == 0) {
+            continue;
+        }
+        const std::uint32_t entry = impl_->bionic->Dlsym(handle, "AndroidOS_JNIOnload");
+        if (entry == 0) {
+            continue;
+        }
+        const std::uint32_t vm_slot = impl_->bionic->Dlsym(handle, "AndroidOS_JavaVM");
+        if (vm_slot != 0 && impl_->arena.IsMapped(vm_slot, sizeof(std::uint32_t))) {
+            std::uint32_t current_vm = 0;
+            std::memcpy(&current_vm, impl_->arena.Ptr(vm_slot), sizeof(current_vm));
+            if (current_vm != 0) {
+                continue;
+            }
+        }
+        TESSELLA_LOG_INFO("Tessella",
+                          "license compat: invoking AndroidOS_JNIOnload at 0x%08x (vm=0x%08x)",
+                          entry, vm);
+        if (A32Machine* current = CurrentGuestMachine(); current != nullptr) {
+            if (current->Executing()) {
+                current->CallNested(entry, {vm});
+            } else {
+                current->CallFunction(entry, {vm});
+            }
+            initialized = true;
+        } else {
+            std::uint32_t low = 0;
+            std::uint32_t high = 0;
+            if (RunOnGuestThread(entry, {vm}, &low, &high)) {
+                initialized = true;
+            }
+        }
+    }
+    return initialized;
+#else
+    return false;
+#endif
+}
+
 GuestContainer::LoadResult GuestContainer::LoadGuestLibrary(const std::string& path,
                                                             std::string* error) {
 #if TESSELLA_GUEST_RUNTIME_BIONIC
