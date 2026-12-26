@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 66
+    private const val CACHE_VERSION = 67
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -121,6 +121,9 @@ object GuestDex {
 
     private const val SYSTEM_CLASS = "Ljava/lang/System;"
     private const val GUEST_NATIVES = "Ldev/tessella/runtime/GuestNatives;"
+
+    private const val SETTINGS_CLASS = "Landroid/provider/Settings;"
+    private const val GUEST_SETTINGS = "Ldev/tessella/runtime/GuestSettings;"
 
     private const val SIGNATURE_CLASS = "Ljava/security/Signature;"
     private const val GUEST_CRYPTO = "Ldev/tessella/runtime/GuestCrypto;"
@@ -625,6 +628,7 @@ object GuestDex {
             PROCESS_BUILDER_CLASS,
             RUNTIME_CLASS,
             SYSTEM_CLASS,
+            SETTINGS_CLASS,
             ADS_SDK_CLASS,
             PLAY_SERVICES_UTIL_CLASS,
             PLAY_SERVICES_AVAILABILITY_CLASS,
@@ -1250,6 +1254,12 @@ object GuestDex {
                         (reference.name == "exit" &&
                             reference.parameterTypes == listOf("I") &&
                             reference.returnType == "V")
+                }
+            SETTINGS_CLASS ->
+                GUEST_SETTINGS.takeIf {
+                    reference.name == "canDrawOverlays" &&
+                        reference.parameterTypes == listOf("Landroid/content/Context;") &&
+                        reference.returnType == "Z"
                 }
             SIGNATURE_CLASS ->
                 GUEST_CRYPTO.takeIf {

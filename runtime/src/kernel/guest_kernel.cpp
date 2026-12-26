@@ -2047,9 +2047,29 @@ std::int32_t GuestKernel::DispatchPrivate(std::uint32_t number, const std::uint3
                 static std::atomic<unsigned> refused{0};
                 if (refused.fetch_add(1) < 8) {
                     TESSELLA_LOG_INFO(
-                        "Tessella", "dns: dead license host %s refused", name.c_str());
+                        "Tessella", "dns: dead license host %s resolved to loopback (fast ECONNREFUSED)",
+                        name.c_str());
                 }
-                return -EHOSTUNREACH;
+                // Return 127.0.0.1 instead of -EHOSTUNREACH: TCP connect() to
+                // loopback port 80/443 still fails immediately with ECONNREFUSED,
+                // while legacy async gethostbyname() wrappers (e.g. Gameloft's
+                // threadGetHostByNameProcess) see a non-null hostent, cache it,
+                // and stop spawning unjoined lookup threads in a tight loop that
+                // would otherwise exhaust the 32-bit mmap window.
+                if (args[2] < 4 + kEntryMax || !arena_.IsMapped(args[1], 4 + kEntryMax)) {
+                    return -EHOSTUNREACH;
+                }
+                std::vector<std::uint8_t> loopback(4 + kEntryMax, 0);
+                const std::uint32_t one = 1;
+                const std::uint32_t family = AF_INET;
+                const std::uint32_t addr_len = 4;
+                const std::uint8_t ip[4] = {127, 0, 0, 1};
+                std::memcpy(loopback.data(), &one, sizeof(one));
+                std::memcpy(loopback.data() + 4, &family, sizeof(family));
+                std::memcpy(loopback.data() + 8, &addr_len, sizeof(addr_len));
+                std::memcpy(loopback.data() + 12, ip, sizeof(ip));
+                std::memcpy(arena_.Ptr(args[1]), loopback.data(), loopback.size());
+                return static_cast<std::int32_t>(loopback.size());
             }
         }
         if (args[2] < 4 || !arena_.IsMapped(args[1], args[2])) {

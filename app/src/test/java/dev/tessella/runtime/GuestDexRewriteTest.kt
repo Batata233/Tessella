@@ -1398,6 +1398,49 @@ class GuestDexRewriteTest {
         assertEquals("Ldev/tessella/runtime/GuestNatives;", (call.reference as MethodReference).definingClass)
         assertEquals("exit", (call.reference as MethodReference).name)
 
+        // Settings.canDrawOverlays(Context) redirects to GuestSettings.canDrawOverlays(Context)
+        // so guests cannot loop on Android Settings overlay prompts for uninstalled packages.
+        val overlayClass = "Lcom/example/OverlayGate;"
+        val overlayHolder = ImmutableClassDef(
+            overlayClass,
+            PUBLIC,
+            "Ljava/lang/Object;",
+            null, null, null, null,
+            listOf(
+                method(
+                    definingClass = overlayClass,
+                    name = "checkOverlay",
+                    params = listOf("Landroid/content/Context;"),
+                    returnType = "V",
+                    registerCount = 2,
+                    instructions = listOf(
+                        ImmutableInstruction35c(
+                            Opcode.INVOKE_STATIC, 1, 1, 0, 0, 0, 0,
+                            ImmutableMethodReference(
+                                "Landroid/provider/Settings;",
+                                "canDrawOverlays",
+                                listOf("Landroid/content/Context;"),
+                                "Z",
+                            ),
+                        ),
+                        ImmutableInstruction10x(Opcode.RETURN_VOID),
+                    ),
+                ),
+            ),
+        )
+        val overlayDex = writeDex("overlay-gate.dex", listOf(overlayHolder))
+        rewriteDex(overlayDex, offlineLicense = false, dataExists = false)
+        val overlayInsns = instructionsOf(
+            DexFileFactory.loadDexFile(overlayDex, Opcodes.getDefault()),
+            overlayClass,
+            "checkOverlay",
+        )
+        val overlayCall = overlayInsns[0] as Instruction35c
+        assertEquals(Opcode.INVOKE_STATIC, overlayCall.opcode)
+        assertEquals("Ldev/tessella/runtime/GuestSettings;", (overlayCall.reference as MethodReference).definingClass)
+        assertEquals("canDrawOverlays", (overlayCall.reference as MethodReference).name)
+        assertEquals(true, GuestSettings.canDrawOverlays(null))
+
         // ANMP OBB-unpacking installer (hasSDCard + getHeaderInt) must NOT be skipped
         // by isLegacyMasterFileCheck so its patch OBB extraction runs normally.
         val obbInstaller = "Lcom/gameloft/android/ANMP/GloftN3HM/installer/GameInstaller;"

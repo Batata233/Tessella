@@ -1013,11 +1013,19 @@ class GuestLauncher(private val host: Activity) {
          */
         override fun startActivity(intent: Intent) {
             if (startGuest(intent)) return
+            if (shouldSuppressExternalSettingsIntent(intent, packageName)) {
+                TessellaLog.i(TAG, "guest context external settings intent suppressed: $intent")
+                return
+            }
             super.startActivity(intent)
         }
 
         override fun startActivity(intent: Intent, options: android.os.Bundle?) {
             if (startGuest(intent)) return
+            if (shouldSuppressExternalSettingsIntent(intent, packageName)) {
+                TessellaLog.i(TAG, "guest context external settings intent suppressed: $intent")
+                return
+            }
             super.startActivity(intent, options)
         }
 
