@@ -2119,6 +2119,41 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
             std::to_string(result) + " " + std::to_string(major) + "." + std::to_string(minor));
         call.Return(static_cast<std::uint32_t>(result));
     });
+    registry.Add("eglGetConfigs", [](HleCall& call) {
+        using Function = int (*)(void*, void**, int, int*);
+        const auto function = reinterpret_cast<Function>(EglSymbol("eglGetConfigs"));
+        void* display = LookupHostHandle(call.Arg(0));
+        const int count = static_cast<int>(call.Arg(2));
+        const bool want_list = call.Arg(1) != 0;
+        const int capacity = std::max(count, 64);
+        std::vector<void*> configs(static_cast<std::size_t>(capacity), nullptr);
+        int found = 0;
+        const int result =
+            (function != nullptr && display != nullptr)
+                ? function(display, want_list && count > 0 ? configs.data() : nullptr,
+                           want_list && count > 0 ? capacity : 0, &found)
+                : 0;
+        int reported = found;
+        if (result != 0 && want_list) {
+            const int produced = count > 0 ? std::min(found, count) : 0;
+            if (produced > 0) {
+                std::vector<std::uint32_t> handles(static_cast<std::size_t>(produced), 0);
+                for (int i = 0; i < produced; ++i) {
+                    handles[static_cast<std::size_t>(i)] =
+                        RegisterHostHandle(configs[static_cast<std::size_t>(i)]);
+                }
+                call.CopyOut(call.Arg(1), handles.data(), handles.size() * sizeof(std::uint32_t));
+            }
+            reported = produced;
+        }
+        if (call.Arg(3) != 0) {
+            call.CopyOut(call.Arg(3), &reported, sizeof(reported));
+        }
+        Log("eglGetConfigs(display=" + std::to_string(call.Arg(0)) + " count=" +
+            std::to_string(count) + ") -> " + std::to_string(result) + " found=" +
+            std::to_string(found) + " reported=" + std::to_string(reported));
+        call.Return(static_cast<std::uint32_t>(result));
+    });
     registry.Add("eglChooseConfig", [](HleCall& call) {
         using Function = int (*)(void*, const int*, void**, int, int*);
         const auto function = reinterpret_cast<Function>(EglSymbol("eglChooseConfig"));
@@ -2169,21 +2204,31 @@ void RegisterAndroidFunctions(HleRegistry& registry) {
                 }
             }
         }
-        if (result != 0 && call.Arg(2) != 0 && count > 0) {
-            const int produced = std::min(found, count);
-            std::vector<std::uint32_t> handles(static_cast<std::size_t>(produced), 0);
-            for (int i = 0; i < produced; ++i) {
-                handles[static_cast<std::size_t>(i)] =
-                    RegisterHostHandle(configs[static_cast<std::size_t>(i)]);
+        // EGL 1.4 spec: when `configs` is non-null, `*num_config` must receive
+        // the number of configs actually written (<= config_size), never the
+        // larger internal buffer's match count. Callers like EA Ignite (FIFA 16)
+        // pass config_size=1 and check `num_config == 1`; returning found=4 on
+        // Mali caused them to discard the config and pass config=0 (surfaceless).
+        int reported = found;
+        if (result != 0 && call.Arg(2) != 0) {
+            const int produced = count > 0 ? std::min(found, count) : 0;
+            if (produced > 0) {
+                std::vector<std::uint32_t> handles(static_cast<std::size_t>(produced), 0);
+                for (int i = 0; i < produced; ++i) {
+                    handles[static_cast<std::size_t>(i)] =
+                        RegisterHostHandle(configs[static_cast<std::size_t>(i)]);
+                }
+                call.CopyOut(call.Arg(2), handles.data(), handles.size() * sizeof(std::uint32_t));
             }
-            call.CopyOut(call.Arg(2), handles.data(), handles.size() * sizeof(std::uint32_t));
+            reported = produced;
         }
         if (call.Arg(4) != 0) {
-            call.CopyOut(call.Arg(4), &found, sizeof(found));
+            call.CopyOut(call.Arg(4), &reported, sizeof(reported));
         }
         std::string line = "eglChooseConfig(display=" + std::to_string(call.Arg(0)) + " count=" +
                            std::to_string(count) + ") -> " + std::to_string(result) + " found=" +
-                           std::to_string(found) + " err=";
+                           std::to_string(found) + " reported=" + std::to_string(reported) +
+                           " err=";
         {
             using GetError = int (*)(void);
             const auto get_error = reinterpret_cast<GetError>(EglSymbol("eglGetError"));

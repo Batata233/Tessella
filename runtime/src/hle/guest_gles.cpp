@@ -23,6 +23,7 @@
 #include "tessella/guest_arena.h"
 #include "tessella/guest_modules.h"
 #include "tessella/hle.h"
+#include "tessella/host_gpu_quirks.h"
 #include "tessella/handles.h"
 #include "tessella/image_enhance.h"
 #include "tessella/last_run_report.h"
@@ -792,6 +793,14 @@ std::vector<int> AdvertisedCompressedFormats(PendingGlError& pending) {
     };
     for (const unsigned format : kSoftwareCompressedFormats) {
         push_unique(static_cast<int>(format));
+    }
+    // Only advertise SW-decoded ATC enums when the host driver lacks native ATC
+    // (e.g. Arm Mali). On Adreno (`native_atc == true`), the driver's own list
+    // below already supplies them natively and stays 100% untouched.
+    if (CurrentHostGpuQuirks().emulate_atc) {
+        push_unique(0x8c92);  // GL_ATC_RGB_AMD
+        push_unique(0x8c93);  // GL_ATC_RGBA_EXPLICIT_ALPHA_AMD
+        push_unique(0x87ee);  // GL_ATC_RGBA_INTERPOLATED_ALPHA_AMD
     }
     const int raw = DriverCompressedFormatCountRaw(pending);
     if (raw > 0 && raw <= kMaxDriverFormats) {
@@ -1786,16 +1795,26 @@ bool HasGlExtensionToken(const char* extensions, std::string_view token) {
     return false;
 }
 
-bool HostDriverSupportsAtc() {
-    static const bool supported = [] {
-        const auto get_string = Gl<const unsigned char* (*)(unsigned int)>("glGetString");
-        if (get_string == nullptr) {
-            return false;
+bool ContainsAsciiCaseInsensitive(std::string_view haystack, std::string_view needle) {
+    if (needle.empty() || haystack.size() < needle.size()) {
+        return false;
+    }
+    const auto lower = [](char c) -> char {
+        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+    };
+    for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i) {
+        bool match = true;
+        for (std::size_t j = 0; j < needle.size(); ++j) {
+            if (lower(haystack[i + j]) != lower(needle[j])) {
+                match = false;
+                break;
+            }
         }
-        const char* ext = reinterpret_cast<const char*>(get_string(0x1f03 /* GL_EXTENSIONS */));
-        return HasGlExtensionToken(ext, "GL_AMD_compressed_ATC_texture");
-    }();
-    return supported;
+        if (match) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool IsSoftwareDecodedCompressedFormat(unsigned format) {
@@ -1814,8 +1833,8 @@ bool IsSoftwareDecodedCompressedFormat(unsigned format) {
         case kAtcRgbaExplicitAmd:
         case kAtcRgbaInterpolatedAmd:
             // Adreno supports ATC natively in hardware; Arm Mali and other GPUs
-            // reject 0x8C92/0x8C93/0x87EE with GL_INVALID_ENUM, so decode in SW.
-            return !HostDriverSupportsAtc();
+            // without GL_AMD_compressed_ATC_texture decode in SW.
+            return CurrentHostGpuQuirks().emulate_atc;
         default:
             return false;
     }
@@ -2492,6 +2511,21 @@ std::vector<std::string> AdvertisedExtensions() {
         }
         if (!present) {
             out.emplace_back(required);
+        }
+    }
+    // Advertise GL_AMD_compressed_ATC_texture ONLY when the host driver lacks
+    // native ATC and our SW ATC decoder is active (e.g. Arm Mali). On Adreno,
+    // `emulate_atc` is false and the driver's native entry above is preserved.
+    if (CurrentHostGpuQuirks().emulate_atc) {
+        bool present = false;
+        for (const std::string& name : out) {
+            if (name == "GL_AMD_compressed_ATC_texture") {
+                present = true;
+                break;
+            }
+        }
+        if (!present) {
+            out.emplace_back("GL_AMD_compressed_ATC_texture");
         }
     }
     {
@@ -3171,8 +3205,8 @@ bool FixFragDepthShader(unsigned int shader, void (*compile)(unsigned int)) {
     if (try_compile(fallback)) {
         if (LogAllowed("gles-fragdepth-fallback", 4)) {
             TESSELLA_LOG_INFO("Tessella",
-                              "gles: shader %u compiled after gl_FragDepth local fallback rewrite",
-                              shader);
+                              "gles: shader %u compiled after gl_FragDepth local fallback rewrite (len=%zu)",
+                              shader, original.size());
         }
         return true;
     }
@@ -3181,6 +3215,75 @@ bool FixFragDepthShader(unsigned int shader, void (*compile)(unsigned int)) {
     set_source(shader, 1, &ptr, &len);
     compile(shader);
     return false;
+}
+
+HostGpuQuirks DetectHostGpuQuirks(const char* vendor, const char* renderer,
+                                  const char* raw_extensions) {
+    HostGpuQuirks quirks;
+    if (vendor != nullptr) {
+        quirks.vendor = vendor;
+    }
+    if (renderer != nullptr) {
+        quirks.renderer = renderer;
+    }
+    quirks.is_arm_mali = ContainsAsciiCaseInsensitive(quirks.renderer, "mali") ||
+                         ContainsAsciiCaseInsensitive(quirks.vendor, "arm");
+    quirks.is_adreno = ContainsAsciiCaseInsensitive(quirks.renderer, "adreno") ||
+                       ContainsAsciiCaseInsensitive(quirks.vendor, "qualcomm");
+    quirks.native_atc = HasGlExtensionToken(raw_extensions, "GL_AMD_compressed_ATC_texture");
+    quirks.emulate_atc = !quirks.native_atc;
+    quirks.mali_quirks = quirks.is_arm_mali;
+    return quirks;
+}
+
+const HostGpuQuirks& CurrentHostGpuQuirks() {
+    static std::mutex mutex;
+    static HostGpuQuirks cached;
+    static bool initialized = false;
+    {
+        const std::lock_guard lock(mutex);
+        if (initialized) {
+            return cached;
+        }
+    }
+    const int version = CurrentContextVersion();
+    const bool legacy = version == 1;
+    const auto get_string =
+        legacy ? Gl1<const unsigned char* (*)(unsigned int)>("glGetString")
+               : Gl<const unsigned char* (*)(unsigned int)>("glGetString");
+    if (get_string == nullptr) {
+        static const HostGpuQuirks fallback{};
+        return fallback;
+    }
+    const char* vendor = reinterpret_cast<const char*>(get_string(0x1f00 /* GL_VENDOR */));
+    const char* renderer = reinterpret_cast<const char*>(get_string(0x1f01 /* GL_RENDERER */));
+    if (vendor == nullptr && renderer == nullptr) {
+        // No current EGL context yet: return safe defaults without caching.
+        static const HostGpuQuirks uninitialized{};
+        return uninitialized;
+    }
+    std::string raw_ext_joined;
+    const auto driver_exts = DriverExtensions();
+    for (const std::string& e : driver_exts) {
+        if (!raw_ext_joined.empty()) {
+            raw_ext_joined += ' ';
+        }
+        raw_ext_joined += e;
+    }
+    HostGpuQuirks detected = DetectHostGpuQuirks(vendor, renderer, raw_ext_joined.c_str());
+    const std::lock_guard lock(mutex);
+    if (!initialized) {
+        cached = std::move(detected);
+        initialized = true;
+        TESSELLA_LOG_INFO(
+            "Tessella",
+            "gles: host_gpu vendor='%s' renderer='%s' mali_quirks=%s sw_atc=%s native_atc=%s",
+            cached.vendor.c_str(), cached.renderer.c_str(),
+            cached.mali_quirks ? "true" : "false",
+            cached.emulate_atc ? "true" : "false",
+            cached.native_atc ? "true" : "false");
+    }
+    return cached;
 }
 
 // Tessella: the OpenGL ES 3.0 entry points that had no handler. GL_VERSION
@@ -7496,7 +7599,13 @@ void RegisterGlesFunctions(HleRegistry& registry) {
     });
     registry.Add("glCheckFramebufferStatus", [](HleCall& call) {
         static const auto function = Gl<unsigned int (*)(unsigned int)>("glCheckFramebufferStatus");
-        call.Return(function != nullptr ? function(call.Arg(0)) : 0);
+        const unsigned int status = function != nullptr ? function(call.Arg(0)) : 0;
+        if (status != 0x8cd5u /* GL_FRAMEBUFFER_COMPLETE */ &&
+            LogAllowed("gles-fbo-incomplete", 8)) {
+            TESSELLA_LOG_WARN("Tessella", "gles: glCheckFramebufferStatus(0x%x) -> 0x%x",
+                              call.Arg(0), status);
+        }
+        call.Return(status);
     });
     registry.Add("glIsFramebuffer", [](HleCall& call) {
         static const auto function = Gl<unsigned char (*)(unsigned int)>("glIsFramebuffer");

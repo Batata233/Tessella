@@ -13,6 +13,7 @@
 #include "tessella/a32_machine.h"
 #include "tessella/guest_arena.h"
 #include "tessella/hle.h"
+#include "tessella/host_gpu_quirks.h"
 #include "tessella/tessella_tweaks.h"
 
 namespace {
@@ -642,9 +643,41 @@ void TestAtcDecoders() {
           "ATC_RGBA_INTERPOLATED_ALPHA (0x87EE) software decode preserves interpolated alpha");
 }
 
+void TestHostGpuQuirks() {
+    printf("unit: HostGpuQuirks (Mali ON vs non-Mali OFF)\n");
+
+    const auto mali = tessella::DetectHostGpuQuirks(
+        "ARM", "Mali-G615 MC6",
+        "GL_OES_packed_depth_stencil GL_OES_compressed_ETC1_RGB8_texture");
+    Check(mali.is_arm_mali && !mali.is_adreno && mali.mali_quirks &&
+              !mali.native_atc && mali.emulate_atc,
+          "Mali-G615 without ATC enables mali_quirks=true and emulate_atc=true");
+
+    const auto adreno = tessella::DetectHostGpuQuirks(
+        "Qualcomm", "Adreno (TM) 830",
+        "GL_OES_packed_depth_stencil GL_AMD_compressed_ATC_texture GL_EXT_sRGB");
+    Check(!adreno.is_arm_mali && adreno.is_adreno && !adreno.mali_quirks &&
+              adreno.native_atc && !adreno.emulate_atc,
+          "Adreno 830 with native ATC keeps mali_quirks=false and emulate_atc=false");
+
+    const auto powervr = tessella::DetectHostGpuQuirks(
+        "Imagination Technologies", "PowerVR Rogue GE8320",
+        "GL_IMG_texture_compression_pvrtc");
+    Check(!powervr.is_arm_mali && !powervr.is_adreno && !powervr.mali_quirks &&
+              !powervr.native_atc && powervr.emulate_atc,
+          "Non-Mali GPU without ATC keeps mali_quirks=false while enabling emulate_atc=true");
+
+    const auto xclipse = tessella::DetectHostGpuQuirks(
+        "Samsung Electronics Co., Ltd.", "ANGLE (Samsung Xclipse 940) on Vulkan",
+        "GL_AMD_compressed_ATC_texture");
+    Check(!xclipse.is_arm_mali && !xclipse.mali_quirks && xclipse.native_atc && !xclipse.emulate_atc,
+          "Xclipse with native ATC keeps mali_quirks=false and emulate_atc=false");
+}
+
 }  // namespace
 
 int main() {
+    TestHostGpuQuirks();
     TestS3tcAndEtc1Decoders();
     TestPvrtcDecoders();
     TestAtcDecoders();
