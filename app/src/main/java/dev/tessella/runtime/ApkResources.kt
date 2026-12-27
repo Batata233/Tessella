@@ -31,19 +31,69 @@ object ApkResources {
     // resolves to nothing and the first View constructor throws.
     private const val FRAMEWORK_RESOURCES = "/system/framework/framework-res.apk"
 
-    fun of(context: Context, path: String, screen: Screen? = null): Resources? = runCatching {
-        val constructor = AssetManager::class.java.getDeclaredConstructor()
-        constructor.isAccessible = true
-        val assets = constructor.newInstance() as AssetManager
-        val addAssetPath = AssetManager::class.java
-            .getDeclaredMethod("addAssetPath", String::class.java)
-        addAssetPath.isAccessible = true
+    /** Directory alongside an imported APK where preserved resource split APKs live. */
+    fun splitsDirFor(apkPath: String): File {
+        val apk = File(apkPath)
+        val parent = apk.parentFile ?: GuestStorage.root()
+        return File(File(parent, "splits"), apk.nameWithoutExtension)
+    }
+
+    /** Returns sorted split APK paths carrying resources for [apkPath], if any. */
+    fun splitResourcePaths(apkPath: String): List<String> {
+        val dir = splitsDirFor(apkPath)
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles { file -> file.isFile && file.extension.equals("apk", ignoreCase = true) }
+            ?.sortedBy { it.name }
+            ?.map { it.absolutePath }
+            .orEmpty()
+    }
+
+    private fun newAssetManager(): AssetManager {
+        val ctor = runCatching {
+            AssetManager::class.java.getDeclaredConstructor()
+        }.getOrNull() ?: GuestNatives.platformConstructor(AssetManager::class.java, "()V")
+            ?: error("AssetManager constructor unavailable")
+        ctor.isAccessible = true
+        return ctor.newInstance() as AssetManager
+    }
+
+    private val addAssetPathMethod: java.lang.reflect.Method? by lazy {
+        runCatching {
+            AssetManager::class.java.getDeclaredMethod("addAssetPath", String::class.java)
+        }.getOrNull()?.apply { isAccessible = true }
+            ?: runCatching {
+                GuestNatives.platformMethod(
+                    AssetManager::class.java,
+                    "addAssetPath",
+                    "(Ljava/lang/String;)I",
+                )?.apply { isAccessible = true }
+            }.getOrNull()
+    }
+
+    /** Safely adds an APK or asset overlay ZIP path to [assets] (works on non-debuggable Release builds). */
+    fun addAssetPath(assets: AssetManager, path: String): Boolean {
+        val method = addAssetPathMethod ?: return false
+        val cookie = runCatching { method.invoke(assets, path) as? Int ?: 0 }.getOrDefault(0)
+        return cookie != 0
+    }
+
+    private fun attachApkAndSplits(assets: AssetManager, path: String): Boolean {
         // The framework goes in first: the archive's own resources are an
         // overlay on top of it, and a reference the archive does not define
         // has to fall through to the platform's copy.
-        addAssetPath.invoke(assets, FRAMEWORK_RESOURCES)
-        val cookie = addAssetPath.invoke(assets, path) as Int
-        if (cookie == 0) {
+        addAssetPath(assets, FRAMEWORK_RESOURCES)
+        if (!addAssetPath(assets, path)) {
+            return false
+        }
+        for (splitPath in splitResourcePaths(path)) {
+            addAssetPath(assets, splitPath)
+        }
+        return true
+    }
+
+    fun of(context: Context, path: String, screen: Screen? = null): Resources? = runCatching {
+        val assets = newAssetManager()
+        if (!attachApkAndSplits(assets, path)) {
             return@runCatching null
         }
         // The archive is told how big its screen is, and it answers from these
@@ -115,14 +165,8 @@ object ApkResources {
      * [base] reads through would change what [base] answers as well.
      */
     fun configured(base: Resources, path: String, override: Configuration): Resources? = runCatching {
-        val constructor = AssetManager::class.java.getDeclaredConstructor()
-        constructor.isAccessible = true
-        val assets = constructor.newInstance() as AssetManager
-        val addAssetPath = AssetManager::class.java
-            .getDeclaredMethod("addAssetPath", String::class.java)
-        addAssetPath.isAccessible = true
-        addAssetPath.invoke(assets, FRAMEWORK_RESOURCES)
-        if (addAssetPath.invoke(assets, path) as Int == 0) {
+        val assets = newAssetManager()
+        if (!attachApkAndSplits(assets, path)) {
             return@runCatching null
         }
         val metrics = DisplayMetrics().apply { setTo(base.displayMetrics) }
@@ -193,7 +237,16 @@ object ApkResources {
      * what the launcher would have shown. A transparent or odd result is
      * preferable to a letter: the tile then looks like the application.
      */
-    private fun archived(apkPath: String): Bitmap? = runCatching {
+    private fun archived(apkPath: String): Bitmap? {
+        val candidates = listOf(apkPath) + splitResourcePaths(apkPath)
+        for (candidate in candidates) {
+            val bitmap = archivedFromArchive(candidate)
+            if (bitmap != null) return bitmap
+        }
+        return null
+    }
+
+    private fun archivedFromArchive(apkPath: String): Bitmap? = runCatching {
         ZipFile(apkPath).use { zip ->
             val best = zip.entries().asSequence()
                 .filter { ICON_ENTRY.matches(it.name) }

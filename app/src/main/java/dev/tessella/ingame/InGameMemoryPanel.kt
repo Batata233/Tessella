@@ -88,15 +88,7 @@ fun InGameMemoryPanel(
     val writeOkMsg = stringResource(R.string.cheats_write_ok)
     val writeFailedMsg = stringResource(R.string.cheats_write_failed)
 
-    fun parseInput(text: String): Long? {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return null
-        return if (width == GuestCheats.Width.FLOAT) {
-            trimmed.replace(',', '.').toDoubleOrNull()?.toLong()
-        } else {
-            trimmed.toLongOrNull()
-        }
-    }
+    fun parseInput(text: String): Long? = GuestCheats.encodeValue(width, text)
 
     fun runScan(isNew: Boolean, compare: GuestCheats.Compare) {
         if (busy) return
@@ -267,7 +259,7 @@ fun InGameMemoryPanel(
                         }
                         BasicTextField(
                             value = valueText,
-                            onValueChange = { valueText = it },
+                            onValueChange = { valueText = GuestCheats.sanitizeInput(width, it) },
                             singleLine = true,
                             textStyle = TextStyle(
                                 color = Color.White,
@@ -275,7 +267,9 @@ fun InGameMemoryPanel(
                                 fontFamily = FontFamily.Monospace,
                             ),
                             cursorBrush = SolidColor(accentColor),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (width == GuestCheats.Width.FLOAT) KeyboardType.Decimal else KeyboardType.Number,
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -392,7 +386,7 @@ fun InGameMemoryPanel(
                             }
                             BasicTextField(
                                 value = editText,
-                                onValueChange = { editText = it },
+                                onValueChange = { editText = GuestCheats.sanitizeInput(width, it) },
                                 singleLine = true,
                                 textStyle = TextStyle(
                                     color = Color.White,
@@ -400,7 +394,9 @@ fun InGameMemoryPanel(
                                     fontFamily = FontFamily.Monospace,
                                 ),
                                 cursorBrush = SolidColor(accentColor),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = if (width == GuestCheats.Width.FLOAT) KeyboardType.Decimal else KeyboardType.Number,
+                                ),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -434,7 +430,7 @@ fun InGameMemoryPanel(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = hit.value.toString(),
+                                    text = GuestCheats.formatValue(width, hit.value),
                                     color = mutedText,
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,

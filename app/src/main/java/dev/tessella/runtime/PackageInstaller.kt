@@ -342,6 +342,51 @@ object PackageInstaller {
         )
     }
 
+    /** Returns true when [splitApk] carries a compiled resource table (`resources.arsc`). */
+    internal fun hasResourceTable(splitApk: File): Boolean = runCatching {
+        ZipFile(splitApk).use { zip -> zip.getEntry("resources.arsc") != null }
+    }.getOrDefault(false)
+
+    /**
+     * Preserves resource-bearing split APKs (`config.xxhdpi.apk`, `config.<lang>.apk`,
+     * feature splits with `resources.arsc`) beside the installed base APK so
+     * [ApkResources] can attach every split to `AssetManager` without losing
+     * compiled resource tables discarded during [mergeSplits].
+     */
+    internal fun preserveResourceSplits(
+        splitApks: List<File>,
+        installedApkPath: String,
+    ): Int {
+        val resourceSplits = splitApks.filter { it.isFile && hasResourceTable(it) }
+        val targetDir = ApkResources.splitsDirFor(installedApkPath)
+        targetDir.deleteRecursively()
+        if (resourceSplits.isEmpty()) return 0
+        if (!targetDir.mkdirs() && !targetDir.isDirectory) return 0
+        var preserved = 0
+        for ((index, split) in resourceSplits.withIndex()) {
+            val safeName = split.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val fileName = if (safeName.endsWith(".apk", ignoreCase = true)) {
+                "${index}_$safeName"
+            } else {
+                "${index}_$safeName.apk"
+            }
+            val dest = File(targetDir, fileName)
+            val part = File(targetDir, "$fileName.part")
+            part.delete()
+            val ok = runCatching {
+                split.copyTo(part, overwrite = true)
+                dest.delete()
+                part.renameTo(dest)
+            }.getOrDefault(false)
+            if (ok) {
+                preserved++
+            } else {
+                part.delete()
+            }
+        }
+        return preserved
+    }
+
     /**
      * Merges a base split APK and compatible configuration/feature splits into a
      * single APK archive cleanly readable by GuestLauncher, Library, and ApkResources.
@@ -644,9 +689,9 @@ object PackageInstaller {
 
             var apkToImport = baseFile
             var merged = false
+            val extractedSplits = ArrayList<File>(inspection.splitApks.size)
             if (inspection.splitApks.isNotEmpty()) {
                 onProgress(InstallStage.MERGING_SPLITS, 30)
-                val extractedSplits = ArrayList<File>(inspection.splitApks.size)
                 for ((idx, split) in inspection.splitApks.withIndex()) {
                     if (cancelled()) {
                         return InstallSummary(null, false, inspection.kind, 0, 0, false, "cancelled")
@@ -683,6 +728,15 @@ object PackageInstaller {
                 )
             }
             val duplicate = importResult is Library.Import.Duplicate
+            if (extractedSplits.isNotEmpty()) {
+                val preserved = preserveResourceSplits(extractedSplits, app.path)
+                if (preserved > 0) {
+                    TessellaLog.i(
+                        "Tessella",
+                        "splits: preserved $preserved resource split(s) for ${app.packageName}",
+                    )
+                }
+            }
 
             // Always extract OBBs/data even if the APK itself was already present,
             // so re-installing a bundle restores missing expansion files cleanly.

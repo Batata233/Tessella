@@ -72,6 +72,7 @@ class Library(private val context: Context) {
 
     fun delete(app: ApkInfo) {
         File(app.path).delete()
+        ApkResources.splitsDirFor(app.path).deleteRecursively()
         app.iconPath?.let { File(it).delete() }
     }
 

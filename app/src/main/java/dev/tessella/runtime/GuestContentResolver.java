@@ -41,13 +41,26 @@ final class GuestContentResolver extends ContentResolver {
         super(context);
         this.system = system;
         this.providers = providers;
-        this.acquire = find("acquireProvider", new Class<?>[] {Context.class, String.class});
-        this.acquireUnstable =
-                find("acquireUnstableProvider", new Class<?>[] {Context.class, String.class});
-        this.release = find("releaseProvider", new Class<?>[] {IContentProvider.class});
-        this.releaseUnstable =
-                find("releaseUnstableProvider", new Class<?>[] {IContentProvider.class});
-        this.died = find("unstableProviderDied", new Class<?>[] {IContentProvider.class});
+        this.acquire = find(
+                "acquireProvider",
+                new Class<?>[] {Context.class, String.class},
+                "(Landroid/content/Context;Ljava/lang/String;)Landroid/content/IContentProvider;");
+        this.acquireUnstable = find(
+                "acquireUnstableProvider",
+                new Class<?>[] {Context.class, String.class},
+                "(Landroid/content/Context;Ljava/lang/String;)Landroid/content/IContentProvider;");
+        this.release = find(
+                "releaseProvider",
+                new Class<?>[] {IContentProvider.class},
+                "(Landroid/content/IContentProvider;)Z");
+        this.releaseUnstable = find(
+                "releaseUnstableProvider",
+                new Class<?>[] {IContentProvider.class},
+                "(Landroid/content/IContentProvider;)Z");
+        this.died = find(
+                "unstableProviderDied",
+                new Class<?>[] {IContentProvider.class},
+                "(Landroid/content/IContentProvider;)V");
     }
 
     // Not annotated: android.jar does not declare these, they are abstract in
@@ -118,14 +131,24 @@ final class GuestContentResolver extends ContentResolver {
         }
     }
 
-    private static Method find(String name, Class<?>[] types) {
+    private static Method find(String name, Class<?>[] types, String jniSignature) {
         try {
             Method method = ContentResolver.class.getDeclaredMethod(name, types);
             method.setAccessible(true);
             return method;
-        } catch (NoSuchMethodException | RuntimeException error) {
-            TessellaLog.INSTANCE.e(TAG, "content resolver: no " + name, error);
-            return null;
+        } catch (NoSuchMethodException | RuntimeException ignored) {
+            // Fall through to frame-free native lookup for non-debuggable Release builds.
         }
+        try {
+            Method method = GuestNatives.INSTANCE.platformMethod(
+                    ContentResolver.class, name, jniSignature);
+            if (method != null) {
+                method.setAccessible(true);
+                return method;
+            }
+        } catch (Throwable error) {
+            TessellaLog.INSTANCE.e(TAG, "content resolver: no " + name, error);
+        }
+        return null;
     }
 }

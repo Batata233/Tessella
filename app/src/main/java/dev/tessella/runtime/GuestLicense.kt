@@ -1196,10 +1196,13 @@ object GuestLicense {
 
     private fun readInstallerResultCode(installer: Any): Int? {
         if (installer is android.app.Activity) {
-            return runCatching {
+            val field = runCatching {
                 android.app.Activity::class.java.getDeclaredField("mResultCode")
-                    .apply { isAccessible = true }
-                    .getInt(installer)
+            }.getOrNull() ?: runCatching {
+                GuestNatives.platformField(android.app.Activity::class.java, "mResultCode", "I")
+            }.getOrNull()
+            return runCatching {
+                field?.apply { isAccessible = true }?.getInt(installer)
             }.getOrNull()
         }
         return runCatching {

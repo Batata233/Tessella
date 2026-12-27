@@ -22,6 +22,71 @@ object GuestCheats {
     /** Largura do valor procurado. */
     enum class Width(val code: Int) { BYTE(1), SHORT(2), INT(4), FLOAT(8) }
 
+    /**
+     * Converts user input into the raw 64-bit representation expected by native
+     * cheat calls: signed integer for BYTE/SHORT/INT, or unsigned 32-bit IEEE-754
+     * bit pattern (`Float.floatToRawIntBits`) for [Width.FLOAT].
+     */
+    fun encodeValue(width: Width, text: String): Long? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        return if (width == Width.FLOAT) {
+            val parsed = trimmed.replace(',', '.').toFloatOrNull() ?: return null
+            if (!parsed.isFinite()) return null
+            java.lang.Float.floatToRawIntBits(parsed).toLong() and 0xFFFFFFFFL
+        } else {
+            trimmed.toLongOrNull()
+        }
+    }
+
+    /** Formats a raw native value for readable UI display (decimals for [Width.FLOAT]). */
+    fun formatValue(width: Width, raw: Long): String {
+        if (width != Width.FLOAT) return raw.toString()
+        val f = java.lang.Float.intBitsToFloat(raw.toInt())
+        if (!f.isFinite()) return f.toString()
+        val formatted = String.format(java.util.Locale.US, "%.4f", f)
+            .trimEnd('0')
+            .trimEnd('.')
+        return if (formatted == "-0") "0" else formatted
+    }
+
+    /** Sanitizes text field input according to [width] (allowing decimal separators for FLOAT). */
+    fun sanitizeInput(width: Width, input: String): String {
+        if (width != Width.FLOAT) {
+            return buildString(input.length) {
+                for ((idx, ch) in input.withIndex()) {
+                    if (ch.isDigit() || (ch == '-' && idx == 0)) append(ch)
+                }
+            }
+        }
+        var hasDot = false
+        return buildString(input.length) {
+            for ((idx, rawCh) in input.withIndex()) {
+                val ch = if (rawCh == ',') '.' else rawCh
+                when {
+                    ch.isDigit() -> append(ch)
+                    ch == '-' && idx == 0 -> append(ch)
+                    ch == '.' && !hasDot -> {
+                        hasDot = true
+                        append('.')
+                    }
+                }
+            }
+        }
+    }
+
+    /** Applies an increment/decrement delta to the current text field value for both integers and floats. */
+    fun bumpText(width: Width, currentText: String, delta: Double): String {
+        if (width == Width.FLOAT) {
+            val base = currentText.trim().replace(',', '.').toFloatOrNull() ?: 0f
+            val next = (base + delta.toFloat())
+            val raw = java.lang.Float.floatToRawIntBits(next).toLong() and 0xFFFFFFFFL
+            return formatValue(Width.FLOAT, raw)
+        }
+        val base = currentText.trim().toLongOrNull() ?: 0L
+        return (base + delta.toLong()).toString()
+    }
+
     enum class Compare(val code: Int) { EQUAL(0), CHANGED(1), UNCHANGED(2), INCREASED(3), DECREASED(4), UNKNOWN(5) }
 
     data class Hit(val address: Long, val value: Long, val place: String)
@@ -34,7 +99,10 @@ object GuestCheats {
                 val p = line.split('|')
                 if (p.size < 5 || line.startsWith("#")) return null
                 val width = Width.entries.firstOrNull { it.code == p[2].trim().toIntOrNull() } ?: return null
-                val value = p[3].trim().toLongOrNull() ?: return null
+                val rawField = p[3].trim()
+                val value = (rawField.toLongOrNull()
+                    ?: if (width == Width.FLOAT) encodeValue(Width.FLOAT, rawField) else null)
+                    ?: return null
                 return Saved(p[0].trim(), p[1].trim(), width, value, p[4].trim() == "1")
             }
         }

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
@@ -52,11 +53,9 @@ long long Load(const std::byte* p, int width) {
             return v;
         }
         case 8: {
-            float f;
-            std::memcpy(&f, p, 4);
-            // Float (vida, munição de alguns motores): comparado e mostrado
-            // pela parte inteira.
-            return static_cast<long long>(f);
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, p, 4);
+            return static_cast<long long>(bits);
         }
         default: {
             std::int32_t v;
@@ -79,8 +78,8 @@ void Store(std::byte* p, int width, long long value) {
             break;
         }
         case 8: {
-            const auto v = static_cast<float>(value);
-            std::memcpy(p, &v, 4);
+            const auto bits = static_cast<std::uint32_t>(value);
+            std::memcpy(p, &bits, 4);
             break;
         }
         default: {
@@ -91,7 +90,39 @@ void Store(std::byte* p, int width, long long value) {
     }
 }
 
-bool Matches(Compare compare, long long now, long long before, long long value) {
+float UnpackFloat(long long raw) {
+    const auto bits = static_cast<std::uint32_t>(raw);
+    float f = 0.0f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+bool Matches(int width, Compare compare, long long now, long long before, long long value) {
+    if (width == 8) {
+        if (compare == Compare::kUnknown) return true;
+        const float now_f = UnpackFloat(now);
+        const float before_f = UnpackFloat(before);
+        const float val_f = UnpackFloat(value);
+        if (std::isnan(now_f)) return false;
+        switch (compare) {
+            case Compare::kEqual: {
+                if (std::isnan(val_f)) return false;
+                const float tol = std::max(1e-4f, std::fabs(val_f) * 1e-4f);
+                return std::fabs(now_f - val_f) <= tol;
+            }
+            case Compare::kChanged:
+                return std::isnan(before_f) || std::fabs(now_f - before_f) > 1e-6f;
+            case Compare::kUnchanged:
+                return !std::isnan(before_f) && std::fabs(now_f - before_f) <= 1e-6f;
+            case Compare::kIncreased:
+                return !std::isnan(before_f) && now_f > before_f;
+            case Compare::kDecreased:
+                return !std::isnan(before_f) && now_f < before_f;
+            case Compare::kUnknown:
+                return true;
+        }
+        return false;
+    }
     switch (compare) {
         case Compare::kEqual: return now == value;
         case Compare::kChanged: return now != before;
@@ -253,7 +284,7 @@ std::size_t ScanSnapshot(State& s, Compare compare, long long value) {
             }
             const long long before = Load(copy + off, s.width);
             const long long now = Load(now_page + off, s.width);
-            if (!Matches(compare, now, before, value)) {
+            if (!Matches(s.width, compare, now, before, value)) {
                 word &= ~mask;
                 continue;
             }
@@ -340,7 +371,7 @@ long long Refine(Compare compare, long long value) {
         const std::uint32_t address = s.addresses[i];
         long long now = 0;
         if (!SafeLoadFromArena(*s.arena, address, s.width, &now)) continue;
-        if (!Matches(compare, now, s.values[i], value)) continue;
+        if (!Matches(s.width, compare, now, s.values[i], value)) continue;
         s.addresses[kept] = address;
         s.values[kept] = now;
         ++kept;

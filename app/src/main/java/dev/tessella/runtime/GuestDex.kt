@@ -92,7 +92,7 @@ import java.util.zip.ZipFile
 object GuestDex {
 
     /** Bump when the rewrite rules or the cache layout change. */
-    private const val CACHE_VERSION = 67
+    internal const val CACHE_VERSION = 67
 
     private const val CACHE_MARKER = ".ok"
     private const val DEX_CLASS_LOADER_CLASS = "Ldalvik/system/DexClassLoader;"
@@ -663,6 +663,141 @@ object GuestDex {
             } else {
                 emptyList()
             }
+    }
+
+    /**
+     * Rewrites a dynamically loaded `.dex`, `.jar`, or `.apk` into [destination]
+     * using the same rewrite rules applied to the guest's primary APK dexes.
+     * Returns true when [destination] was populated (either rewritten or copied).
+     */
+    internal fun rewriteArchiveOrDex(
+        source: File,
+        destination: File,
+        packageName: String,
+        data: File,
+        obb: File,
+        cpuInfo: String,
+        offlineLicense: Boolean,
+        externalRoot: String = GuestStorage.root().absolutePath,
+    ): Boolean {
+        if (!source.isFile) return false
+        val header = ByteArray(4)
+        val read = source.inputStream().use { it.read(header) }
+        val isDex = read == 4 &&
+            header[0] == 'd'.code.toByte() &&
+            header[1] == 'e'.code.toByte() &&
+            header[2] == 'x'.code.toByte() &&
+            header[3] == '\n'.code.toByte()
+        if (isDex) {
+            source.copyTo(destination, overwrite = true)
+            if (packageName.isNotEmpty()) {
+                rewrite(destination, packageName, data, obb, cpuInfo, offlineLicense, null, externalRoot)
+            }
+            return true
+        }
+        val isZip = read == 4 &&
+            header[0] == 0x50.toByte() &&
+            header[1] == 0x4B.toByte() &&
+            header[2] == 0x03.toByte() &&
+            header[3] == 0x04.toByte()
+        if (!isZip || packageName.isEmpty()) {
+            source.copyTo(destination, overwrite = true)
+            return true
+        }
+        val workDir = File(destination.parentFile ?: source.parentFile, ".dyn-${System.nanoTime()}").apply {
+            mkdirs()
+        }
+        return try {
+            var anyDexRewritten = false
+            val rewrittenEntries = LinkedHashMap<String, File>()
+            ZipFile(source).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    val name = entry.name
+                    val isRootDex = !name.contains('/') && name.endsWith(".dex", ignoreCase = true)
+                    if (!isRootDex) continue
+                    val tempDex = File(workDir, name)
+                    zip.getInputStream(entry).use { input ->
+                        tempDex.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    val beforeLen = tempDex.length()
+                    val beforeHash = sha256File(tempDex)
+                    rewrite(tempDex, packageName, data, obb, cpuInfo, offlineLicense, null, externalRoot)
+                    if (tempDex.length() != beforeLen || sha256File(tempDex) != beforeHash) {
+                        anyDexRewritten = true
+                    }
+                    rewrittenEntries[name] = tempDex
+                }
+            }
+            if (!anyDexRewritten) {
+                source.copyTo(destination, overwrite = true)
+                return true
+            }
+            ZipFile(source).use { zip ->
+                java.util.zip.ZipOutputStream(destination.outputStream().buffered()).use { out ->
+                    val buffer = ByteArray(1 shl 15)
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        if (entry.isDirectory) continue
+                        val name = entry.name
+                        if (name.startsWith("META-INF/") && (
+                                name.endsWith(".SF", true) ||
+                                    name.endsWith(".RSA", true) ||
+                                    name.endsWith(".DSA", true) ||
+                                    name.endsWith(".EC", true) ||
+                                    name.equals("META-INF/MANIFEST.MF", true)
+                                )
+                        ) {
+                            continue
+                        }
+                        val outEntry = java.util.zip.ZipEntry(name)
+                        out.putNextEntry(outEntry)
+                        val replacement = rewrittenEntries[name]
+                        if (replacement != null) {
+                            replacement.inputStream().use { input ->
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    out.write(buffer, 0, count)
+                                }
+                            }
+                        } else {
+                            zip.getInputStream(entry).use { input ->
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    out.write(buffer, 0, count)
+                                }
+                            }
+                        }
+                        out.closeEntry()
+                    }
+                }
+            }
+            true
+        } catch (error: Throwable) {
+            TessellaLog.w("Tessella", "dynamic dex rewrite failed for ${source.name}: $error")
+            source.copyTo(destination, overwrite = true)
+            true
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
+
+    private fun sha256File(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 14)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (n > 0) md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     }
 
     /**

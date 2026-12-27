@@ -39,10 +39,21 @@ internal object GuestNotifications {
         if (installed) return
         runCatching {
             // Created once per process; make sure the static field is filled.
-            NotificationManager::class.java.getDeclaredMethod("getService").apply {
-                isAccessible = true
-            }.invoke(null)
-            val field = NotificationManager::class.java.getDeclaredField("sService")
+            val getService = runCatching {
+                NotificationManager::class.java.getDeclaredMethod("getService")
+            }.getOrNull() ?: GuestNatives.platformStaticMethod(
+                NotificationManager::class.java,
+                "getService",
+                "()Landroid/app/INotificationManager;",
+            )
+            getService?.apply { isAccessible = true }?.invoke(null)
+            val field = runCatching {
+                NotificationManager::class.java.getDeclaredField("sService")
+            }.getOrNull() ?: GuestNatives.platformStaticField(
+                NotificationManager::class.java,
+                "sService",
+                "Landroid/app/INotificationManager;",
+            ) ?: return@runCatching
             field.isAccessible = true
             val original = field.get(null) ?: return@runCatching
             val type = Class.forName("android.app.INotificationManager")

@@ -50,7 +50,7 @@ internal class CheatsState(val packageName: String) {
     var frozen by mutableStateOf<Set<Long>>(emptySet())
     var message by mutableStateOf<String?>(null)
 
-    val value: Long? get() = valueText.trim().toLongOrNull()
+    val value: Long? get() = GuestCheats.encodeValue(width, valueText)
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -136,8 +136,16 @@ internal class CheatsState(val packageName: String) {
         GuestCheats.store(packageName, saved)
     }
 
-    fun bump(delta: Long) {
-        valueText = ((value ?: 0L) + delta).toString()
+    fun bump(delta: Double) {
+        valueText = GuestCheats.bumpText(width, valueText, delta)
+    }
+
+    fun setWidthSafe(next: Width) {
+        if (width != next) {
+            width = next
+            valueText = GuestCheats.sanitizeInput(next, valueText)
+            reset()
+        }
     }
 
     companion object {
@@ -185,7 +193,7 @@ internal fun CheatsPanel(state: CheatsState, onClose: () -> Unit) {
                             Width.FLOAT -> "float"
                         },
                         selected = state.width == w,
-                        onClick = { if (state.width != w) { state.width = w; state.reset() } },
+                        onClick = { state.setWidthSafe(w) },
                         focusRequester = if (i == 0) first else null,
                     )
                 }
@@ -193,13 +201,18 @@ internal fun CheatsPanel(state: CheatsState, onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GlassTextField(
                     state.valueText,
-                    { t -> state.valueText = t.filter { it.isDigit() || it == '-' } },
+                    { t -> state.valueText = GuestCheats.sanitizeInput(state.width, t) },
                     stringResource(R.string.cheats_value_hint),
                     Modifier.width(160.dp),
-                    maxLength = 12,
+                    maxLength = 16,
                 )
-                for (d in listOf(-100L, -10L, -1L, 1L, 10L, 100L)) {
-                    GlassButton(if (d > 0) "+$d" else "$d", { state.bump(d) }, compact = true)
+                val deltas = if (state.width == Width.FLOAT) {
+                    listOf(-10.0 to "-10", -1.0 to "-1", -0.5 to "-0.5", 0.5 to "+0.5", 1.0 to "+1", 10.0 to "+10")
+                } else {
+                    listOf(-100.0 to "-100", -10.0 to "-10", -1.0 to "-1", 1.0 to "+1", 10.0 to "+10", 100.0 to "+100")
+                }
+                for ((d, label) in deltas) {
+                    GlassButton(label, { state.bump(d) }, compact = true)
                 }
             }
 
@@ -226,7 +239,7 @@ internal fun CheatsPanel(state: CheatsState, onClose: () -> Unit) {
             for (hit in state.hits) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(hit.place, color = c.textDim, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                    Text(hit.value.toString(), color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                    Text(GuestCheats.formatValue(state.width, hit.value), color = c.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
                     Spacer(Modifier.width(4.dp))
                     GlassButton(stringResource(R.string.cheats_write), { state.write(hit) }, enabled = state.value != null, compact = true)
                     GlassButton(
@@ -244,7 +257,7 @@ internal fun CheatsPanel(state: CheatsState, onClose: () -> Unit) {
                 for (entry in state.saved) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(entry.name, color = c.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Text("= ${entry.value}", color = c.textDim, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                        Text("= ${GuestCheats.formatValue(entry.width, entry.value)}", color = c.textDim, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                         GlassToggle(stringResource(R.string.cheats_freeze), entry.frozen, { state.toggleSaved(entry) })
                         GlassButton(stringResource(R.string.cheats_delete), { state.deleteSaved(entry) }, danger = true, compact = true)
                     }

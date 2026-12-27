@@ -565,7 +565,8 @@ class GuestLauncher(private val host: Activity) {
          * the panel, so the guest's secondary windows are composed by the
          * real display and land in the host window tree.
          */
-        override fun getDisplay(): Display = baseContext.display
+        override fun getDisplay(): Display = safeDisplay(baseContext)
+            ?: error("default display unavailable")
 
         override fun getResources(): Resources = guestResources
 
@@ -1232,6 +1233,9 @@ class GuestLauncher(private val host: Activity) {
      * display, so its Display answers every size call with the virtual size.
      */
     private fun measuredDisplay(screen: Display): Display {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return screen
+        }
         val measured = runCatching { host.createDisplayContext(screen).display }
             .onFailure { TessellaLog.w(TAG, "guest display context failed: $it") }
             .getOrNull() ?: return screen
@@ -2025,12 +2029,22 @@ class GuestLauncher(private val host: Activity) {
             host.requestedOrientation = activity.screenOrientation
         }
 
+        val dataDir = GuestStorage.dataDir(archivePackage)
+        val obbDir = GuestStorage.obbDir(archivePackage)
+        GuestDexRuntime.configureGuest(
+            packageName = archivePackage,
+            dataDir = dataDir,
+            obbDir = obbDir,
+            cpuInfo = File(host.codeCacheDir, "cpuinfo").absolutePath,
+            offlineLicense = GuestLicense.enabled(host, archivePackage),
+            externalRoot = GuestStorage.root().absolutePath,
+        )
         val dexFiles = GuestDex.prepare(
             host,
             apkPath,
             archivePackage,
-            GuestStorage.dataDir(archivePackage),
-            GuestStorage.obbDir(archivePackage),
+            dataDir,
+            obbDir,
             ::stage,
         )
         if (dexFiles.isEmpty()) {
@@ -2237,6 +2251,7 @@ class GuestLauncher(private val host: Activity) {
         // drawn into bitmaps before they reach the system (GuestNotifications).
         GuestNotifications.install(host, prepared.resources, prepared.packageName)
         dev.tessella.engine.TessellaSession.lastNativeHost = prepared.nativeHost
+        GuestPresent.resetSession()
         GuestPresent.msaaSamples = GuestScreen.msaa(host, prepared.packageName)
         GuestPresent.fpsUnlocked = GuestScreen.fpsUnlocked(host, prepared.packageName)
         GuestNatives.setTargetFps(GuestScreen.targetFps(host, prepared.packageName))
@@ -3253,7 +3268,14 @@ class GuestLauncher(private val host: Activity) {
         // The guest decor is not a window of its own, so the host's system bar
         // insets must not reach it: they would shift its content down inside
         // the virtual area while the guest still hit-tests from 0.
-        frame.setOnApplyWindowInsetsListener { _, _ -> android.view.WindowInsets.CONSUMED }
+        frame.setOnApplyWindowInsetsListener { _, insets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.view.WindowInsets.CONSUMED
+            } else {
+                @Suppress("DEPRECATION")
+                insets.consumeSystemWindowInsets()
+            }
+        }
         stage(LaunchStage.READY)
         val staged = stageWith(frame)
         // The stage is reused from one activity of the archive to the next, and
@@ -3381,13 +3403,26 @@ class GuestLauncher(private val host: Activity) {
 
     private fun snapshotWindowViews(): List<View> {
         val wmgClass = Class.forName("android.view.WindowManagerGlobal")
-        val instance = wmgClass.getMethod("getInstance").invoke(null) ?: return emptyList()
+        val getInstance = runCatching { wmgClass.getMethod("getInstance") }.getOrNull()
+            ?: GuestNatives.platformStaticMethod(
+                wmgClass,
+                "getInstance",
+                "()Landroid/view/WindowManagerGlobal;",
+            )?.apply { isAccessible = true }
+            ?: return emptyList()
+        val instance = getInstance.invoke(null) ?: return emptyList()
         val mViewsField = runCatching {
             wmgClass.getDeclaredField("mViews").apply { isAccessible = true }
+        }.getOrNull() ?: runCatching {
+            GuestNatives.platformField(wmgClass, "mViews", "Ljava/util/ArrayList;")
+                ?.apply { isAccessible = true }
         }.getOrNull()
         if (mViewsField != null) {
             val lock = runCatching {
-                wmgClass.getDeclaredField("mLock").apply { isAccessible = true }.get(instance)
+                val lockField = runCatching {
+                    wmgClass.getDeclaredField("mLock")
+                }.getOrNull() ?: GuestNatives.platformField(wmgClass, "mLock", "Ljava/lang/Object;")
+                lockField?.apply { isAccessible = true }?.get(instance)
             }.getOrNull()
             val list = if (lock != null) {
                 synchronized(lock) { (mViewsField.get(instance) as? List<*>)?.filterIsInstance<View>() }
@@ -3398,12 +3433,19 @@ class GuestLauncher(private val host: Activity) {
                 return list
             }
         }
-        val names = runCatching {
-            wmgClass.getMethod("getViewRootNames").invoke(instance) as? Array<*>
-        }.getOrNull() ?: return emptyList()
+        val namesMethod = runCatching { wmgClass.getMethod("getViewRootNames") }.getOrNull()
+            ?: GuestNatives.platformMethod(wmgClass, "getViewRootNames", "()[Ljava/lang/String;")
+                ?.apply { isAccessible = true }
+        val names = runCatching { namesMethod?.invoke(instance) as? Array<*> }.getOrNull()
+            ?: return emptyList()
         val getRootView = runCatching {
             wmgClass.getMethod("getRootView", String::class.java)
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull() ?: GuestNatives.platformMethod(
+            wmgClass,
+            "getRootView",
+            "(Ljava/lang/String;)Landroid/view/View;",
+        )?.apply { isAccessible = true }
+            ?: return emptyList()
         return names.mapNotNull { name ->
             (name as? String)?.let { runCatching { getRootView.invoke(instance, it) as? View }.getOrNull() }
         }
@@ -3412,7 +3454,12 @@ class GuestLauncher(private val host: Activity) {
     private fun viewWindow(view: View): Window? {
         var cls: Class<*>? = view.javaClass
         while (cls != null && cls != View::class.java) {
-            val field = runCatching { cls.getDeclaredField("mWindow").apply { isAccessible = true } }.getOrNull()
+            val field = runCatching {
+                cls.getDeclaredField("mWindow").apply { isAccessible = true }
+            }.getOrNull() ?: runCatching {
+                GuestNatives.platformField(cls, "mWindow", "Lcom/android/internal/policy/PhoneWindow;")
+                    ?: GuestNatives.platformField(cls, "mWindow", "Landroid/view/Window;")
+            }.getOrNull()?.apply { isAccessible = true }
             if (field != null) {
                 return runCatching { field.get(view) as? Window }.getOrNull()
             }
@@ -3695,17 +3742,21 @@ class GuestLauncher(private val host: Activity) {
 
     /** The result an archive set before finishing, as the platform reads it. */
     private fun resultCode(activity: Activity): Int = runCatching {
-        Activity::class.java.getDeclaredField("mResultCode").let {
-            it.isAccessible = true
-            it.getInt(activity)
-        }
+        val field = runCatching {
+            Activity::class.java.getDeclaredField("mResultCode")
+        }.getOrNull() ?: GuestNatives.platformField(Activity::class.java, "mResultCode", "I")
+        field?.apply { isAccessible = true }?.getInt(activity) ?: Activity.RESULT_CANCELED
     }.getOrDefault(Activity.RESULT_CANCELED)
 
     private fun resultData(activity: Activity): Intent? = runCatching {
-        Activity::class.java.getDeclaredField("mResultData").let {
-            it.isAccessible = true
-            it.get(activity) as Intent?
-        }
+        val field = runCatching {
+            Activity::class.java.getDeclaredField("mResultData")
+        }.getOrNull() ?: GuestNatives.platformField(
+            Activity::class.java,
+            "mResultData",
+            "Landroid/content/Intent;",
+        )
+        field?.apply { isAccessible = true }?.get(activity) as? Intent
     }.getOrNull()
 
     /**
@@ -3717,9 +3768,14 @@ class GuestLauncher(private val host: Activity) {
      */
     private val hostToken: IBinder? by lazy {
         runCatching {
-            val method = Activity::class.java.getDeclaredMethod("getActivityToken")
-            method.isAccessible = true
-            method.invoke(host) as IBinder?
+            val method = runCatching {
+                Activity::class.java.getDeclaredMethod("getActivityToken")
+            }.getOrNull() ?: GuestNatives.platformMethod(
+                Activity::class.java,
+                "getActivityToken",
+                "()Landroid/os/IBinder;",
+            )
+            method?.apply { isAccessible = true }?.invoke(host) as? IBinder
         }.getOrNull()
     }
 
@@ -3834,7 +3890,7 @@ class GuestLauncher(private val host: Activity) {
         runCatching {
             val clazz = Class.forName("android.app.QueuedWork")
             val wait = runCatching { clazz.getMethod("waitToFinish") }.getOrNull()
-                ?: GuestNatives.platformMethod(clazz, "waitToFinish", "()V")
+                ?: GuestNatives.platformStaticMethod(clazz, "waitToFinish", "()V")
             wait?.apply { isAccessible = true }?.invoke(null)
         }.onFailure {
             TessellaLog.w(TAG, "flushPendingDiskWrites: ${it.message}")
@@ -4030,6 +4086,8 @@ class GuestLauncher(private val host: Activity) {
     fun destroy() {
         runCatching { GuestCheats.unfreezeAll() }
         runCatching { GuestCheats.reset() }
+        runCatching { GuestPresent.resetSession() }
+        GuestDexRuntime.clearGuest()
         runCatching { dev.tessella.engine.TessellaSession.flush(currentGuestPackage) }
         GuestDisplay.setVirtual(null)
         runCatching { inGameOverlay?.detach() }
@@ -4290,9 +4348,14 @@ class GuestLauncher(private val host: Activity) {
     @Suppress("DEPRECATION")
     private fun fragments(activity: Activity, action: (android.app.FragmentController) -> Unit) {
         val controller = runCatching {
-            val field = Activity::class.java.getDeclaredField("mFragments")
-            field.isAccessible = true
-            field.get(activity) as? android.app.FragmentController
+            val field = runCatching {
+                Activity::class.java.getDeclaredField("mFragments")
+            }.getOrNull() ?: GuestNatives.platformField(
+                Activity::class.java,
+                "mFragments",
+                "Landroid/app/FragmentController;",
+            )
+            field?.apply { isAccessible = true }?.get(activity) as? android.app.FragmentController
         }.getOrNull()
         if (controller == null) {
             if (!fragmentsUnavailableReported) {
@@ -4511,13 +4574,13 @@ class GuestLauncher(private val host: Activity) {
      * display callback as well as from the configuration change.
      */
     private fun pushRotation() {
-        val rotation = runCatching { host.display?.rotation }.getOrNull() ?: Surface.ROTATION_0
+        val rotation = runCatching { safeDisplay(host)?.rotation }.getOrNull() ?: Surface.ROTATION_0
         GuestDisplay.update(rotation)
     }
 
     /** Whether the phone itself is held sideways, whatever the window still says. */
     private fun heldLandscape(): Boolean = runCatching {
-        when (host.display?.rotation) {
+        when (safeDisplay(host)?.rotation) {
             Surface.ROTATION_90, Surface.ROTATION_270 -> true
             Surface.ROTATION_0, Surface.ROTATION_180 -> false
             else -> null
@@ -4915,31 +4978,58 @@ class GuestLauncher(private val host: Activity) {
      * Activity.attach, which is not used here.
      */
     private fun attachFragments(activity: Activity) {
-        val controller = Activity::class.java.getDeclaredField("mFragments").run {
-            isAccessible = true
-            get(activity)
-        } ?: return
-        val method = controller.javaClass.methods.firstOrNull { it.name == "attachHost" } ?: return
+        val field = runCatching {
+            Activity::class.java.getDeclaredField("mFragments")
+        }.getOrNull() ?: GuestNatives.platformField(
+            Activity::class.java,
+            "mFragments",
+            "Landroid/app/FragmentController;",
+        ) ?: return
+        val controller = field.apply { isAccessible = true }.get(activity) ?: return
+        val method = controller.javaClass.methods.firstOrNull { it.name == "attachHost" }
+            ?: GuestNatives.platformMethod(
+                controller.javaClass,
+                "attachHost",
+                "(Landroid/app/Fragment;)V",
+            )
+            ?: return
         method.isAccessible = true
         method.invoke(controller, null)
     }
 
     private fun activityThread(): Any? = runCatching {
         val type = Class.forName("android.app.ActivityThread")
-        val method = type.getDeclaredMethod("currentActivityThread")
-        method.isAccessible = true
-        method.invoke(null)
+        val method = runCatching { type.getDeclaredMethod("currentActivityThread") }.getOrNull()
+            ?: GuestNatives.platformStaticMethod(
+                type,
+                "currentActivityThread",
+                "()Landroid/app/ActivityThread;",
+            )
+        method?.apply { isAccessible = true }?.invoke(null)
     }.getOrNull()
 
     private fun newWindow(context: Context): Window {
         runCatching {
             val type = Class.forName("com.android.internal.policy.PhoneWindow")
-            val constructor = type.getDeclaredConstructor(Context::class.java)
-            constructor.isAccessible = true
-            return constructor.newInstance(context) as Window
+            val constructor = runCatching {
+                type.getDeclaredConstructor(Context::class.java)
+            }.getOrNull() ?: GuestNatives.platformConstructor(
+                type,
+                "(Landroid/content/Context;)V",
+            )
+            if (constructor != null) {
+                constructor.isAccessible = true
+                return constructor.newInstance(context) as Window
+            }
         }
         val policy = Class.forName("com.android.internal.policy.PolicyManager")
-        val method = policy.getDeclaredMethod("makeNewWindow", Context::class.java)
+        val method = runCatching {
+            policy.getDeclaredMethod("makeNewWindow", Context::class.java)
+        }.getOrNull() ?: GuestNatives.platformStaticMethod(
+            policy,
+            "makeNewWindow",
+            "(Landroid/content/Context;)Landroid/view/Window;",
+        ) ?: error("PhoneWindow/PolicyManager unavailable")
         method.isAccessible = true
         return method.invoke(null, context) as Window
     }
@@ -4955,7 +5045,7 @@ class GuestLauncher(private val host: Activity) {
             val field = try {
                 type.getDeclaredField(name)
             } catch (missing: NoSuchFieldException) {
-                null
+                platformFieldFallback(type, name)
             }
             if (field != null &&
                 !java.lang.reflect.Modifier.isStatic(field.modifiers) &&
@@ -4968,6 +5058,11 @@ class GuestLauncher(private val host: Activity) {
             type = type.superclass
         }
         throw NoSuchFieldException("${target.javaClass.simpleName}.$name")
+    }
+
+    private fun platformFieldFallback(type: Class<*>, name: String): java.lang.reflect.Field? {
+        val signature = PLATFORM_FIELD_SIGNATURES[type.name to name] ?: return null
+        return runCatching { GuestNatives.platformField(type, name, signature) }.getOrNull()
     }
 
     private fun optional(target: Any, name: String, value: Any?) {
@@ -5151,13 +5246,61 @@ class GuestLauncher(private val host: Activity) {
         private fun attachUnregisteredPendingResult(receiver: BroadcastReceiver) {
             val pending = createUnregisteredPendingResult() ?: return
             runCatching {
-                setPendingResultMethod?.invoke(receiver, pending)
-                    ?: BroadcastReceiver::class.java.getDeclaredField("mPendingResult").apply {
-                        isAccessible = true
-                        set(receiver, pending)
-                    }
+                val setter = setPendingResultMethod
+                if (setter != null) {
+                    setter.invoke(receiver, pending)
+                } else {
+                    val field = runCatching {
+                        BroadcastReceiver::class.java.getDeclaredField("mPendingResult")
+                    }.getOrNull() ?: GuestNatives.platformField(
+                        BroadcastReceiver::class.java,
+                        "mPendingResult",
+                        "Landroid/content/BroadcastReceiver\$PendingResult;",
+                    )
+                    field?.apply { isAccessible = true }?.set(receiver, pending)
+                }
             }
         }
+
+        /**
+         * API 29-safe display lookup: uses `Context.display` on Android 11+
+         * (API 30–37) and falls back to `DisplayManager.getDisplay(DEFAULT_DISPLAY)`
+         * / `WindowManager.defaultDisplay` on Android 10 (API 29).
+         */
+        @Suppress("DEPRECATION")
+        internal fun safeDisplay(context: Context): Display? {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { context.display }.getOrNull()?.let { return it }
+            }
+            runCatching {
+                context.getSystemService(DisplayManager::class.java)
+                    ?.getDisplay(Display.DEFAULT_DISPLAY)
+            }.getOrNull()?.let { return it }
+            return runCatching {
+                (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay
+            }.getOrNull()
+        }
+
+        private val PLATFORM_FIELD_SIGNATURES: Map<Pair<String, String>, String> = mapOf(
+            ("android.app.Activity" to "mWindow") to "Landroid/view/Window;",
+            ("android.app.Activity" to "mWindowManager") to "Landroid/view/WindowManager;",
+            ("android.app.Activity" to "mApplication") to "Landroid/app/Application;",
+            ("android.app.Activity" to "mIntent") to "Landroid/content/Intent;",
+            ("android.app.Activity" to "mComponent") to "Landroid/content/ComponentName;",
+            ("android.app.Activity" to "mActivityInfo") to "Landroid/content/pm/ActivityInfo;",
+            ("android.app.Activity" to "mInstrumentation") to "Landroid/app/Instrumentation;",
+            ("android.app.Activity" to "mMainThread") to "Landroid/app/ActivityThread;",
+            ("android.app.Activity" to "mToken") to "Landroid/os/IBinder;",
+            ("android.app.Activity" to "mFragments") to "Landroid/app/FragmentController;",
+            ("android.app.Activity" to "mResultCode") to "I",
+            ("android.app.Activity" to "mResultData") to "Landroid/content/Intent;",
+            ("android.app.Activity" to "mTitle") to "Ljava/lang/CharSequence;",
+            ("android.app.Activity" to "mCurrentConfig") to "Landroid/content/res/Configuration;",
+            ("android.view.ContextThemeWrapper" to "mResources") to "Landroid/content/res/Resources;",
+            ("android.view.ContextThemeWrapper" to "mTheme") to "Landroid/content/res/Resources\$Theme;",
+            ("android.view.ContextThemeWrapper" to "mThemeResource") to "I",
+            ("android.content.ContextWrapper" to "mBase") to "Landroid/content/Context;",
+        )
 
         /** Framework optional library attached to the host PathClassLoader via `<uses-library>`. */
         const val APACHE_HTTP_PACKAGE = "org.apache.http."

@@ -308,4 +308,47 @@ class PackageInstallerTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun preservesResourceSplitsAndSkipsAbiOnlySplits() {
+        val dir = Files.createTempDirectory("pkg_res_splits").toFile()
+        try {
+            val baseInstalled = File(dir, "com.example.game-1.0.apk")
+            baseInstalled.writeBytes(buildSyntheticApkBytes(withDex = true))
+
+            val abiSplit = File(dir, "config.armeabi_v7a.apk").apply {
+                writeBytes(buildSyntheticApkBytes(abiDirs = listOf("armeabi-v7a"), withDex = false))
+            }
+            val densitySplit = File(dir, "config.xxhdpi.apk").apply {
+                writeBytes(
+                    buildSyntheticApkBytes(
+                        withDex = false,
+                        paddingSize = 256,
+                        extraEntries = mapOf("res/mipmap-xxhdpi/ic_launcher.png" to byteArrayOf(1, 2, 3, 4)),
+                    ),
+                )
+            }
+            val langSplit = File(dir, "config.pt.apk").apply {
+                writeBytes(buildSyntheticApkBytes(withDex = false, paddingSize = 128))
+            }
+
+            assertFalse(PackageInstaller.hasResourceTable(abiSplit))
+            assertTrue(PackageInstaller.hasResourceTable(densitySplit))
+            assertTrue(PackageInstaller.hasResourceTable(langSplit))
+
+            val preserved = PackageInstaller.preserveResourceSplits(
+                listOf(abiSplit, densitySplit, langSplit),
+                baseInstalled.absolutePath,
+            )
+            assertEquals(2, preserved)
+
+            val resolved = ApkResources.splitResourcePaths(baseInstalled.absolutePath)
+            assertEquals(2, resolved.size)
+            assertTrue(resolved.any { it.endsWith("config.xxhdpi.apk") })
+            assertTrue(resolved.any { it.endsWith("config.pt.apk") })
+            assertTrue(resolved.none { it.contains("armeabi_v7a") })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

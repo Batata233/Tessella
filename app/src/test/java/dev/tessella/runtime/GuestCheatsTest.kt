@@ -34,4 +34,33 @@ class GuestCheatsTest {
         assertEquals(GuestScreen.Aspect.SUPER_32_9, GuestScreen.Aspect.of("32:9"))
         assertNull(GuestScreen.Aspect.of("4:3"))
     }
+
+    @Test
+    fun floatEncodeFormatSanitizeAndBumpWorkEndToEnd() {
+        val rawDot = GuestCheats.encodeValue(GuestCheats.Width.FLOAT, "100.5")
+        val rawComma = GuestCheats.encodeValue(GuestCheats.Width.FLOAT, "100,5")
+        val expectedBits = java.lang.Float.floatToRawIntBits(100.5f).toLong() and 0xFFFFFFFFL
+        assertEquals(expectedBits, rawDot)
+        assertEquals(expectedBits, rawComma)
+        assertEquals("100.5", GuestCheats.formatValue(GuestCheats.Width.FLOAT, expectedBits))
+
+        val negBits = GuestCheats.encodeValue(GuestCheats.Width.FLOAT, "-0.25")!!
+        assertEquals("-0.25", GuestCheats.formatValue(GuestCheats.Width.FLOAT, negBits))
+
+        assertNull(GuestCheats.encodeValue(GuestCheats.Width.FLOAT, "NaN"))
+        assertNull(GuestCheats.encodeValue(GuestCheats.Width.FLOAT, "Infinity"))
+        assertNull(GuestCheats.encodeValue(GuestCheats.Width.FLOAT, "abc"))
+
+        assertEquals("-12.34", GuestCheats.sanitizeInput(GuestCheats.Width.FLOAT, "-12,3.4a"))
+        assertEquals("-1234", GuestCheats.sanitizeInput(GuestCheats.Width.INT, "-12.34a"))
+
+        assertEquals("11", GuestCheats.bumpText(GuestCheats.Width.FLOAT, "10.5", 0.5))
+        assertEquals("9.5", GuestCheats.bumpText(GuestCheats.Width.FLOAT, "10", -0.5))
+        assertEquals("15", GuestCheats.bumpText(GuestCheats.Width.INT, "10", 5.0))
+
+        val savedFloat = GuestCheats.Saved("HP", "libgame.so+0x40", GuestCheats.Width.FLOAT, expectedBits, true)
+        assertEquals(savedFloat, GuestCheats.Saved.parse(savedFloat.line()))
+        val legacyDecimalLine = GuestCheats.Saved.parse("HP|libgame.so+0x40|8|100.5|1")!!
+        assertEquals(expectedBits, legacyDecimalLine.value)
+    }
 }

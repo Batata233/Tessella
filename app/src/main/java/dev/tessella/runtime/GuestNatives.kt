@@ -139,6 +139,33 @@ internal object GuestNatives {
         signature: String,
     ): java.lang.reflect.Method?
 
+    /** Static hidden-API method lookup from a frame-free native thread. */
+    external fun platformStaticMethod(
+        type: Class<*>,
+        name: String,
+        signature: String,
+    ): java.lang.reflect.Method?
+
+    /** Instance hidden-API field lookup from a frame-free native thread. */
+    external fun platformField(
+        type: Class<*>,
+        name: String,
+        signature: String,
+    ): java.lang.reflect.Field?
+
+    /** Static hidden-API field lookup from a frame-free native thread. */
+    external fun platformStaticField(
+        type: Class<*>,
+        name: String,
+        signature: String,
+    ): java.lang.reflect.Field?
+
+    /** Hidden-API constructor lookup from a frame-free native thread. */
+    external fun platformConstructor(
+        type: Class<*>,
+        signature: String,
+    ): java.lang.reflect.Constructor<*>?
+
     /**
      * Runs the archive's JNI_OnLoad for the library its Java side is loading
      * through System.loadLibrary, the point where the platform calls it: the

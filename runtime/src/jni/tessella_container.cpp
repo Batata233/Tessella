@@ -183,20 +183,20 @@ Java_dev_tessella_runtime_GuestNatives_loadArchive(JNIEnv* env, jobject /*self*/
 // calling class, and a JNI lookup from a thread with no Java frame on it has
 // none: ART treats it as trusted. The method is looked up from such a thread
 // and handed back as an ordinary reflected Method. Null when it does not exist.
-extern "C" JNIEXPORT jobject JNICALL
-Java_dev_tessella_runtime_GuestNatives_platformMethod(JNIEnv* env, jobject /*self*/, jclass type,
-                                            jstring name, jstring signature) {
+namespace {
+
+jobject LookupPlatformMember(JNIEnv* env, jclass type, jstring name, jstring signature,
+                             bool is_field, bool is_static) {
     JavaVM* vm = nullptr;
     if (type == nullptr || name == nullptr || signature == nullptr || env->GetJavaVM(&vm) != JNI_OK) {
         return nullptr;
     }
-    const char* name_chars = env->GetStringUTFChars(name, nullptr);
-    const char* signature_chars = env->GetStringUTFChars(signature, nullptr);
-    const std::string method_name = name_chars != nullptr ? name_chars : "";
-    const std::string method_signature = signature_chars != nullptr ? signature_chars : "";
-    if (name_chars != nullptr) env->ReleaseStringUTFChars(name, name_chars);
-    if (signature_chars != nullptr) env->ReleaseStringUTFChars(signature, signature_chars);
+    const std::string member_name = StringOf(env, name);
+    const std::string member_signature = StringOf(env, signature);
     const jclass global_type = static_cast<jclass>(env->NewGlobalRef(type));
+    if (global_type == nullptr) {
+        return nullptr;
+    }
     jobject found = nullptr;
     std::thread([&] {
         JNIEnv* thread_env = nullptr;
@@ -204,18 +204,37 @@ Java_dev_tessella_runtime_GuestNatives_platformMethod(JNIEnv* env, jobject /*sel
         if (vm->AttachCurrentThread(&thread_env, &args) != JNI_OK) {
             return;
         }
-        const jmethodID method =
-            thread_env->GetMethodID(global_type, method_name.c_str(), method_signature.c_str());
-        if (method == nullptr) {
-            thread_env->ExceptionClear();
-        } else {
-            jobject reflected = thread_env->ToReflectedMethod(global_type, method, JNI_FALSE);
-            if (reflected != nullptr) {
-                found = thread_env->NewGlobalRef(reflected);
-                thread_env->DeleteLocalRef(reflected);
+        jobject reflected = nullptr;
+        if (is_field) {
+            const jfieldID field =
+                is_static ? thread_env->GetStaticFieldID(global_type, member_name.c_str(),
+                                                         member_signature.c_str())
+                          : thread_env->GetFieldID(global_type, member_name.c_str(),
+                                                   member_signature.c_str());
+            if (field == nullptr) {
+                thread_env->ExceptionClear();
+            } else {
+                reflected = thread_env->ToReflectedField(global_type, field,
+                                                         is_static ? JNI_TRUE : JNI_FALSE);
             }
-            thread_env->ExceptionClear();
+        } else {
+            const jmethodID method =
+                is_static ? thread_env->GetStaticMethodID(global_type, member_name.c_str(),
+                                                          member_signature.c_str())
+                          : thread_env->GetMethodID(global_type, member_name.c_str(),
+                                                    member_signature.c_str());
+            if (method == nullptr) {
+                thread_env->ExceptionClear();
+            } else {
+                reflected = thread_env->ToReflectedMethod(global_type, method,
+                                                          is_static ? JNI_TRUE : JNI_FALSE);
+            }
         }
+        if (reflected != nullptr) {
+            found = thread_env->NewGlobalRef(reflected);
+            thread_env->DeleteLocalRef(reflected);
+        }
+        thread_env->ExceptionClear();
         vm->DetachCurrentThread();
     }).join();
     env->DeleteGlobalRef(global_type);
@@ -225,6 +244,46 @@ Java_dev_tessella_runtime_GuestNatives_platformMethod(JNIEnv* env, jobject /*sel
     jobject local = env->NewLocalRef(found);
     env->DeleteGlobalRef(found);
     return local;
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_dev_tessella_runtime_GuestNatives_platformMethod(JNIEnv* env, jobject /*self*/, jclass type,
+                                            jstring name, jstring signature) {
+    return LookupPlatformMember(env, type, name, signature, false, false);
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_dev_tessella_runtime_GuestNatives_platformStaticMethod(JNIEnv* env, jobject /*self*/,
+                                                            jclass type, jstring name,
+                                                            jstring signature) {
+    return LookupPlatformMember(env, type, name, signature, false, true);
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_dev_tessella_runtime_GuestNatives_platformField(JNIEnv* env, jobject /*self*/, jclass type,
+                                                     jstring name, jstring signature) {
+    return LookupPlatformMember(env, type, name, signature, true, false);
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_dev_tessella_runtime_GuestNatives_platformStaticField(JNIEnv* env, jobject /*self*/,
+                                                           jclass type, jstring name,
+                                                           jstring signature) {
+    return LookupPlatformMember(env, type, name, signature, true, true);
+}
+
+extern "C" JNIEXPORT jobject JNICALL
+Java_dev_tessella_runtime_GuestNatives_platformConstructor(JNIEnv* env, jobject /*self*/,
+                                                           jclass type, jstring signature) {
+    jstring init_name = env->NewStringUTF("<init>");
+    if (init_name == nullptr) {
+        return nullptr;
+    }
+    jobject result = LookupPlatformMember(env, type, init_name, signature, false, false);
+    env->DeleteLocalRef(init_name);
+    return result;
 }
 
 extern "C" JNIEXPORT jstring JNICALL

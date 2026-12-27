@@ -297,6 +297,19 @@ object GuestPresent {
     private var fallbackLogged = false
     private var swapIntervalLogged = false
 
+    /** Resets per-session static state so a relaunched game never inherits stale EGL/MSAA flags. */
+    fun resetSession() {
+        msaaSamples = 0
+        fpsUnlocked = false
+        guestRequestedSwapInterval = 1
+        appliedSwapInterval.remove()
+        multisampleLogged = false
+        fallbackLogged = false
+        swapIntervalLogged = false
+        overrides.clear()
+        synchronized(views) { views.clear() }
+    }
+
     private fun logMultisample(path: String) {
         runCatching { GuestNatives.reportJavaMsaa(true, false) }
         if (multisampleLogged) return

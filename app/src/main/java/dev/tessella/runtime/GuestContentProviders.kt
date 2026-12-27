@@ -114,8 +114,15 @@ class GuestContentProviders(
         // Hidden but greylisted: the framework's registry returns this object
         // for a registered provider, and it is what a resolver is expected to
         // hand back from its acquire methods.
-        return ContentProvider::class.java.getMethod("getIContentProvider").invoke(provider)
-            ?: error("no transport for $name")
+        val method = runCatching {
+            ContentProvider::class.java.getMethod("getIContentProvider")
+        }.getOrNull() ?: GuestNatives.platformMethod(
+            ContentProvider::class.java,
+            "getIContentProvider",
+            "()Landroid/content/IContentProvider;",
+        ) ?: error("no getIContentProvider for $name")
+        method.isAccessible = true
+        return method.invoke(provider) ?: error("no transport for $name")
     }
 
     private companion object {

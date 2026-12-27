@@ -513,7 +513,7 @@ final class GuestPackageManager extends PackageManager {
         if (!isArchivePackage(packageName) && !hostPackage.equals(packageName)) {
             return false;
         }
-        return android.os.Environment.isExternalStorageManager();
+        return GuestStorage.INSTANCE.isAvailable();
     }
 
     /**
@@ -527,12 +527,38 @@ final class GuestPackageManager extends PackageManager {
      */
     public boolean shouldShowRequestPermissionRationale(String permission) {
         try {
-            java.lang.reflect.Method method = PackageManager.class.getMethod(
-                    "shouldShowRequestPermissionRationale", String.class);
+            java.lang.reflect.Method method = findPackageManagerMethod(
+                    "shouldShowRequestPermissionRationale",
+                    new Class<?>[] {String.class},
+                    "(Ljava/lang/String;)Z");
+            if (method == null) {
+                return false;
+            }
             Object answer = method.invoke(base, permission);
             return answer instanceof Boolean && (Boolean) answer;
         } catch (ReflectiveOperationException | RuntimeException unreachable) {
             return false;
+        }
+    }
+
+    private static java.lang.reflect.Method findPackageManagerMethod(
+            String name, Class<?>[] params, String jniSignature) {
+        try {
+            java.lang.reflect.Method method = PackageManager.class.getMethod(name, params);
+            method.setAccessible(true);
+            return method;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Fall through to frame-free native lookup on non-debuggable Release builds.
+        }
+        try {
+            java.lang.reflect.Method method = GuestNatives.INSTANCE.platformMethod(
+                    PackageManager.class, name, jniSignature);
+            if (method != null) {
+                method.setAccessible(true);
+            }
+            return method;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -551,8 +577,13 @@ final class GuestPackageManager extends PackageManager {
      */
     public String getPermissionControllerPackageName() {
         try {
-            java.lang.reflect.Method method = PackageManager.class.getMethod(
-                    "getPermissionControllerPackageName");
+            java.lang.reflect.Method method = findPackageManagerMethod(
+                    "getPermissionControllerPackageName",
+                    new Class<?>[0],
+                    "()Ljava/lang/String;");
+            if (method == null) {
+                return null;
+            }
             Object answer = method.invoke(base);
             return answer instanceof String ? (String) answer : null;
         } catch (ReflectiveOperationException | RuntimeException unreachable) {
@@ -750,12 +781,15 @@ final class GuestPackageManager extends PackageManager {
             }
         }
         try {
-            java.lang.reflect.Method method = PackageManager.class.getMethod(
-                    "loadItemIcon", android.content.pm.PackageItemInfo.class,
-                    ApplicationInfo.class);
-            Object answer = method.invoke(base, itemInfo, appInfo);
-            if (answer instanceof android.graphics.drawable.Drawable) {
-                return (android.graphics.drawable.Drawable) answer;
+            java.lang.reflect.Method method = findPackageManagerMethod(
+                    "loadItemIcon",
+                    new Class<?>[] {android.content.pm.PackageItemInfo.class, ApplicationInfo.class},
+                    "(Landroid/content/pm/PackageItemInfo;Landroid/content/pm/ApplicationInfo;)Landroid/graphics/drawable/Drawable;");
+            if (method != null) {
+                Object answer = method.invoke(base, itemInfo, appInfo);
+                if (answer instanceof android.graphics.drawable.Drawable) {
+                    return (android.graphics.drawable.Drawable) answer;
+                }
             }
         } catch (ReflectiveOperationException | RuntimeException unreachable) {
             // A drawable still has to come back; the platform's default is what
@@ -837,6 +871,7 @@ final class GuestPackageManager extends PackageManager {
      * archive's source is the container's own: an InstallSourceInfo cannot be
      * built by an application, and the container was installed the same way.
      */
+    @android.annotation.TargetApi(30)
     @Override
     public android.content.pm.InstallSourceInfo getInstallSourceInfo(java.lang.String arg0)
             throws android.content.pm.PackageManager.NameNotFoundException {
@@ -848,6 +883,7 @@ final class GuestPackageManager extends PackageManager {
     // archive the way the platform answers for an installed package, and
     // forwards anything else.
 
+    @android.annotation.TargetApi(31)
     @Override
     public int getTargetSdkVersion(java.lang.String arg0)
             throws android.content.pm.PackageManager.NameNotFoundException {
@@ -875,11 +911,13 @@ final class GuestPackageManager extends PackageManager {
         return !isArchivePackage(arg0) && base.isPackageStopped(arg0);
     }
 
+    @android.annotation.TargetApi(30)
     @Override
     public boolean isAutoRevokeWhitelisted() {
         return base.isAutoRevokeWhitelisted();
     }
 
+    @android.annotation.TargetApi(30)
     @Override
     public boolean isAutoRevokeWhitelisted(java.lang.String arg0) {
         return base.isAutoRevokeWhitelisted(isArchivePackage(arg0) ? hostPackage : arg0);
@@ -895,6 +933,7 @@ final class GuestPackageManager extends PackageManager {
         return base.hasSigningCertificate(arg0, arg1, arg2);
     }
 
+    @android.annotation.TargetApi(31)
     @Override
     public android.content.pm.PackageManager.Property getProperty(java.lang.String arg0,
             java.lang.String arg1) throws android.content.pm.PackageManager.NameNotFoundException {
@@ -904,6 +943,7 @@ final class GuestPackageManager extends PackageManager {
         return base.getProperty(arg0, arg1);
     }
 
+    @android.annotation.TargetApi(31)
     @Override
     public android.content.pm.PackageManager.Property getProperty(java.lang.String arg0,
             android.content.ComponentName arg1)

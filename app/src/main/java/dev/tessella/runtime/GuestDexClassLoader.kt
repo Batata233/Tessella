@@ -36,13 +36,47 @@ class GuestDexClassLoader(
 
 /** Host-side state and staging for [GuestDexClassLoader]. */
 internal object GuestDexRuntime {
+    internal data class GuestRewriteConfig(
+        val packageName: String,
+        val dataDir: File,
+        val obbDir: File,
+        val cpuInfo: String,
+        val offlineLicense: Boolean,
+        val externalRoot: String = GuestStorage.root().absolutePath,
+    )
+
     @Volatile
     private var hostContext: Context? = null
+
+    @Volatile
+    private var guestConfig: GuestRewriteConfig? = null
 
     private val lock = Any()
 
     fun initialize(context: Context) {
         hostContext = context.applicationContext
+    }
+
+    fun configureGuest(
+        packageName: String,
+        dataDir: File,
+        obbDir: File,
+        cpuInfo: String,
+        offlineLicense: Boolean,
+        externalRoot: String = GuestStorage.root().absolutePath,
+    ) {
+        guestConfig = GuestRewriteConfig(
+            packageName = packageName,
+            dataDir = dataDir,
+            obbDir = obbDir,
+            cpuInfo = cpuInfo,
+            offlineLicense = offlineLicense,
+            externalRoot = externalRoot,
+        )
+    }
+
+    fun clearGuest() {
+        guestConfig = null
     }
 
     fun stageDexPath(dexPath: String): String {
@@ -58,21 +92,83 @@ internal object GuestDexRuntime {
                 if (entry.isEmpty()) {
                     entry
                 } else {
-                    stageEntry(File(entry), root).absolutePath
+                    stageEntry(File(entry), root, guestConfig).absolutePath
                 }
             }
         }
     }
 
-    private fun stageEntry(source: File, root: File): File {
+    internal fun cacheDigest(sourceDigest: String, config: GuestRewriteConfig?): String {
+        val raw = buildString {
+            append("v").append(GuestDex.CACHE_VERSION).append('|')
+            append(sourceDigest).append('|')
+            if (config != null) {
+                append(config.packageName).append('|')
+                append(config.dataDir.absolutePath).append('|')
+                append(config.obbDir.absolutePath).append('|')
+                append(config.cpuInfo).append('|')
+                append(config.offlineLicense).append('|')
+                append(config.externalRoot)
+            }
+        }
+        val bytes = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        return buildString(bytes.size * 2) {
+            for (byte in bytes) {
+                append("%02x".format(byte.toInt() and 0xff))
+            }
+        }
+    }
+
+    internal fun stageEntry(
+        source: File,
+        root: File,
+        config: GuestRewriteConfig? = guestConfig,
+        enforceReadOnlyStat: Boolean = true,
+    ): File {
         // Keep directories and missing entries as-is. DexClassLoader accepts
         // directories on its path, and preserving missing paths leaves ART to
         // produce its normal diagnostic rather than hiding the original error.
         if (!source.isFile) return source.absoluteFile
+        if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) {
+            throw IOException("Cannot create Tessella DEX cache: ${root.absolutePath}")
+        }
 
+        val sourceDigest = sha256(source)
+        val cacheKey = cacheDigest(sourceDigest, config)
+        val extension = source.extension
+            .takeIf { it.isNotBlank() && it.length <= 10 }
+            ?.let { ".$it" } ?: ".dex"
+        val destination = File(root, "$cacheKey$extension")
+        val marker = File(root, "$cacheKey.ok")
+
+        if (destination.isFile && marker.isFile) {
+            if (enforceReadOnlyStat) {
+                requireReadOnly(destination)
+            } else {
+                destination.setReadOnly()
+            }
+            return destination
+        }
+
+        val rewrittenWork = File.createTempFile("rewrite-", extension, root)
         val temporary = File.createTempFile("stage-", ".tmp", root)
         try {
-            source.inputStream().use { input ->
+            if (config != null && config.packageName.isNotEmpty()) {
+                GuestDex.rewriteArchiveOrDex(
+                    source = source,
+                    destination = rewrittenWork,
+                    packageName = config.packageName,
+                    data = config.dataDir,
+                    obb = config.obbDir,
+                    cpuInfo = config.cpuInfo,
+                    offlineLicense = config.offlineLicense,
+                    externalRoot = config.externalRoot,
+                )
+            } else {
+                source.copyTo(rewrittenWork, overwrite = true)
+            }
+
+            rewrittenWork.inputStream().use { input ->
                 FileOutputStream(temporary).use { output ->
                     // Match Android's recommended DCL sequence: open the new
                     // file, remove its write bit, then write through the already
@@ -84,35 +180,30 @@ internal object GuestDexRuntime {
                     output.fd.sync()
                 }
             }
-            val digest = sha256(temporary)
-            val extension = source.extension
-                .takeIf { it.isNotBlank() && it.length <= 10 }
-                ?.let { ".$it" } ?: ".dex"
-            val destination = File(root, "$digest$extension")
-
-            if (destination.isFile && sha256(destination) != digest) {
-                // The filename is content-addressed; a mismatch means a stale
-                // or altered cached copy, so don't hand it to ART.
-                if (!destination.delete()) {
-                    throw IOException("Cannot replace altered staged DEX: ${destination.absolutePath}")
-                }
+            if (destination.isFile && !destination.delete()) {
+                throw IOException("Cannot replace stale staged DEX: ${destination.absolutePath}")
             }
-            if (!destination.isFile && !temporary.renameTo(destination) && !destination.isFile) {
+            if (!temporary.renameTo(destination) && !destination.isFile) {
                 throw IOException("Cannot publish staged DEX: ${destination.absolutePath}")
             }
             temporary.delete()
 
-            // If a correct content-addressed file already existed, verify it
-            // above, then repair its mode before allowing ART to open it.
-            requireReadOnly(destination)
+            if (enforceReadOnlyStat) {
+                requireReadOnly(destination)
+            } else {
+                destination.setReadOnly()
+            }
+            marker.writeText(sourceDigest)
             TessellaLog.i(
                 "Tessella",
-                "staged dynamic dex: ${source.absolutePath} -> ${destination.absolutePath}",
+                "staged+rewritten dynamic dex: ${source.absolutePath} -> ${destination.absolutePath}",
             )
             return destination
         } catch (error: Throwable) {
             temporary.delete()
             throw error
+        } finally {
+            rewrittenWork.delete()
         }
     }
 
