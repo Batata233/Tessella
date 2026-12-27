@@ -1,12 +1,17 @@
 package dev.tessella.runtime
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Environment
 import android.provider.Settings
-import java.io.File
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import java.io.File
 
 /**
  * The shared tree the container keeps its guests in.
@@ -22,15 +27,31 @@ import androidx.core.net.toUri
  *     tessella/android/data/<package>/{files,cache,databases,shared_prefs}
  *     tessella/android/obb/<package>
  *
- * The shared storage is only reachable with "all files access": since Android
- * 11 an application cannot read an arbitrary folder on /sdcard without it.
- * While it is missing the tree is unusable, so the launcher asks for it before
- * anything else and the library stays empty until the answer is yes.
+ * On Android 11+ (API 30–37) shared storage needs "all files access". On
+ * Android 10 (API 29) it uses legacy external storage with runtime READ/WRITE
+ * permissions plus `requestLegacyExternalStorage="true"` in the manifest.
  */
 object GuestStorage {
 
     /** The folder under the shared storage root. */
     private const val FOLDER = "Tessella"
+
+    const val LEGACY_STORAGE_REQUEST_CODE = 0x5453
+
+    val LEGACY_STORAGE_PERMISSIONS = arrayOf(
+        Manifest.permission.READ_EXTERNAL_STORAGE,
+        Manifest.permission.WRITE_EXTERNAL_STORAGE,
+    )
+
+    @Volatile
+    private var appContext: Context? = null
+
+    fun init(context: Context) {
+        appContext = context.applicationContext ?: context
+    }
+
+    fun requiresLegacyRuntimePermission(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
+        sdkInt < Build.VERSION_CODES.R
 
     /** Shared storage root, preferring the shorter /sdcard symlink to avoid guest PATH buffer overflows. */
     @Suppress("DEPRECATION")
@@ -44,7 +65,39 @@ object GuestStorage {
         return File(base, FOLDER)
     }
 
-    fun isAvailable(): Boolean = Environment.isExternalStorageManager()
+    fun isAvailable(): Boolean = isAvailable(appContext)
+
+    fun isAvailable(context: Context?): Boolean = isAvailableForSdk(
+        sdkInt = Build.VERSION.SDK_INT,
+        isExternalStorageManager = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Environment.isExternalStorageManager()
+            } else {
+                false
+            }
+        },
+        hasLegacyRead = {
+            val ctx = context ?: appContext ?: return@isAvailableForSdk false
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        },
+        hasLegacyWrite = {
+            val ctx = context ?: appContext ?: return@isAvailableForSdk false
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        },
+    )
+
+    internal fun isAvailableForSdk(
+        sdkInt: Int,
+        isExternalStorageManager: () -> Boolean,
+        hasLegacyRead: () -> Boolean,
+        hasLegacyWrite: () -> Boolean,
+    ): Boolean = if (sdkInt >= Build.VERSION_CODES.R) {
+        isExternalStorageManager()
+    } else {
+        hasLegacyRead() && hasLegacyWrite()
+    }
 
     /** The guest's external tree, the stand-in for Android/data on the shared storage. */
     fun dataDir(packageName: String): File = File(root(), "android/data/$packageName")
@@ -127,19 +180,36 @@ object GuestStorage {
     }
 
     /**
-     * The system screen that grants the shared storage. The per-application
-     * one is the only way to ask; the general list is the fallback for a
-     * platform that does not answer the first intent.
+     * Grants shared storage access:
+     * - Android 11+ (API 30–37): opens the per-app "all files access" settings screen.
+     * - Android 10 (API 29): requests runtime READ/WRITE_EXTERNAL_STORAGE permissions
+     *   directly on [context] when it is an [Activity] (falling back to app details).
      */
     fun request(context: Context) {
-        val perApp = Intent(
-            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-            "package:${context.packageName}".toUri(),
-        )
-        runCatching { context.startActivity(perApp) }.onFailure {
-            runCatching {
-                context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val perApp = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                "package:${context.packageName}".toUri(),
+            )
+            runCatching { context.startActivity(perApp) }.onFailure {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
             }
+            return
         }
+        if (context is Activity) {
+            ActivityCompat.requestPermissions(
+                context,
+                LEGACY_STORAGE_PERMISSIONS,
+                LEGACY_STORAGE_REQUEST_CODE,
+            )
+            return
+        }
+        val details = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            "package:${context.packageName}".toUri(),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(details) }
     }
 }

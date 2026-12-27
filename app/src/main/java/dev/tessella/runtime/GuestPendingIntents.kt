@@ -33,7 +33,8 @@ object GuestPendingIntents {
     private const val FLAG_MUTABLE = 1 shl 25
     private const val FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT = 1 shl 24
 
-    private val CONTAINER_PACKAGE = MainActivity::class.java.packageName
+    private val CONTAINER_PACKAGE =
+        MainActivity::class.java.`package`?.name ?: "dev.tessella.runtime"
     private val MAIN_ACTIVITY = MainActivity::class.java.name
 
     /**

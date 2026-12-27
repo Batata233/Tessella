@@ -44,6 +44,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
+#include <sys/syscall.h>
 #include <sys/sysinfo.h>
 #include <sys/time.h>
 #include <sys/timerfd.h>
@@ -1267,7 +1268,9 @@ std::string GuestKernel::MapPath(const std::string& guest_path) const {
 int GuestKernel::ServeMaps() {
     // A descriptor, not a buffer: the guest may read the file in pieces, seek in
     // it, or close it at any point, and every one of those has to keep working.
-    const int fd = ::memfd_create("tessella-maps", 0);
+    // Use SYS_memfd_create directly so builds targeting Android 10 (API 29) do
+    // not depend on bionic's API-30 memfd_create() wrapper symbol.
+    const int fd = static_cast<int>(::syscall(SYS_memfd_create, "tessella-maps", 0u));
     if (fd < 0) {
         return -errno;
     }
@@ -1596,7 +1599,7 @@ int GuestKernel::CreateAshmemRegion() {
     // descriptor that had no name in the file system and became a region once
     // its size was set. A memfd is that object on a modern platform, so the
     // guest's mmap(), ftruncate() and close() keep working unchanged.
-    const int fd = ::memfd_create("tessella-ashmem", 0);
+    const int fd = static_cast<int>(::syscall(SYS_memfd_create, "tessella-ashmem", 0u));
     if (fd < 0) {
         return -errno;
     }

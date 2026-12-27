@@ -1003,6 +1003,7 @@ struct JniBridge::Impl {
     std::uint32_t vm_pointer = 0;
 
     std::uint8_t* trampolines = nullptr;
+    std::size_t trampoline_stride = kTrampolineStride;
     std::size_t trampolines_used = 0;
     // Appended to while the guest runs: libunity registers more natives the
     // second time JNI_OnLoad runs, and another thread may be calling a method
@@ -2314,7 +2315,10 @@ struct JniBridge::Impl {
         vm_pointer = imports.AllocateData(4);
         *reinterpret_cast<std::uint32_t*>(arena.Ptr(vm_pointer)) = vm_table;
 
-        void* code = mmap(nullptr, kTrampolineStride * kTrampolineCount, PROT_READ | PROT_WRITE,
+        const long host_page = ::sysconf(_SC_PAGESIZE);
+        trampoline_stride = std::max<std::size_t>(
+            kTrampolineStride, host_page > 0 ? static_cast<std::size_t>(host_page) : kTrampolineStride);
+        void* code = mmap(nullptr, trampoline_stride * kTrampolineCount, PROT_READ | PROT_WRITE,
                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (code == MAP_FAILED) {
             *error = "cannot reserve trampolines";
@@ -2324,7 +2328,7 @@ struct JniBridge::Impl {
         TESSELLA_LOG_INFO("Tessella",
                             "jni: trampolines at %p (%zu x %zu bytes)", code,
                             static_cast<std::size_t>(kTrampolineCount),
-                            static_cast<std::size_t>(kTrampolineStride));
+                            trampoline_stride);
 
         InstallFunctions();
         return true;
@@ -3983,10 +3987,10 @@ struct JniBridge::Impl {
         if (trampolines == nullptr || trampolines_used >= kTrampolineCount) {
             return nullptr;
         }
-        auto* slot = trampolines + trampolines_used * kTrampolineStride;
+        auto* slot = trampolines + trampolines_used * trampoline_stride;
         auto* code = reinterpret_cast<std::uint32_t*>(slot);
         ++trampolines_used;
-        if (mprotect(slot, kTrampolineStride, PROT_READ | PROT_WRITE) != 0) {
+        if (mprotect(slot, trampoline_stride, PROT_READ | PROT_WRITE) != 0) {
             TESSELLA_LOG_ERROR("Tessella", "jni: trampoline slot is not writable (%d)", errno);
             return nullptr;
         }
@@ -4032,8 +4036,8 @@ struct JniBridge::Impl {
         // The guest may call the slot as soon as ART has the address, which is
         // before this function returns to the registration site.
         __builtin___clear_cache(reinterpret_cast<char*>(slot),
-                                reinterpret_cast<char*>(slot) + kTrampolineStride);
-        if (mprotect(slot, kTrampolineStride, PROT_READ | PROT_EXEC) != 0) {
+                                reinterpret_cast<char*>(slot) + trampoline_stride);
+        if (mprotect(slot, trampoline_stride, PROT_READ | PROT_EXEC) != 0) {
             TESSELLA_LOG_ERROR("Tessella", "jni: trampoline slot is not executable (%d)", errno);
             return nullptr;
         }
@@ -5508,7 +5512,7 @@ JniBridge::~JniBridge() {
         Impl::current = nullptr;
     }
     if (impl_->trampolines != nullptr) {
-        munmap(impl_->trampolines, kTrampolineStride * kTrampolineCount);
+        munmap(impl_->trampolines, impl_->trampoline_stride * kTrampolineCount);
     }
 }
 

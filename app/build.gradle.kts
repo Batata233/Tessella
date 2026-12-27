@@ -20,14 +20,14 @@ val fdroidBuild = (project.findProperty("tessellaFdroid") as String?) == "true"
 
 android {
     namespace = "dev.tessella.runtime"
-    compileSdk = 36
+    compileSdk = 37
     buildToolsVersion = "36.0.0"
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "dev.dfd.tessella"
-        minSdk = 31
-        targetSdk = 36
+        minSdk = 29
+        targetSdk = 37
         versionCode = 100
         versionName = "1.0.0"
         ndk {
@@ -262,7 +262,7 @@ abstract class DexGuestPlatformTask : DefaultTask() {
             classpath(d8Jar)
             mainClass.set("com.android.tools.r8.D8")
             args(
-                "--release", "--min-api", "31",
+                "--release", "--min-api", "29",
                 "--lib", androidJar.absolutePath,
                 "--output", out.absolutePath,
             )

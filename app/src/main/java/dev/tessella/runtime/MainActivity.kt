@@ -176,7 +176,7 @@ class MainActivity : ComponentActivity() {
         // keeps priority over it.
         onBackPressedDispatcher.addCallback(this, guestBackCallback)
         library = Library(this)
-        storageReady = GuestStorage.isAvailable()
+        storageReady = GuestStorage.isAvailable(this)
         // Tessella: o tema (estilo, cores, papel de parede) é lido antes da
         // primeira composição, para o primeiro quadro já sair com ele.
         ThemeStore.init(this)
@@ -451,7 +451,7 @@ class MainActivity : ComponentActivity() {
         if (dev.tessella.ingame.InGamePrefsSync.consume(this)) {
             prefsSyncVersion++
         }
-        storageReady = GuestStorage.isAvailable()
+        storageReady = GuestStorage.isAvailable(this)
         guest.resume()
         keepScreenOn()
         hideSystemNav()
@@ -652,6 +652,18 @@ class MainActivity : ComponentActivity() {
             return
         }
         super.startActivityFromChild(child, intent, requestCode, options)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == GuestStorage.LEGACY_STORAGE_REQUEST_CODE) {
+            storageReady = GuestStorage.isAvailable(this)
+        }
     }
 
     /**
@@ -953,13 +965,15 @@ class MainActivity : ComponentActivity() {
          * imported or started until the platform grants access to it.
          */
         fun requireStorage(): Boolean {
-            if (GuestStorage.isAvailable()) {
+            if (GuestStorage.isAvailable(this@MainActivity)) {
                 return true
             }
-            notice = Notice(
-                title = context.getString(R.string.storage_access_title),
-                text = context.getString(R.string.storage_access_detail),
-            )
+            if (!GuestStorage.requiresLegacyRuntimePermission()) {
+                notice = Notice(
+                    title = context.getString(R.string.storage_access_title),
+                    text = context.getString(R.string.storage_access_detail),
+                )
+            }
             GuestStorage.request(this@MainActivity)
             return false
         }

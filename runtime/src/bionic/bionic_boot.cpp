@@ -147,13 +147,17 @@ bool BionicBoot::MapImage(const unsigned char* image, std::uint32_t size, std::u
     }
 
     const auto* phdrs = reinterpret_cast<const Elf32_Phdr*>(image + eh->e_phoff);
-    bool any = false;
+    std::vector<const Elf32_Phdr*> loads;
+    struct PageRange {
+        std::uint64_t start;
+        std::uint64_t end;
+    };
+    std::vector<PageRange> ranges;
     for (std::uint16_t i = 0; i < eh->e_phnum; ++i) {
         const Elf32_Phdr& ph = phdrs[i];
         if (ph.p_type != PT_LOAD || ph.p_memsz == 0) {
             continue;
         }
-        any = true;
         if (ph.p_filesz > ph.p_memsz || ph.p_offset + std::uint64_t(ph.p_filesz) > size) {
             return fail("segment " + std::to_string(i) + " is out of range");
         }
@@ -162,21 +166,39 @@ bool BionicBoot::MapImage(const unsigned char* image, std::uint32_t size, std::u
         if (end > arena_.Size() || start >= end) {
             return fail("segment " + std::to_string(i) + " does not fit the arena");
         }
-        if (arena_.IsMapped(static_cast<std::uint32_t>(start),
-                            static_cast<std::uint64_t>(end - start))) {
-            return fail("segment " + std::to_string(i) + " overlaps an existing mapping");
-        }
-        if (!arena_.Map(static_cast<std::uint32_t>(start),
-                        static_cast<std::uint64_t>(end - start))) {
-            return fail("cannot map segment " + std::to_string(i));
-        }
-        auto* destination = reinterpret_cast<unsigned char*>(
-            arena_.Ptr(static_cast<std::uint32_t>(start)));
-        std::memcpy(destination + (ph.p_vaddr - AlignDown(ph.p_vaddr)), image + ph.p_offset,
-                    ph.p_filesz);
+        loads.push_back(&ph);
+        ranges.push_back({start, end});
     }
-    if (!any) {
+    if (loads.empty()) {
         return fail("image has no loadable segments");
+    }
+    // Merge 4 KiB page ranges across PT_LOAD segments that share a boundary page
+    // (safe on both 4 KiB and 16 KiB host kernels because GuestArena maps whole
+    // host pages under anonymous memory and tracks 4 KiB guest sub-pages).
+    std::sort(ranges.begin(), ranges.end(),
+              [](const PageRange& a, const PageRange& b) { return a.start < b.start; });
+    std::vector<PageRange> merged;
+    for (const PageRange& r : ranges) {
+        if (!merged.empty() && r.start <= merged.back().end) {
+            merged.back().end = std::max(merged.back().end, r.end);
+        } else {
+            merged.push_back(r);
+        }
+    }
+    for (const PageRange& r : merged) {
+        if (arena_.IsMapped(static_cast<std::uint32_t>(r.start), r.end - r.start)) {
+            return fail("image overlaps an existing mapping");
+        }
+        if (!arena_.Map(static_cast<std::uint32_t>(r.start), r.end - r.start)) {
+            return fail("cannot map boot segment");
+        }
+        std::memset(arena_.Ptr(static_cast<std::uint32_t>(r.start)), 0,
+                    static_cast<std::size_t>(r.end - r.start));
+    }
+    for (const Elf32_Phdr* ph : loads) {
+        if (ph->p_filesz != 0) {
+            std::memcpy(arena_.Ptr(base + ph->p_vaddr), image + ph->p_offset, ph->p_filesz);
+        }
     }
 
     *entry = base + eh->e_entry;

@@ -227,8 +227,9 @@ target_compile_options(tessella_jni PRIVATE
     -ffunction-sections -fdata-sections -fvisibility=hidden)
 # The F-Droid build and the developer build have to be byte identical. The
 # linker would otherwise embed a build-id derived from the link inputs, which
-# differ between the two build trees.
-set(TESSELLA_REPRODUCIBLE_LINK_OPTIONS -Wl,--build-id=none)
+# differ between the two build trees. Enforce 16 KiB ELF segment alignment for
+# Android 15-17 devices with 16 KiB kernel pages.
+set(TESSELLA_REPRODUCIBLE_LINK_OPTIONS -Wl,--build-id=none -Wl,-z,max-page-size=16384)
 target_link_options(tessella_jni PRIVATE -Wl,--gc-sections ${TESSELLA_REPRODUCIBLE_LINK_OPTIONS})
 if(TESSELLA_SELFTEST_IN_APK)
     target_link_libraries(tessella_jni PRIVATE tessella_selftest)

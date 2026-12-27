@@ -66,6 +66,13 @@ class GuestActivity : ComponentActivity() {
     private var askedStorage = false
     private var backKeyDelivered = false
 
+    private val storagePermissions = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        asking = false
+        begin()
+    }
+
     private val permissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { granted ->
@@ -242,13 +249,18 @@ class GuestActivity : ComponentActivity() {
         // The shared tree is the only place a guest can work in, so nothing is
         // started until the platform grants access to it. The request is made
         // once; coming back from that screen simply retries.
-        if (!GuestStorage.isAvailable()) {
+        if (!GuestStorage.isAvailable(this)) {
             if (askedStorage) {
                 showError(getString(R.string.storage_access_detail))
                 return
             }
             askedStorage = true
-            GuestStorage.request(this)
+            if (GuestStorage.requiresLegacyRuntimePermission()) {
+                asking = true
+                storagePermissions.launch(GuestStorage.LEGACY_STORAGE_PERMISSIONS)
+            } else {
+                GuestStorage.request(this)
+            }
             return
         }
         if (!askedPermissions) {

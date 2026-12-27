@@ -20,6 +20,7 @@ class TessellaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         TessellaLog.init(this)
+        GuestStorage.init(this)
         // Reconcile any settings saved in the isolated :guest process before
         // the main process loads SharedPreferences into memory.
         val isGuestProcess = if (android.os.Build.VERSION.SDK_INT >= 28) {

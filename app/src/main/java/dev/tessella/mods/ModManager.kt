@@ -4,9 +4,15 @@ import android.content.Context
 import android.content.res.Resources
 import android.content.res.loader.ResourcesLoader
 import android.content.res.loader.ResourcesProvider
+import android.os.Build
+import androidx.annotation.RequiresApi
+import dev.tessella.runtime.ApkResources
 import dev.tessella.runtime.TessellaLog
 import dev.tessella.runtime.GuestStorage
 import java.io.File
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * Gerenciador de mods por jogo.
@@ -137,14 +143,32 @@ object ModManager {
     }
 
     /**
-     * Sobrepõe os assets dos mods ligados ao AssetManager do jogo. Loaders adicionados
-     * depois têm precedência sobre o APK, e o AAssetManager nativo enxerga o mesmo
-     * conjunto (é o mesmo AssetManager por baixo).
+     * Sobrepõe os assets dos mods ligados ao AssetManager do jogo.
+     * - API 30+ (Android 11–17): usa [ResourcesLoader] + [ResourcesProvider].
+     * - API 29 (Android 10): empacota os diretórios `assets/` habilitados em um
+     *   overlay ZIP temporário e anexa via `AssetManager.addAssetPath`, mantendo
+     *   paridade com Java e `AAssetManager` nativo sem `NoClassDefFoundError`.
      */
     fun attachAssets(context: Context, resources: Resources, packageName: String): Int {
+        val enabledMods = list(context, packageName).filter { it.enabled && File(it.folder, "assets").isDirectory }
+        if (enabledMods.isEmpty()) return 0
+
+        val attached = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            attachAssetsApi30(resources, enabledMods)
+        } else {
+            attachAssetsApi29(context, resources, packageName, enabledMods)
+        }
+        if (attached > 0) {
+            TessellaLog.i(TAG, "mods: $attached overlay(s) de assets anexado(s)")
+            verifyOverlay(context, resources, packageName)
+        }
+        return attached
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun attachAssetsApi30(resources: Resources, enabledMods: List<Entry>): Int {
         var attached = 0
-        for (entry in list(context, packageName).filter { it.enabled }) {
-            if (!File(entry.folder, "assets").isDirectory) continue
+        for (entry in enabledMods) {
             runCatching {
                 val loader = ResourcesLoader()
                 loader.addProvider(ResourcesProvider.loadFromDirectory(entry.folder.absolutePath, null))
@@ -152,11 +176,64 @@ object ModManager {
                 attached++
             }.onFailure { TessellaLog.w(TAG, "mods: assets de ${entry.info.id} não anexados: $it") }
         }
-        if (attached > 0) {
-            TessellaLog.i(TAG, "mods: $attached overlay(s) de assets anexado(s)")
-            verifyOverlay(context, resources, packageName)
-        }
         return attached
+    }
+
+    private fun attachAssetsApi29(
+        context: Context,
+        resources: Resources,
+        packageName: String,
+        enabledMods: List<Entry>,
+    ): Int {
+        val stagingDir = File(context.codeCacheDir, "tessella_mod_assets").apply { mkdirs() }
+        val overlayZip = File(stagingDir, "${packageName.replace(Regex("[^A-Za-z0-9._-]"), "_")}_assets.zip")
+        var attached = 0
+        val written = LinkedHashMap<String, File>()
+        for (entry in enabledMods) {
+            val assetsDir = File(entry.folder, "assets")
+            var hasAny = false
+            assetsDir.walkTopDown().filter { it.isFile }.take(20_000).forEach { file ->
+                val rel = "assets/" + file.relativeTo(assetsDir).invariantSeparatorsPath
+                written[rel] = file
+                hasAny = true
+            }
+            if (hasAny) attached++
+        }
+        if (written.isEmpty()) return 0
+        val ok = runCatching {
+            val part = File(stagingDir, overlayZip.name + ".part")
+            part.delete()
+            ZipOutputStream(part.outputStream().buffered()).use { zip ->
+                val buffer = ByteArray(1 shl 15)
+                for ((name, source) in written) {
+                    val data = source.readBytes()
+                    val crc = CRC32().apply { update(data) }.value
+                    val entry = ZipEntry(name).apply {
+                        method = ZipEntry.STORED
+                        size = data.size.toLong()
+                        compressedSize = data.size.toLong()
+                        this.crc = crc
+                    }
+                    zip.putNextEntry(entry)
+                    var offset = 0
+                    while (offset < data.size) {
+                        val chunk = minOf(buffer.size, data.size - offset)
+                        zip.write(data, offset, chunk)
+                        offset += chunk
+                    }
+                    zip.closeEntry()
+                }
+            }
+            overlayZip.delete()
+            if (!part.renameTo(overlayZip)) {
+                part.copyTo(overlayZip, overwrite = true)
+                part.delete()
+            }
+            ApkResources.addAssetPath(resources.assets, overlayZip.absolutePath)
+        }.onFailure {
+            TessellaLog.w(TAG, "mods: overlay API 29 falhou: $it")
+        }.getOrDefault(false)
+        return if (ok) attached else 0
     }
 
     /**

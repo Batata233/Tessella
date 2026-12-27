@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The guest window opens for one frame before Compose draws the boot
+        screen, and the platform (Android 12+, API 31+) fills that frame with
+        the package's splash icon and name. A transparent splash icon and the
+        same near-black background leave the window blank until LaunchScreen
+        shows the archive's own icon and label.
+    -->
+    <style name="Theme.Tessella.Guest" parent="@style/Theme.Tessella">
+        <item name="android:windowSplashScreenBackground">#0A0B0C</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#0A0B0C</item>
+    </style>
+</resources>

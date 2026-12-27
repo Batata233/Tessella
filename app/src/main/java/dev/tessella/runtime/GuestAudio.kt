@@ -1,6 +1,7 @@
 package dev.tessella.runtime
 
 import android.media.AudioTrack
+import android.os.Build
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
@@ -42,6 +43,7 @@ object GuestAudio {
     }
 
     private fun repair(track: AudioTrack) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         try {
             if (track.state != AudioTrack.STATE_INITIALIZED) return
             val capacity = track.bufferCapacityInFrames

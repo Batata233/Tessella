@@ -7,6 +7,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -134,7 +136,8 @@ fun GlassCard(
     )
 }
 
-/** Efeito do fundo: desfoque gaussiano seguido de ajuste de saturação. */
+/** Efeito do fundo: desfoque gaussiano seguido de ajuste de saturação (API 31+). */
+@RequiresApi(Build.VERSION_CODES.S)
 private fun backdropEffect(radiusPx: Float, saturation: Float): androidx.compose.ui.graphics.RenderEffect {
     val blur = RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
     if (saturation == 1f) return blur.asComposeRenderEffect()
@@ -169,10 +172,10 @@ private fun Modifier.glassSurface(
     val edgeStroke = Stroke(width = 3.dp.toPx())
     val neonStroke = Stroke(width = 1.5.dp.toPx())
 
-    val useBlur = backdrop != null && tokens.blurEnabled
+    val useBlur = backdrop != null && tokens.blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val blurPx = tokens.blurRadius.toPx().coerceAtLeast(1f)
     val pad = ceil(blurPx * 1.25f)
-    val blurLayer = if (useBlur) {
+    val blurLayer = if (useBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         obtainGraphicsLayer().apply { renderEffect = backdropEffect(blurPx, tokens.backdropSaturation) }
     } else {
         null

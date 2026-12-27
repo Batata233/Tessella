@@ -12,16 +12,7 @@
     </style>
 
     <!--
-        The guest window opens for one frame before Compose draws the boot
-        screen, and the platform fills that frame with the package's splash
-        icon and name: the first thing a player sees when starting a game would
-        be Tessella, not the game. A transparent splash icon and the same
-        near-black background leave the window blank until LaunchScreen shows
-        the archive's own icon and label.
+        API 29-30 base guest theme (API 31+ splash overrides live in values-v31/styles.xml).
     -->
-    <style name="Theme.Tessella.Guest" parent="@style/Theme.Tessella">
-        <item name="android:windowSplashScreenBackground">#0A0B0C</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">#0A0B0C</item>
-    </style>
+    <style name="Theme.Tessella.Guest" parent="@style/Theme.Tessella" />
 </resources>

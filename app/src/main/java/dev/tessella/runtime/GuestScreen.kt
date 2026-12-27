@@ -3,6 +3,7 @@ package dev.tessella.runtime
 import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.view.Display
 import kotlin.math.max
 import kotlin.math.min
@@ -354,7 +355,7 @@ object GuestScreen {
         // A mode may carry the rates it can switch between without a mode
         // change, and a panel with a single mode exposes its rates only there.
         val panel = display.supportedModes
-            .flatMap { mode -> listOf(mode.refreshRate) + mode.alternativeRefreshRates.asList() }
+            .flatMap { mode -> listOf(mode.refreshRate) + modeAlternativeRates(mode) }
             .map { Math.round(it) }
         return OFFERED_RATES.filter { rate -> panel.contains(rate) }.ifEmpty { listOf(60) }
     }
@@ -363,10 +364,17 @@ object GuestScreen {
     fun maxPanelRefreshRate(context: Context): Int {
         val display = display(context) ?: return 60
         val peak = display.supportedModes
-            .flatMap { mode -> listOf(mode.refreshRate) + mode.alternativeRefreshRates.asList() }
+            .flatMap { mode -> listOf(mode.refreshRate) + modeAlternativeRates(mode) }
             .maxOfOrNull { Math.round(it) } ?: 60
         return max(60, peak)
     }
+
+    internal fun modeAlternativeRates(mode: Display.Mode, sdkInt: Int = Build.VERSION.SDK_INT): List<Float> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && sdkInt >= Build.VERSION_CODES.S) {
+            mode.alternativeRefreshRates.asList()
+        } else {
+            emptyList()
+        }
 
     /**
      * Every rate worth showing in a picker: the automatic one, the rates the
