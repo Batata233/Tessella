@@ -251,12 +251,16 @@ void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, i
     if (context == nullptr) {
         return;
     }
+    const int version = CurrentContextVersion();
+    const std::uint64_t cache_key =
+        (static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(context)) << 4) ^
+        static_cast<std::uint64_t>(version & 0xF);
     static std::mutex limits_mutex;
-    static std::unordered_map<void*, float> limits_by_context;
+    static std::unordered_map<std::uint64_t, float> limits_by_context;
     float limit = -1.f;
     {
         const std::lock_guard lock(limits_mutex);
-        if (const auto it = limits_by_context.find(context); it != limits_by_context.end()) {
+        if (const auto it = limits_by_context.find(cache_key); it != limits_by_context.end()) {
             limit = it->second;
         }
     }
@@ -268,11 +272,11 @@ void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, i
         return;
     }
 
-    // Probe once per EGL context while shielding any pre-existing guest error
-    // in `pending`: some GLES 1.x wrappers (e.g. Adreno ES-CM 1.1) advertise
-    // GL_EXT_texture_filter_anisotropic yet raise GL_INVALID_ENUM on 0x84FE.
+    // Probe once per (EGLContext, ES client version) while shielding any pre-existing
+    // guest error in `pending`: some GLES 1.x wrappers (e.g. Adreno ES-CM 1.1) advertise
+    // GL_EXT_texture_filter_anisotropic yet raise GL_INVALID_ENUM on 0x84FE, and drivers
+    // may reuse the same EGLContext pointer address for a later ES 2/3 context.
     StashHostError(pending);
-    const int version = CurrentContextVersion();
     static const auto err1 = Gl1<unsigned int (*)(void)>("glGetError");
     static const auto err2 = Gl<unsigned int (*)(void)>("glGetError");
     const auto take_error = GlForVersion(version, err1, err2);
@@ -308,7 +312,10 @@ void ForceAnisotropy(PendingGlError& pending, unsigned target, unsigned pname, i
     }
     {
         const std::lock_guard lock(limits_mutex);
-        limits_by_context[context] = limit;
+        if (limits_by_context.size() > 64) {
+            limits_by_context.clear();
+        }
+        limits_by_context[cache_key] = limit;
     }
     if (accepted) {
         TESSELLA_LOG_INFO("Tessella", "anisotrópico (ctx=%p, gles=%d): pedido %d, driver até %.0f",

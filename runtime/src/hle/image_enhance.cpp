@@ -2,6 +2,7 @@
 
 #include <dlfcn.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -1272,6 +1273,15 @@ bool EnsureSmaa(Gl& gl, int width, int height) {
         smaa.weights.id = LinkProgram(gl, kSmaaWeightsSource, "smaa weights");
         smaa.blend.id = LinkProgram(gl, kSmaaBlendSource, "smaa blend");
         if (smaa.edges.id == 0 || smaa.weights.id == 0 || smaa.blend.id == 0) {
+            if (gl.DeleteProgram != nullptr) {
+                if (smaa.edges.id != 0) { gl.DeleteProgram(smaa.edges.id); smaa.edges.id = 0; }
+                if (smaa.weights.id != 0) { gl.DeleteProgram(smaa.weights.id); smaa.weights.id = 0; }
+                if (smaa.blend.id != 0) { gl.DeleteProgram(smaa.blend.id); smaa.blend.id = 0; }
+            }
+            if (gl.DeleteTextures != nullptr) {
+                if (smaa.area != 0) { gl.DeleteTextures(1, &smaa.area); smaa.area = 0; }
+                if (smaa.search != 0) { gl.DeleteTextures(1, &smaa.search); smaa.search = 0; }
+            }
             return false;
         }
         smaa.edges.frame = gl.GetUniformLocation(smaa.edges.id, "u_frame");
@@ -1435,16 +1445,18 @@ bool IsInternalFramebuffer(unsigned id) {
     return id != 0 && (id == g_state.target.framebuffer || id == t_java.framebuffer);
 }
 
+std::atomic<bool> g_es1_reported{false};
+std::atomic<bool> g_announced_native{false};
+std::atomic<bool> g_announced_java{false};
+
 // A swap is the one moment that proves the guest finished a frame in this
 // context, so it is the honest place to say the setting does not apply here:
 // an ES 1.x context is the guest's choice and the pass never touches it.
 void ReportEs1() {
     tessella::engine::RecordImageEffectEs1Blocked();
-    static bool reported = false;
-    if (reported) {
+    if (g_es1_reported.exchange(true, std::memory_order_relaxed)) {
         return;
     }
-    reported = true;
     TESSELLA_LOG_INFO("Tessella",
                     "image: guest context is OpenGL ES 1.x, the output effect needs 2.0 "
                     "(setting ignored)");
@@ -1529,9 +1541,7 @@ void Present(void* /*display*/, void* surface) {
     tessella::engine::RecordImageEffectApplied();
     // One line, once: without it the log cannot tell a pass that runs from a
     // setting that never reached the window.
-    static bool announced = false;
-    if (!announced) {
-        announced = true;
+    if (!g_announced_native.exchange(true, std::memory_order_relaxed)) {
         TESSELLA_LOG_INFO("Tessella", "image: %s the presented frame %dx%d",
                         g_state.mode == Mode::Smaa ? "smoothing" : "sharpening",
                         static_cast<int>(target.width), static_cast<int>(target.height));
@@ -1660,9 +1670,7 @@ void PresentNow() {
         Restore(gl, saved, units);
         t_presenting = false;
         tessella::engine::RecordImageEffectApplied();
-        static bool announced = false;
-        if (!announced) {
-            announced = true;
+        if (!g_announced_java.exchange(true, std::memory_order_relaxed)) {
             TESSELLA_LOG_INFO("Tessella", "image: %s the presented java frame %dx%d",
                             g_state.mode == Mode::Smaa ? "smoothing" : "sharpening", width,
                             height);
@@ -1688,6 +1696,9 @@ void Forget() {
     g_state.current = nullptr;
     g_state.owner = std::thread::id{};
     t_version = 1;
+    g_es1_reported.store(false, std::memory_order_relaxed);
+    g_announced_native.store(false, std::memory_order_relaxed);
+    g_announced_java.store(false, std::memory_order_relaxed);
 }
 
 void ContextCreated(void* context, int client_version) {

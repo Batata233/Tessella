@@ -603,7 +603,13 @@ std::shared_ptr<GuestPthread::State::Thread> GuestPthread::State::CreateThread(
     TESSELLA_LOG_INFO("Tessella",
                         "thread stack index=%u base=0x%08x size=0x%08x", stack_index, stack_base,
                         config.stack_size);
+    auto release_slot = [&]() {
+        const std::lock_guard lock(mutex);
+        stack_used[stack_index] = false;
+        stack_owner[stack_index].reset();
+    };
     if (!arena.Map(stack_base, config.stack_size)) {
+        release_slot();
         if (error) *error = "cannot map a guest thread stack";
         return nullptr;
     }
@@ -611,6 +617,8 @@ std::shared_ptr<GuestPthread::State::Thread> GuestPthread::State::CreateThread(
 
     const std::uint32_t tls = registry.AllocateData(kTlsBlockSize);
     if (tls == 0) {
+        arena.Unmap(stack_base, config.stack_size);
+        release_slot();
         if (error) *error = "cannot map the guest thread block";
         return nullptr;
     }
@@ -620,12 +628,21 @@ std::shared_ptr<GuestPthread::State::Thread> GuestPthread::State::CreateThread(
     slots[kTlsSlotThreadId] = tls;
     std::memcpy(arena.Ptr(tls), slots, sizeof(slots));
 
-    if (next_processor_id >= A32Machine::Config::kProcessorLimit) {
-        *error = "no exclusive monitor slot left for another guest thread";
-        return nullptr;
+    std::size_t processor_id = 0;
+    {
+        const std::lock_guard lock(mutex);
+        if (next_processor_id >= A32Machine::Config::kProcessorLimit) {
+            arena.Unmap(stack_base, config.stack_size);
+            registry.ReleaseData(tls);
+            stack_used[stack_index] = false;
+            stack_owner[stack_index].reset();
+            if (error) *error = "no exclusive monitor slot left for another guest thread";
+            return nullptr;
+        }
+        processor_id = next_processor_id++;
     }
     A32Machine::Config settings = config.main_machine->Settings();
-    settings.processor_id = next_processor_id++;
+    settings.processor_id = processor_id;
     auto machine = std::make_unique<A32Machine>(arena, settings);
     machine->CopySvcHandlersFrom(*config.main_machine);
     machine->CopySafePointHandlerFrom(*config.main_machine);
@@ -812,8 +829,21 @@ void GuestPthread::State::Register() {
             call.Return(kEsrch);
             return;
         }
-        thread->detached = true;
-        if (thread->finished && thread->host.joinable()) {
+        bool should_detach = false;
+        {
+            const std::lock_guard lock(self.mutex);
+            thread->detached = true;
+            if (thread->finished) {
+                should_detach = thread->host.joinable();
+                for (auto it = self.by_machine.begin(); it != self.by_machine.end(); ++it) {
+                    if (it->second == thread) {
+                        self.by_machine.erase(it);
+                        break;
+                    }
+                }
+            }
+        }
+        if (should_detach && thread->host.joinable()) {
             thread->host.detach();
         }
         call.Return(kSuccess);
@@ -1114,13 +1144,15 @@ void GuestPthread::State::Register() {
     registry.Add("pthread_key_delete", [&self](HleCall& call) {
         const std::lock_guard lock(self.mutex);
         const std::uint32_t key = call.Arg(0);
-        if (key >= self.key_used.size()) {
+        if (key >= self.key_used.size() || !self.key_used[key]) {
+            call.Return(kEinval);
             return;
         }
         self.key_used[key] = false;
         for (auto& [machine, thread] : self.by_machine) {
             thread->key_values.erase(static_cast<int>(key));
         }
+        call.Return(kSuccess);
     });
 
     registry.Add("pthread_setspecific", [&self](HleCall& call) {

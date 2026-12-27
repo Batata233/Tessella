@@ -289,7 +289,15 @@ std::uint32_t HleRegistry::AllocateData(std::uint32_t size) {
     if (size == 0) {
         size = 4;
     }
-    size = (size + 15u) & ~15u;
+    // Guard against 32-bit wrap-around when rounding up or adding to the cursor,
+    // ensuring every address returned to ARM32 guest code stays strictly inside
+    // the 32-bit guest arena (< 4 GiB).
+    const std::uint64_t aligned64 = (static_cast<std::uint64_t>(size) + 15ull) & ~15ull;
+    if (aligned64 == 0 || aligned64 > (std::uint64_t{1} << 30)) {
+        TESSELLA_LOG_ERROR("Tessella", "hle: rejecting oversized allocation (%u bytes)", size);
+        return 0;
+    }
+    size = static_cast<std::uint32_t>(aligned64);
     const std::lock_guard lock(data_mutex_);
 
     // Released blocks are reused first. The strings the JNI bridge hands to the
@@ -319,30 +327,39 @@ std::uint32_t HleRegistry::AllocateData(std::uint32_t size) {
         data_cursor_ = stub_base_ + kDataBaseOffset;
     }
     const std::uint32_t address = data_cursor_;
-    const std::uint32_t end = address + size;
+    const std::uint64_t region_end =
+        static_cast<std::uint64_t>(stub_base_) + static_cast<std::uint64_t>(kDataRegionSize);
+    const std::uint64_t end64 = static_cast<std::uint64_t>(address) + aligned64;
     // The data area cannot grow past the heap, and silently handing out zero
     // turns into a null string in the guest. A block that does not fit is not
     // necessarily absurd: a 4K screen handed over as a jint[] is 32 MiB, and
     // the strip here is fourteen. The guest's mmap window is the only region
     // with room for one; the address-space manager keeps it clear of the
-    // mappings the guest makes itself.
-    if (end > stub_base_ + kDataRegionSize && memory_ != nullptr) {
+    // mappings the guest makes itself and strictly inside the 32-bit arena.
+    if (end64 > region_end && memory_ != nullptr) {
         const std::uint32_t mapped = memory_->Anonymous(size);
-        if (mapped != 0) {
+        if (mapped != 0 &&
+            static_cast<std::uint64_t>(mapped) + aligned64 <= arena_.Size()) {
             data_live_[mapped] = size;
             data_mapped_.insert(mapped);
             return mapped;
         }
+        if (mapped != 0) {
+            memory_->ReleaseAnonymous(mapped, size);
+        }
     }
-    if (end > stub_base_ + kDataRegionSize) {
+    if (end64 > region_end || end64 > arena_.Size()) {
         TESSELLA_LOG_ERROR("Tessella",
                             "hle data area is exhausted (%u bytes carved, asked %u)",
                             data_cursor_ - stub_base_ - kDataBaseOffset, size);
         return 0;
     }
+    const std::uint32_t end = static_cast<std::uint32_t>(end64);
 
-    for (std::uint32_t page = address & ~(kPageSize - 1); page < end; page += kPageSize) {
-        if (!arena_.IsMapped(page, kPageSize) && !arena_.Map(page, kPageSize)) {
+    for (std::uint64_t page = static_cast<std::uint64_t>(address) & ~(std::uint64_t{kPageSize} - 1);
+         page < end64; page += kPageSize) {
+        const auto page32 = static_cast<std::uint32_t>(page);
+        if (!arena_.IsMapped(page32, kPageSize) && !arena_.Map(page32, kPageSize)) {
             return 0;
         }
     }

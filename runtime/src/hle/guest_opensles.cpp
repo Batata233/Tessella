@@ -319,8 +319,11 @@ bool RunCallbackHere(const CallbackRequest& request) {
         ++g_callbacks_running;
     }
     if (!CallbackStillCurrent(request)) {
-        const std::lock_guard lock(g_callback_mutex);
-        --g_callbacks_running;
+        {
+            const std::lock_guard lock(g_callback_mutex);
+            --g_callbacks_running;
+        }
+        g_callback_idle.notify_all();
         return false;
     }
     if (request.has_event) {
@@ -1974,7 +1977,9 @@ void SetGuestCallRunner(GuestCallRunner runner) {
     std::unique_lock lock(g_callback_mutex);
     const bool closing = !runner;
     g_guest_call = std::move(runner);
-    if (closing) {
+    if (!closing) {
+        g_callback_stopping = false;
+    } else {
         // A queue callback may be inside guest code on a platform thread right
         // now; the arena it runs on is about to go away.
         g_callback_idle.wait(lock, [] { return g_callbacks_running == 0; });
