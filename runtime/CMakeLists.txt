@@ -80,6 +80,8 @@ unset(_tessella_tracy_default)
 if(TESSELLA_TRACY)
     set(_tessella_tracy "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/tracy/public")
     target_sources(tessella_core PRIVATE "${_tessella_tracy}/TracyClient.cpp")
+    set_source_files_properties("${_tessella_tracy}/TracyClient.cpp"
+        PROPERTIES COMPILE_OPTIONS "-w")
     target_include_directories(tessella_core PUBLIC "${_tessella_tracy}")
     target_compile_definitions(tessella_core PUBLIC
         TESSELLA_TRACY=1 TRACY_ENABLE TRACY_ON_DEMAND)

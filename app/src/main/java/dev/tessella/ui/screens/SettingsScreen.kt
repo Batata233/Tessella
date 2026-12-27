@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.tessella.runtime.BuildConfig
 import dev.tessella.runtime.GuestController
 import dev.tessella.runtime.GuestImage
 import dev.tessella.runtime.GuestScreen
@@ -85,8 +86,11 @@ private fun sectionTitle(section: SettingsSection): String = stringResource(
     },
 )
 
-/** Repositório do Tessella (em "Sobre"). */
+/** Links oficiais do Tessella (em "Sobre"). */
 const val TESSELLA_REPO_URL = "https://github.com/dfdx047/Tessella"
+const val TESSELLA_YOUTUBE_URL = "https://www.youtube.com/@DFDX47"
+const val TESSELLA_DISCORD_URL = "https://discord.gg/nXSANX9V6k"
+const val TESSELLA_KOFI_URL = "https://ko-fi.com/dfdx047"
 
 private enum class SettingsDialog {
     RESOLUTION,
@@ -584,12 +588,26 @@ private fun SectionContent(
 @Composable
 private fun AboutBody(version: String, appCount: Int, onOpenLink: (String) -> Unit) {
     val tokens = LocalTessella.current
+    val resolvedVersion = version.ifBlank { BuildConfig.VERSION_NAME }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         TessellaMark(size = 84.dp)
         Wordmark()
         Spacer(Modifier.height(tokens.spacing.xs))
-        Text(stringResource(R.string.ui_about_version, version), style = tokens.type.mono, color = tokens.accentText)
-        Text(pluralStringResource(R.plurals.ui_game_count, appCount, appCount), style = tokens.type.bodySmall, color = tokens.textSecondary)
+        Text(
+            stringResource(R.string.ui_about_version_code, resolvedVersion, BuildConfig.VERSION_CODE),
+            style = tokens.type.mono,
+            color = tokens.accentText,
+        )
+        Text(
+            stringResource(R.string.ui_about_author),
+            style = tokens.type.label,
+            color = tokens.textPrimary,
+        )
+        Text(
+            pluralStringResource(R.plurals.ui_game_count, appCount, appCount),
+            style = tokens.type.bodySmall,
+            color = tokens.textSecondary,
+        )
         Spacer(Modifier.height(tokens.spacing.m))
         Text(
             stringResource(R.string.ui_about_description),
@@ -599,11 +617,30 @@ private fun AboutBody(version: String, appCount: Int, onOpenLink: (String) -> Un
         )
     }
     Spacer(Modifier.height(tokens.spacing.s))
+    SectionHeader(stringResource(R.string.ui_about_links))
     NavRow(
-        stringResource(R.string.ui_about_repo),
+        stringResource(R.string.ui_about_youtube_title),
+        { onOpenLink(TESSELLA_YOUTUBE_URL) },
+        summary = stringResource(R.string.ui_about_youtube_desc),
+        glyph = Glyph.YouTube,
+    )
+    NavRow(
+        stringResource(R.string.ui_about_discord_title),
+        { onOpenLink(TESSELLA_DISCORD_URL) },
+        summary = stringResource(R.string.ui_about_discord_desc),
+        glyph = Glyph.Discord,
+    )
+    NavRow(
+        stringResource(R.string.ui_about_kofi_title),
+        { onOpenLink(TESSELLA_KOFI_URL) },
+        summary = stringResource(R.string.ui_about_kofi_desc),
+        glyph = Glyph.Kofi,
+    )
+    NavRow(
+        stringResource(R.string.ui_about_github_title),
         { onOpenLink(TESSELLA_REPO_URL) },
-        summary = TESSELLA_REPO_URL.removePrefix("https://"),
-        glyph = Glyph.Link,
+        summary = stringResource(R.string.ui_about_github_desc),
+        glyph = Glyph.GitHub,
     )
     Spacer(Modifier.height(tokens.spacing.s))
     SectionHeader(stringResource(R.string.ui_about_credits))

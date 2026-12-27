@@ -8,14 +8,22 @@ local.properties
 # Signing keys never belong in the repository: CI injects them via secrets.
 *.jks
 *.keystore
+*keystore*.properties
+*.apk
+*.obb
+release/
+dumps/
+ROTEIRO_VIDEO_YOUTUBE_TESSELLA.md
 *.iml
 .idea/
 .kotlin/
 
 /docs/*
-# Tessella: documentação e exemplos versionados.
+# Tessella: documentação, assets oficiais, capturas e exemplos versionados.
 !/docs/*.md
 !/docs/examples/
+!/docs/assets/
+!/docs/screenshots/
 
 
 # Guest bionic sysroot source artifacts (see runtime/sysroot)

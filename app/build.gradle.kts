@@ -9,6 +9,7 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
+import java.util.Properties
 import javax.inject.Inject
 
 plugins {
@@ -28,8 +29,8 @@ android {
         applicationId = "dev.dfd.tessella"
         minSdk = 29
         targetSdk = 37
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 1
+        versionName = "0.1-beta"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -101,15 +102,23 @@ android {
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("platform").get().asFile)
 
     signingConfigs {
-        // The upload key comes from the environment and is never in the tree.
-        // Without it the release build is left unsigned instead of failing.
-        val keystore = System.getenv("ANDROID_KEYSTORE")
-        if (keystore != null) {
+        // The upload key comes from the environment (CI) or from the user's
+        // persistent local keystore outside the repository (~/.android/).
+        // Without either, the release build is left unsigned instead of failing.
+        val envKeystore = System.getenv("ANDROID_KEYSTORE")
+        val localPropsFile = file("${System.getProperty("user.home")}/.android/tessella-keystore.properties")
+        val localProps = Properties().apply {
+            if (localPropsFile.isFile) {
+                localPropsFile.inputStream().use(::load)
+            }
+        }
+        val resolvedStore = envKeystore ?: localProps.getProperty("storeFile")
+        if (!resolvedStore.isNullOrBlank() && file(resolvedStore).isFile) {
             create("release") {
-                storeFile = file(keystore)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEYSTORE_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+                storeFile = file(resolvedStore)
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: localProps.getProperty("storePassword")
+                keyAlias = System.getenv("KEYSTORE_ALIAS") ?: localProps.getProperty("keyAlias")
+                keyPassword = System.getenv("KEY_PASSWORD") ?: localProps.getProperty("keyPassword")
             }
         }
     }

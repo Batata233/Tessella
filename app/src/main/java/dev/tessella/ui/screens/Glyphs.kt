@@ -28,6 +28,7 @@ enum class Glyph {
     Add, Data, Settings, Search, Back, Chevron, Close, Up, Down, Play, Refresh, Map,
     Controller, Trash, Info, Check, Link, Folder, Language, Palette, Engine, Display,
     Update, Sliders, Storage, Home, Layers, Stats, Sparkle, Grid, Carousel,
+    YouTube, Discord, Kofi, GitHub,
 }
 
 @Composable
@@ -220,6 +221,32 @@ private class GlyphPen(val scope: DrawScope, val u: Float, val color: Color, val
                 rect(7.5f, 5f, 9f, 14f, 2f)
                 poly(5f, 7.5f, 3f, 7.5f, 3f, 16.5f, 5f, 16.5f)
                 poly(19f, 7.5f, 21f, 7.5f, 21f, 16.5f, 19f, 16.5f)
+            }
+            Glyph.YouTube -> {
+                rect(2.5f, 5.5f, 19f, 13f, 3.5f)
+                poly(10f, 9f, 16f, 12f, 10f, 15f, fill = true)
+            }
+            Glyph.Discord -> {
+                poly(
+                    5.5f, 7.5f, 9f, 6.2f, 10f, 7.8f, 14f, 7.8f, 15f, 6.2f, 18.5f, 7.5f,
+                    20.5f, 16.2f, 16.8f, 18f, 15.2f, 16f, 8.8f, 16f, 7.2f, 18f, 3.5f, 16.2f,
+                    close = true,
+                )
+                circle(9.2f, 12.2f, 1.25f, fill = true)
+                circle(14.8f, 12.2f, 1.25f, fill = true)
+            }
+            Glyph.Kofi -> {
+                poly(4f, 8f, 16f, 8f, 16f, 14.5f, 14f, 17.5f, 6f, 17.5f, 4f, 14.5f, close = true)
+                poly(16f, 9.5f, 19f, 9.5f, 20f, 11f, 19f, 13.5f, 16f, 13.5f)
+                line(5.5f, 20f, 14.5f, 20f)
+                poly(10f, 11.2f, 11.4f, 10.2f, 12.5f, 11.4f, 10f, 14.2f, 7.5f, 11.4f, 8.6f, 10.2f, fill = true)
+            }
+            Glyph.GitHub -> {
+                circle(7.5f, 6.5f, 2f)
+                circle(16.5f, 6.5f, 2f)
+                circle(7.5f, 17.5f, 2f)
+                line(7.5f, 8.5f, 7.5f, 15.5f)
+                poly(16.5f, 8.5f, 16.5f, 11.5f, 12f, 13f, 7.5f, 14.5f)
             }
         }
     }

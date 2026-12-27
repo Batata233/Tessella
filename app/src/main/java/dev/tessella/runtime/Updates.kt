@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -289,10 +290,52 @@ object Updates {
     }
 
     private fun query(channel: String): Status {
-        val release = fetch(if (channel == NIGHTLY) "tags/$NIGHTLY_TAG" else "latest")
+        val release = if (channel == NIGHTLY) {
+            fetch("tags/$NIGHTLY_TAG")
+        } else {
+            fetchLatestRelease()
+        }
         val asset = release.assets.firstOrNull { it.name.endsWith(".apk") }
             ?: return Status.Failed("no apk asset in ${release.tag}")
         return if (channel == NIGHTLY) nightly(release, asset) else stable(channel, release, asset)
+    }
+
+    /**
+     * Fetches the newest published release on the release channel.
+     *
+     * GitHub's `/releases/latest` endpoint returns HTTP 404 when a repository
+     * only has pre-releases (such as `v0.1-beta`). In that case, fall back to
+     * `/releases?per_page=5` and select the first published (`draft == false`)
+     * non-nightly release so beta builds still receive updates cleanly.
+     */
+    private fun fetchLatestRelease(): Release {
+        return try {
+            fetch("latest")
+        } catch (error: HttpStatusException) {
+            if (error.code != HttpURLConnection.HTTP_NOT_FOUND) throw error
+            fetchFirstPublishedRelease()
+        }
+    }
+
+    private fun fetchFirstPublishedRelease(): Release {
+        val connection = open("$API?per_page=5")
+        try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                throw HttpStatusException(connection.responseCode)
+            }
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val array = JSONArray(body)
+            for (index in 0 until array.length()) {
+                val json = array.optJSONObject(index) ?: continue
+                if (json.optBoolean("draft", false)) continue
+                val tag = json.optString("tag_name")
+                if (tag.equals(NIGHTLY_TAG, ignoreCase = true)) continue
+                return parseRelease(json)
+            }
+            throw IOException("no published release available")
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun stable(channel: String, release: Release, asset: Asset): Status {
@@ -352,40 +395,45 @@ object Updates {
 
     private class Release(val tag: String, val notes: String, val assets: List<Asset>)
 
+    private class HttpStatusException(val code: Int) : IOException("HTTP $code")
+
     private fun fetch(path: String): Release {
         val connection = open("$API/$path")
         try {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                throw IOException("HTTP ${connection.responseCode}")
+                throw HttpStatusException(connection.responseCode)
             }
             val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(body)
-            val assets = json.optJSONArray("assets").let { array ->
-                if (array == null) {
-                    emptyList()
-                } else {
-                    (0 until array.length()).mapNotNull { index ->
-                        val asset = array.optJSONObject(index) ?: return@mapNotNull null
-                        Asset(
-                            name = asset.optString("name"),
-                            url = asset.optString("browser_download_url"),
-                            size = asset.optLong("size"),
-                            // Older responses carry no digest; the download is
-                            // then checked by size alone.
-                            digest = asset.optString("digest")
-                                .takeIf { it.startsWith("sha256:") },
-                        )
-                    }
-                }
-            }
-            return Release(
-                tag = json.optString("tag_name"),
-                notes = json.optString("body"),
-                assets = assets,
-            )
+            return parseRelease(JSONObject(body))
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun parseRelease(json: JSONObject): Release {
+        val assets = json.optJSONArray("assets").let { array ->
+            if (array == null) {
+                emptyList()
+            } else {
+                (0 until array.length()).mapNotNull { index ->
+                    val asset = array.optJSONObject(index) ?: return@mapNotNull null
+                    Asset(
+                        name = asset.optString("name"),
+                        url = asset.optString("browser_download_url"),
+                        size = asset.optLong("size"),
+                        // Older responses carry no digest; the download is
+                        // then checked by size alone.
+                        digest = asset.optString("digest")
+                            .takeIf { it.startsWith("sha256:") },
+                    )
+                }
+            }
+        }
+        return Release(
+            tag = json.optString("tag_name"),
+            notes = json.optString("body"),
+            assets = assets,
+        )
     }
 
     private fun open(url: String, api: Boolean = true): HttpURLConnection =

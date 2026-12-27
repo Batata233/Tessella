@@ -12,7 +12,33 @@ class UpdateRulesTest {
     fun readsVersionCodeFromAssetName() {
         assertEquals(3, UpdateRules.versionCode("tessella-0.1.2-3.apk"))
         assertEquals(4, UpdateRules.versionCode("tessella-0.1.2-4-unsigned.apk"))
+        assertEquals("0.1-beta" to 1, UpdateRules.versionOf("tessella-0.1-beta-1.apk"))
+        assertEquals("0.2-beta" to 2, UpdateRules.versionOf("tessella-0.2-beta-2.apk"))
         assertNull(UpdateRules.versionCode("tessella-latest.apk"))
+    }
+
+    @Test
+    fun betaReleaseUpgradesCleanlyByVersionCode() {
+        val current = UpdateRules.versionOf("tessella-0.1-beta-1.apk")!!
+        val next = UpdateRules.versionOf("tessella-0.2-beta-2.apk")!!
+        assertTrue(
+            UpdateRules.replaces(
+                version = next.first,
+                code = next.second,
+                localCode = current.second,
+                localVersion = current.first,
+                sameChannel = true,
+            ),
+        )
+        assertFalse(
+            UpdateRules.replaces(
+                version = current.first,
+                code = current.second,
+                localCode = current.second,
+                localVersion = current.first,
+                sameChannel = true,
+            ),
+        )
     }
 
     @Test
