@@ -75,8 +75,8 @@ fun InGameDrawer(
     onUpdateDraft: ((RestartOverridesDraft) -> RestartOverridesDraft) -> Unit,
     onApplyAndRestart: () -> Unit,
 ) {
-    val scrimColor = remember { Color.Black.copy(alpha = 0.55f.coerceIn(0f, 1f)) }
-    val drawerBg = remember { Color(0xFF12161F).copy(alpha = 0.96f.coerceIn(0f, 1f)) }
+    val scrimColor = remember { Color.Black.copy(alpha = 0.42f) }
+    val drawerBg = remember { Color(0xFF12161F).copy(alpha = 0.90f) }
     val cardBg = remember { Color.White.copy(alpha = 0.05f.coerceIn(0f, 1f)) }
     val borderColor = remember { Color.White.copy(alpha = 0.14f.coerceIn(0f, 1f)) }
     val mutedText = remember { Color(0xFFB5BECC) }
