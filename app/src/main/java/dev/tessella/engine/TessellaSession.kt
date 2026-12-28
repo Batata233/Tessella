@@ -31,8 +31,8 @@ object TessellaSession {
     @Volatile
     var analyzer: StaticAnalyzer? = InspectorAnalyzer
 
-    @Volatile
-    var lastMode: ExecutionMode = ExecutionMode.DYNAMIC_JIT
+        @Volatile
+    var lastMode: ExecutionMode = ExecutionMode.HYBRID_AUTO
         private set
 
     @Volatile
