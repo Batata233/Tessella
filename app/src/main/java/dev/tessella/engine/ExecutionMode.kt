@@ -40,8 +40,8 @@ object EngineSettings {
 
     fun globalMode(context: Context): ExecutionMode = globalMode(prefs(context))
 
-    internal fun globalMode(prefs: SharedPreferences): ExecutionMode =
-        ExecutionMode.fromKey(prefs.getString(KEY_GLOBAL, null)) ?: ExecutionMode.DYNAMIC_JIT
+     internal fun globalMode(prefs: SharedPreferences): ExecutionMode =
+        ExecutionMode.fromKey(prefs.getString(KEY_GLOBAL, null)) ?: ExecutionMode.HYBRID_AUTO
 
     fun setGlobalMode(context: Context, mode: ExecutionMode) {
         setGlobalMode(prefs(context), mode)
