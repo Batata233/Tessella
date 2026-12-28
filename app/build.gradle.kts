@@ -26,11 +26,11 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "dev.dfd.tessella"
+        applicationId = "dev.dfd.tessella.personal"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1-beta"
+        versionName = "0.1-beta-a57"
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -48,6 +48,7 @@ android {
             cmake {
                 targets += listOf("tessella_jni", "guestsdk", "tessella_exec")
                 arguments += listOf(
+                    "-DCMAKE_BUILD_TYPE=Release",
                     "-DANDROID_STL=c++_static",
                     "-DANDROID_ARM_NEON=ON",
                     "-DTESSELLA_GUEST_RUNTIME_BIONIC=ON",
