@@ -106,10 +106,9 @@ object Updates {
      * updates its build with its own key; an offer to replace `dev.tessella.runtime`
      * from either would only end in a signature error, so it is not made.
      */
-    val enabled: Boolean
-        get() = !BuildConfig.FDROID_BUILD &&
-            (BuildConfig.APPLICATION_ID == "dev.dfd.tessella" || apiOverride != null)
-
+        val enabled: Boolean
+        get() = false
+   
     data class Update(
         /** The version to show: a release's tag, or a nightly's commit. */
         val version: String,
@@ -147,27 +146,7 @@ object Updates {
      * launcher recomposes on every return from a guest, and a check on each of
      * those would spend the unauthenticated rate limit for nothing.
      */
-    suspend fun check(context: Context, fresh: Boolean): Status = asking.withLock {
-        val last = cached
-        if (!fresh && last != null && System.currentTimeMillis() - cachedAt < FRESH_MS) {
-            return@withLock last
-        }
-        val channel = channel(context)
-        val result = withContext(Dispatchers.IO) {
-            runCatching { query(channel) }.getOrElse { error ->
-                TessellaLog.w("Tessella", "update check failed: ${error.message}")
-                Status.Failed(error.message ?: error.javaClass.simpleName)
-            }
-        }
-        TessellaLog.i("Tessella", "update check: $channel -> $result")
-        // A check that outlived the channel it was started for must not answer
-        // the next channel's question.
-        if (channel(context) == channel) {
-            cached = result
-            cachedAt = System.currentTimeMillis()
-        }
-        result
-    }
+    suspend fun check(context: Context, fresh: Boolean): Status = Status.UpToDate
 
     /** Whether an offer of [update] has not been turned down in this process yet. */
     fun shouldAnnounce(update: Update): Boolean = update.version != dismissed
