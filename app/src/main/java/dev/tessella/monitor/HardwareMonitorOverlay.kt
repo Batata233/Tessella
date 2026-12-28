@@ -153,18 +153,19 @@ fun HardwareMonitorHud(
     val latestConfig by rememberUpdatedState(config)
     val latestPersist by rememberUpdatedState(onPersistPosition)
 
-    val shape = remember { RoundedCornerShape(10.dp) }
-    val bgColor = remember { Color.Black.copy(alpha = 0.72f.coerceIn(0f, 1f)) }
-    val borderColor = remember { Color.White.copy(alpha = 0.16f.coerceIn(0f, 1f)) }
+        val shape = remember { RoundedCornerShape(8.dp) }
+    val bgColor = remember { Color.Black.copy(alpha = 0.58f) }
+    val borderColor = remember { Color.White.copy(alpha = 0.10f) }
     val metricStyle = remember {
         TextStyle(
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
             fontFeatureSettings = "tnum",
         )
     }
+
     val fpsStyle = remember(metricStyle) { metricStyle.copy(fontWeight = FontWeight.Bold) }
     val dividerColor = remember { Color.White.copy(alpha = 0.25f.coerceIn(0f, 1f)) }
 
